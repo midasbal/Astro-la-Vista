@@ -1,0 +1,45 @@
+smart_account.wasm
+
+What it is
+  The OpenZeppelin smart account contract used as the wallet in the tests of the exit policy:
+  the "multisig-account-example" package of OpenZeppelin/stellar-contracts at tag v0.8.0
+  (stellar-accounts 0.8.0), as deployed on Stellar testnet.
+
+  Size:            48,273 bytes
+  SHA-256:         c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1
+                   (also the testnet wasm hash; see smart_account.wasm.sha256)
+
+Where it came from
+  Fetched unmodified from the Stellar testnet public RPC by its wasm hash
+  (stellar contract fetch --wasm-hash c514d35e... --network testnet) on 2026-12-09.
+  Its package name, size and hash match the deployment record published by the Smart Account Kit
+  (https://github.com/stellar/smart-account-kit, docs/deployments-stellar-accounts-0.8-2026-10-25.md).
+  It was not rebuilt from source here, so the link to the v0.8.0 source rests on that record.
+  A test in the policy crate asserts that this file still has the hash above.
+
+Upstream
+  https://github.com/OpenZeppelin/stellar-contracts
+
+License of the upstream project (MIT), reproduced as the license requires:
+
+MIT License
+
+Copyright (c) 2024 OpenZeppelin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

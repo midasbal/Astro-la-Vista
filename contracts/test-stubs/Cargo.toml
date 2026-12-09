@@ -1,0 +1,12 @@
+[package]
+name = "test-stubs"
+description = "Test-only stand-ins for Blend's factory, backstop, pool and a price feed. Never deployed by a manifest"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }

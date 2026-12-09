@@ -1,0 +1,78 @@
+#!/bin/sh
+# Fails when a file that would be committed contains an em dash or en dash, text that attributes the
+# work to an AI tool, or a string that looks like a secret. Prints file and line, never the match.
+#
+# Usage: scripts/check-repo [--list] [directory]    (default: the repository root)
+# With --list it only prints the files that would be committed, one per line, and checks nothing.
+# Files are skipped when .gitignore would ignore them. Binary files are skipped.
+set -u
+
+list_only=0
+if [ "${1:-}" = "--list" ]; then list_only=1; shift; fi
+root=${1:-$(cd "$(dirname "$0")/.." && pwd)}
+cd "$root" || exit 2
+
+em=$(printf '\342\200\224')
+en=$(printf '\342\200\223')
+self=scripts/check-repo
+
+attribution="co-authored-by|claude|anthropic|openai|chatgpt|copilot|language model|ai-generated|ai generated|generated (by|with) (an? )?(ai|llm)"
+stellar_seed='\bS[A-Z2-7]{55}\b'
+private_key='-----BEGIN [A-Z ]*PRIVATE KEY-----'
+assigned_secret="(secret|passw(or)?d|api[_-]?key|private[_-]?key|token)[a-z_]*[\"']?[[:space:]]*[:=][[:space:]]*[\"'][^\"']{12,}[\"']"
+aws_key='\bAKIA[0-9A-Z]{16}\b'
+
+ignored() {
+    path=$1
+    base=${path##*/}
+    result=1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case $line in ''|'#'*) continue ;; esac
+        negate=0
+        case $line in '!'*) negate=1; line=${line#!} ;; esac
+        pattern=${line%/}
+        matched=0
+        case $line in
+            */) case "/$path/" in */$pattern/*) matched=1 ;; esac ;;
+            *) case $base in $pattern) matched=1 ;; esac
+               case "/$path/" in */$pattern/*) matched=1 ;; esac ;;
+        esac
+        if [ $matched -eq 1 ]; then
+            if [ $negate -eq 1 ]; then result=1; else result=0; fi
+        fi
+    done < .gitignore
+    return $result
+}
+
+# $1 kind, $2 file; reads line numbers on stdin and appends one problem per line
+report() {
+    while IFS= read -r number; do
+        echo "$2:$number: $1" >> "$problems"
+    done
+}
+
+files=$(mktemp)
+problems=$(mktemp)
+trap 'rm -f "$files" "$problems"' EXIT
+find . -type f -not -path './.git/*' | sed 's|^\./||' | sort > "$files"
+
+while IFS= read -r file; do
+    if [ -f .gitignore ] && ignored "$file"; then continue; fi
+    if [ $list_only -eq 1 ]; then echo "$file"; continue; fi
+    grep -Iq . "$file" 2>/dev/null || continue
+    LC_ALL=C grep -n -e "$em" -e "$en" "$file" | cut -d: -f1 | report "em dash or en dash" "$file"
+    # this file spells out the patterns it looks for, so it is checked for dashes only
+    [ "$file" = "$self" ] && continue
+    grep -n -i -E "$attribution" "$file" | cut -d: -f1 | report "attribution text" "$file"
+    grep -n -E "$stellar_seed" "$file" | cut -d: -f1 | report "stellar secret key" "$file"
+    grep -n -E -e "$private_key" -e "$aws_key" "$file" | cut -d: -f1 | report "private key" "$file"
+    grep -n -i -E "$assigned_secret" "$file" | cut -d: -f1 | report "assigned secret" "$file"
+done < "$files"
+
+[ $list_only -eq 1 ] && exit 0
+if [ -s "$problems" ]; then
+    cat "$problems"
+    echo "check-repo: $(wc -l < "$problems" | tr -d ' ') problem(s)"
+    exit 1
+fi
+echo "check-repo: clean"
