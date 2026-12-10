@@ -4,7 +4,7 @@ import { createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:c
 import { Address, Operation, authorizeEntry, contract, scValToNative, xdr } from '@stellar/stellar-sdk';
 import type { Keypair } from '@stellar/stellar-sdk';
 import type { Chain, TxResult, SendOptions } from './chain.ts';
-import { struct, u32, addr } from './chain.ts';
+import { SimulationError, struct, u32, addr, i128 } from './chain.ts';
 import { KNOWN } from './config.ts';
 import { contractIdFor, sha256 } from './deploy.ts';
 
@@ -61,6 +61,12 @@ const hostFunction = (contractId: string, fn: string, args: xdr.ScVal[]): xdr.Ho
     new xdr.InvokeContractArgs({ contractAddress: new Address(contractId).toScAddress(), functionName: fn, args }),
   );
 
+/** A transaction the wallet authorized, with how many times the passkey signed for it. */
+export interface WalletTx extends TxResult {
+  passkeySignatures: number;
+}
+
+/** The wallet's rules that apply to calls to one pool and name one policy. */
 export class SoftWallet {
   readonly address: string;
   private readonly chain: Chain;
@@ -135,12 +141,13 @@ export class SoftWallet {
     rules: number | number[],
     withPasskey: boolean,
     options: SendOptions = {},
-  ): Promise<TxResult> {
+  ): Promise<WalletTx> {
     const func = hostFunction(contractId, fn, args);
     const recorded = await this.chain.simulate(source.publicKey(), Operation.invokeHostFunction({ func, auth: [] }));
     const entries = 'result' in recorded && recorded.result ? recorded.result.auth : [];
     const until = (await this.chain.latestLedger()) + 100;
     const auth: xdr.SorobanAuthorizationEntry[] = [];
+    let passkeySignatures = 0;
     for (const entry of entries) {
       const credentials = entry.credentials;
       const holder =
@@ -150,13 +157,15 @@ export class SoftWallet {
             ? credentials.addressV2
             : undefined;
       const forWallet = holder !== undefined && Address.fromScAddress(holder.address).toString() === this.address;
+      if (forWallet && withPasskey) passkeySignatures += 1;
       auth.push(forWallet ? await this.signEntry(entry, rules, withPasskey, until) : entry);
     }
-    return this.chain.send(source, Operation.invokeHostFunction({ func, auth }), options);
+    const tx = await this.chain.send(source, Operation.invokeHostFunction({ func, auth }), options);
+    return { ...tx, passkeySignatures };
   }
 
   /** Adds the exit rule: calls to `pool` with the policy installed and no signers. Returns the rule id. */
-  async armExitRule(source: Keypair, params: { pool: string; supplied: string; level: number; policy: string }): Promise<{ rule: number; tx: TxResult }> {
+  async armExitRule(source: Keypair, params: { pool: string; supplied: string; level: number; policy: string }): Promise<{ rule: number; tx: WalletTx }> {
     const installParam = struct({ level: u32(params.level), pool: addr(params.pool), supplied: addr(params.supplied) });
     const args = this.spec.funcArgsToScVals('add_context_rule', {
       context_type: { tag: 'CallContract', values: [params.pool] },
@@ -168,5 +177,50 @@ export class SoftWallet {
     const tx = await this.call(source, this.address, 'add_context_rule', args, 0, true, { label: 'arm exit rule' });
     const record = scValToNative(tx.returnValue as xdr.ScVal) as { id: number };
     return { rule: record.id, tx };
+  }
+
+  /**
+   * The id of the newest rule of the wallet that applies to calls to `pool` and has `policy` installed, or
+   * undefined. Rule ids are never reused, so the newest is the one added last.
+   */
+  async findExitRule(viewer: string, pool: string, policy: string): Promise<number | undefined> {
+    const count = await this.chain.view<number>(viewer, this.address, 'get_context_rules_count');
+    let found: number | undefined;
+    // ids only grow, so a few removed rules leave gaps; look a little past the live count
+    for (let id = 0; id < count + 24; id++) {
+      try {
+        const rule = await this.chain.view<unknown>(viewer, this.address, 'get_context_rule', [u32(id)]);
+        const text = JSON.stringify(rule, (_key, v: unknown) => (typeof v === 'bigint' ? String(v) : v));
+        if (text.includes(pool) && text.includes(policy)) found = id;
+      } catch (error) {
+        if (!(error instanceof SimulationError)) throw error;
+      }
+    }
+    return found;
+  }
+
+  /** Supplies and arms in one transaction through the batch helper, with one passkey signature. */
+  async supplyAndArm(
+    source: Keypair,
+    params: { helper: string; pool: string; asset: string; amount: bigint; policy: string; level: number },
+    options: SendOptions = {},
+  ): Promise<WalletTx> {
+    const args = [addr(this.address), addr(params.pool), addr(params.asset), i128(params.amount), addr(params.policy), u32(params.level)];
+    return this.call(source, params.helper, 'supply_and_arm', args, 0, true, { label: 'supply and arm (helper)', ...options });
+  }
+
+  /** Removes the old exit rule and adds a new one in one transaction through the batch helper, with one passkey signature. */
+  async rearm(
+    source: Keypair,
+    params: { helper: string; oldRule: number; pool: string; asset: string; policy: string; level: number },
+    options: SendOptions = {},
+  ): Promise<WalletTx> {
+    const args = [addr(this.address), u32(params.oldRule), addr(params.pool), addr(params.asset), addr(params.policy), u32(params.level)];
+    return this.call(source, params.helper, 'rearm', args, 0, true, { label: 're-arm (helper)', ...options });
+  }
+
+  /** Removes one of the wallet's rules with the passkey. */
+  async removeRule(source: Keypair, rule: number): Promise<WalletTx> {
+    return this.call(source, this.address, 'remove_context_rule', [u32(rule)], 0, true, { label: `remove rule ${rule}` });
   }
 }

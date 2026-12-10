@@ -35,11 +35,15 @@ export function toolVersions(): Tools {
   };
 }
 
+/** The most a code upload may cost, in stroops (30 XLM). */
+const UPLOAD_FEE_CAP = 300_000_000;
+
 /** Uploads wasm unless its code is already on the ledger. */
 export async function ensureWasm(chain: Chain, source: Keypair, wasm: Buffer, label: string): Promise<{ hash: Buffer; uploaded: boolean }> {
   const wasmHash = sha256(wasm);
   if (await chain.codeExists(wasmHash)) return { hash: wasmHash, uploaded: false };
-  await chain.send(source, Operation.uploadContractWasm({ wasm }), { label: `upload ${label}` });
+  // the rent of a large code entry is the whole cost, and a few XLM on testnet where XLM is free
+  await chain.send(source, Operation.uploadContractWasm({ wasm }), { label: `upload ${label}`, maxFee: UPLOAD_FEE_CAP });
   return { hash: wasmHash, uploaded: true };
 }
 

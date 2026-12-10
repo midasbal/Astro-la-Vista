@@ -84,7 +84,7 @@ export async function deployContracts(chain: Chain, manifest: Manifest): Promise
 if (import.meta.main) {
   run(async () => {
     const chain = new Chain(loadNetwork());
-    const before = readManifest() ?? emptyManifest(chain.network.passphrase);
+    const before = readManifest(undefined, chain.network.passphrase) ?? emptyManifest(chain.network.passphrase);
     const { manifest, changed } = await deployContracts(chain, before);
     const written = writeManifest(manifest);
     step('Result');

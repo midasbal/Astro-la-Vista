@@ -17,7 +17,8 @@
     "demo-practice": "node scripts/demo-practice.ts",
     "verify-wasm": "node scripts/verify-wasm.ts",
     "check-blend-deployment": "node scripts/check-blend-deployment.ts",
-    "ttl-keeper": "node scripts/ttl-keeper.ts"
+    "ttl-keeper": "node scripts/ttl-keeper.ts",
+    "keeper": "node scripts/keeper.ts"
   },
   "devDependencies": {
     "@types/node": "26.6.11",

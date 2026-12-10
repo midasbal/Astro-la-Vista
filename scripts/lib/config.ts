@@ -44,8 +44,8 @@ export const KNOWN = {
   /** Blend v2.1 on testnet, from Blend's own network configuration. */
   blendFactory: 'CBZXXYZKUENGUY3BZMA57Z4IZSV2DFT32NDXIHCGCG76677HPWSJ73PS',
   blendBackstop: 'CBGSFY6NR5TSCQJH5EGVMCFTHLZBCAO7YPIW426WSD46V3TESPA3U6DI',
-  /** Blend's price adapter on mainnet whose bytecode is installed for the practice pool (read only). */
-  mainnetAdapter: 'CD74A3C54EKUVEGUC6WNTUPOTHB624WFKXN3IYTFJGX3EHXDXHCYMXXR',
+  /** The price adapter of the live mainnet pool, whose bytecode is installed for the practice pool (read only). */
+  mainnetAdapter: 'CCVTVW2CVA7JLH4ROQGP3CU4T3EXVCK66AZGSM4MUQPXAI4QHCZPOATS',
   /** Reflector's testnet exchange feed. */
   reflectorFeed: 'CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63',
   /** Reflector's testnet feed of Stellar DEX prices, by contract address. It lists the testnet XLM contract. Read only. */
@@ -60,6 +60,10 @@ export const PRACTICE = {
   poolName: 'astro-practice',
   riskFactor: 9_000_000,
   marketRoundSeconds: 60,
+  /** The live adapter's own age limit and base, which the practice adapter is built with. */
+  adapterMaxAgeSeconds: 900,
+  /** How far a price may move between two rounds before the adapter answers "no price", in percent. XLM and the stable coin copy the live adapter. */
+  maxDeviation: { XLM: 60, PRAC: 20, USDC: 20, BTC: 20, ETH: 20, SOL: 20, ADA: 20, LINK: 20 } as Record<string, number>,
   /** Reserves other than the practice token, with the symbol the price feed knows them by. */
   reflectorSymbols: { XLM: 'XLM', TBTC: 'BTC', TETH: 'ETH', TSOL: 'SOL', TADA: 'ADA', TLNK: 'LINK', TUSD: 'USDC' },
 } as const;

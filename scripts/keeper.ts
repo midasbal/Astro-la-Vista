@@ -1,0 +1,170 @@
+// The keeper: one pass per run, safe to run every hour. Scheduling it is not part of this script.
+//   1. wallets   reads the policy's `armed` events into the stored list of armed wallets (see lib/keeper-state.ts)
+//   2. restore   simulates the reads the exit and the observer depend on and restores any archived entry they would touch
+//   3. forget    drops listed wallets whose rule the policy no longer knows (only on the policy's own "not installed")
+//   4. observe   records every reserve of every pool it serves with the observer, unless it was observed very recently
+//   5. keep alive extends the lifetime of every contract (the observer and the batch helper included), the wallets'
+//                armed records and the observer's records, when under 40 days are left
+// Every transaction is paid by the fee payer account and refused above a fee ceiling (12M stroops is the arming
+// ceiling of the relay; observations and restores are held to 5M, the ceiling for exits and observations).
+// Usage: node scripts/keeper.ts [--dry-run] [--force] [--no-observe] [--no-keepalive] [--min-gap N]
+//   --force      observes even a reserve observed within the last N ledgers (default N is 600, about 50 minutes)
+import { Operation } from '@stellar/stellar-sdk';
+import type { Keypair, xdr } from '@stellar/stellar-sdk';
+import { ensureFunded } from './lib/accounts.ts';
+import { Chain, SimulationError, addr, u32 } from './lib/chain.ts';
+import type { TxResult } from './lib/chain.ts';
+import { KNOWN, loadNetwork } from './lib/config.ts';
+import { ensureKey } from './lib/keys.ts';
+import { loadState, mergeWallets, saveState, scanArmedEvents, stateDir } from './lib/keeper-state.ts';
+import type { KeeperState } from './lib/keeper-state.ts';
+import { UserError, run, say, step } from './lib/log.ts';
+import { readManifest } from './lib/manifest.ts';
+import type { Manifest } from './lib/manifest.ts';
+import { isOwnKey, keepAlive, option, ownCode, ownIds } from './ttl-keeper.ts';
+
+/** The ceiling for an observation or a restore, in stroops: the relay's ceiling for exits and observations. */
+export const OBSERVE_FEE_CEILING = 5_000_000;
+/** An observation newer than this many ledgers is not repeated by a run without `--force`. */
+export const DEFAULT_MIN_GAP = 600;
+/** Blend's error for a rule that is not armed on the policy (the policy's `NotInstalled`). */
+const NOT_INSTALLED = 4;
+/** The most wallets one run serves; the stored ones come first. */
+export const MAX_WALLETS = 200;
+
+/** Whether a reserve is due: never observed, or last observed at least `minGap` ledgers ago, or forced. */
+export function observationDue(lastLedger: number | undefined, latest: number, minGap: number, force: boolean): boolean {
+  return force || lastLedger === undefined || latest - lastLedger >= minGap;
+}
+
+export interface Read {
+  label: string;
+  op: ReturnType<typeof Operation.invokeContractFunction>;
+}
+
+/** Restores whatever the reads would touch if it is archived, one read at a time. Returns what was restored. */
+export async function restoreArchived(chain: Pick<Chain, 'restoreIfNeeded'>, payer: Keypair, reads: Read[], allow?: (key: xdr.LedgerKey) => boolean, skipped?: string[]): Promise<{ label: string; hash: string }[]> {
+  const restored: { label: string; hash: string }[] = [];
+  for (const read of reads) {
+    try {
+      const result = await chain.restoreIfNeeded(payer, read.op, { allow, maxFee: OBSERVE_FEE_CEILING });
+      if (result.restored) restored.push({ label: read.label, hash: result.hash ?? '' });
+      else if (result.skipped) skipped?.push(`${read.label} (${result.skipped} archived entries that are not ours)`);
+    } catch (error) {
+      // a read that fails for another reason (a rule that no longer exists) is not this step's business
+      if (!(error instanceof SimulationError)) throw error;
+    }
+  }
+  return restored;
+}
+
+const call = (contract: string, fn: string, args: Parameters<typeof Operation.invokeContractFunction>[0]['args'] = []) => Operation.invokeContractFunction({ contract, function: fn, args });
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const dry = args.includes('--dry-run');
+  const force = args.includes('--force');
+  const minGap = option(args, '--min-gap', DEFAULT_MIN_GAP);
+  const network = loadNetwork();
+  const chain = new Chain(network);
+  const manifest: Manifest | undefined = readManifest(undefined, network.passphrase);
+  const policy = manifest?.contracts.exitPolicy?.id;
+  const observer = manifest?.contracts.observer?.id;
+  const pool = manifest?.practice?.pool?.id;
+  if (!manifest || !policy || !observer || !pool) throw new UserError('The manifest has no policy, observer and practice pool. Run scripts/deploy-contracts.ts and scripts/setup-practice.ts first.');
+  const payer = ensureKey(network.secretsDir, 'fee-payer').keypair;
+  await ensureFunded(chain, payer, 'fee payer', 20);
+  const viewer = payer.publicKey();
+
+  step('1. Armed wallets: the stored list and the policy events');
+  const dir = stateDir(process.env, network.secretsDir);
+  const stored = loadState(dir, policy);
+  const scan = await scanArmedEvents(chain, policy, stored?.fromLedger ?? 0);
+  const check = manifest.practice?.checkWallet;
+  const known = [...(stored?.wallets ?? []), ...(check ? [{ account: check.id, rule: check.armedRule, seenAtLedger: 0 }] : [])];
+  // anyone can arm a wallet on our policy, so the list is bounded and every new entry is checked below before it is served
+  let wallets = mergeWallets(known, scan.wallets).slice(0, MAX_WALLETS);
+  say(`  list: ${stored ? `${stored.wallets.length} wallets stored` : 'none stored yet'}, ${scan.wallets.length} armed events read, ${wallets.length} wallets now`);
+  if (mergeWallets(known, scan.wallets).length > MAX_WALLETS) say(`  more than ${MAX_WALLETS} wallets: the rest are not served in this run`);
+  const accountCode = KNOWN.accountWasmHash;
+  const checked = [];
+  for (const wallet of wallets) {
+    // only the standard smart account can be armed in a way our exit works for
+    if ((await chain.wasmHashOf(wallet.account)) === accountCode) checked.push(wallet);
+    else say(`  ignored ${wallet.account}: not the smart-account code`);
+  }
+  wallets = checked;
+
+  step('2. Restore archived entries');
+  const reserves = await chain.view<string[]>(viewer, pool, 'get_reserve_list');
+  const reads: Read[] = [
+    { label: 'policy sources', op: call(policy, 'sources') },
+    { label: 'observer config', op: call(observer, 'config') },
+    { label: 'observer pool debt', op: call(observer, 'pool_debt', [addr(pool)]) },
+    ...reserves.map((asset) => ({ label: `observer reading of ${asset.slice(0, 6)}`, op: call(observer, 'reading', [addr(pool), addr(asset)]) })),
+    ...wallets.map((wallet) => ({ label: `alarm of ${wallet.account.slice(0, 6)} rule ${wallet.rule}`, op: call(policy, 'alarm', [addr(wallet.account), u32(wallet.rule)]) })),
+  ];
+  if (dry) say(`  dry run: ${reads.length} reads would be checked for archived entries`);
+  else {
+    const ids = ownIds(manifest, wallets);
+    const code = ownCode(manifest);
+    const skipped: string[] = [];
+    const restored = await restoreArchived(chain, payer, reads, (key) => isOwnKey(key, ids, code), skipped);
+    if (restored.length === 0 && skipped.length === 0) say(`  ${reads.length} reads checked, nothing archived`);
+    for (const item of restored) say(`  restored for ${item.label}: tx ${item.hash}`);
+    for (const item of skipped) say(`  NOT restored (not ours; restoring it is someone else's to do): ${item}`);
+    if (skipped.length > 0) process.exitCode = 1;
+  }
+
+  step('3. Forget wallets whose rule is gone');
+  const kept = [];
+  for (const wallet of wallets) {
+    try {
+      const armed = await chain.view<{ pool: string }>(viewer, policy, 'armed', [addr(wallet.account), u32(wallet.rule)]);
+      // a wallet armed on another pool is not one this keeper serves
+      if (armed.pool === pool) kept.push(wallet);
+      else say(`  dropped ${wallet.account} rule ${wallet.rule}: armed on another pool`);
+    } catch (error) {
+      // only the policy's own "not installed" removes a wallet; a network or RPC failure keeps it
+      if (error instanceof SimulationError && error.codes.includes(NOT_INSTALLED)) say(`  dropped ${wallet.account} rule ${wallet.rule}: no longer armed on this policy`);
+      else kept.push(wallet);
+    }
+  }
+  wallets = kept;
+  const next: KeeperState = { version: 1, policy, fromLedger: scan.throughLedger, wallets };
+  if (!dry) saveState(dir, next);
+  say(`  ${wallets.length} wallets kept; list ${dry ? 'not written (dry run)' : `written to ${dir}`}`);
+
+  const done: { label: string; tx: TxResult }[] = [];
+  if (!args.includes('--no-observe')) {
+    step('4. Observe every reserve of the pool');
+    const latest = await chain.latestLedger();
+    let skipped = 0;
+    for (const asset of reserves) {
+      const reading = await chain.view<{ ledger: number } | null>(viewer, observer, 'reading', [addr(pool), addr(asset)]);
+      if (!observationDue(reading?.ledger, latest, minGap, force)) {
+        skipped += 1;
+        continue;
+      }
+      if (dry) {
+        say(`  dry run: would observe ${asset}`);
+        continue;
+      }
+      const tx = await chain.invoke(payer, observer, 'observe', [addr(pool), addr(asset)], { label: `observe ${asset.slice(0, 6)}`, maxFee: OBSERVE_FEE_CEILING, quiet: true });
+      done.push({ label: asset, tx });
+      say(`  observed ${asset}: tx ${tx.hash}, ${tx.instructions} instructions, fee charged ${tx.feeCharged}`);
+    }
+    if (skipped > 0) say(`  ${skipped} reserves observed within the last ${minGap} ledgers were left alone (use --force to observe them anyway)`);
+  }
+
+  if (!args.includes('--no-keepalive')) {
+    step('5. Keep everything alive');
+    const result = await keepAlive(chain, manifest, payer, wallets, { dry, minDays: 40, extendDays: 87 });
+    if (result.tooShort) process.exitCode = 1;
+  }
+
+  step('Result');
+  say(`${wallets.length} wallets listed, ${done.length} reserves observed.`);
+}
+
+if (import.meta.main) run(main);

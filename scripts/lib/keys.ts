@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Keypair } from '@stellar/stellar-sdk';
 import { UserError } from './log.ts';
@@ -34,7 +34,13 @@ export function ensureKey(dir: string, name: KeyName): { keypair: Keypair; creat
   const path = file(dir, name);
   if (existsSync(path)) return { keypair: loadKey(dir, name), created: false };
   const keypair = Keypair.random();
-  writeFileSync(path, `${keypair.secret()}\n`, { mode: 0o600 });
+  try {
+    // "wx": two first runs at once cannot both write, and an existing key is never overwritten
+    writeFileSync(path, `${keypair.secret()}\n`, { mode: 0o600, flag: 'wx' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return { keypair: loadKey(dir, name), created: false };
+    throw error;
+  }
   return { keypair, created: true };
 }
 
@@ -42,8 +48,11 @@ export function ensureKey(dir: string, name: KeyName): { keypair: Keypair; creat
 export function saveSecretJson(dir: string, name: string, value: unknown): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const path = join(dir, name);
-  writeFileSync(path, JSON.stringify(value, null, 1), { mode: 0o600 });
-  chmodSync(path, 0o600);
+  // a temporary file then a rename, so a crash cannot leave a truncated key behind
+  const temporary = `${path}.${process.pid}.tmp`;
+  writeFileSync(temporary, JSON.stringify(value, null, 1), { mode: 0o600 });
+  chmodSync(temporary, 0o600);
+  renameSync(temporary, path);
 }
 
 export function loadSecretJson<T>(dir: string, name: string): T | undefined {

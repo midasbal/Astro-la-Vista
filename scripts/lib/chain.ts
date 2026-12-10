@@ -38,6 +38,30 @@ export interface TxResult {
   instructions: number;
   /** Resource fee of the simulation, in stroops. */
   resourceFee: number;
+  /** What the transaction was charged, in stroops, from the network's own result. */
+  feeCharged: number;
+  /** The resources the simulation asked for. */
+  resources: Resources;
+}
+
+export interface Resources {
+  instructions: number;
+  readEntries: number;
+  writeEntries: number;
+  readBytes: number;
+  writeBytes: number;
+}
+
+/** The resources of a simulation's transaction data. */
+export function resourcesOf(data: xdr.SorobanTransactionData): Resources {
+  const { footprint, instructions, diskReadBytes, writeBytes } = data.resources;
+  return {
+    instructions,
+    readEntries: footprint.readOnly.length + footprint.readWrite.length,
+    writeEntries: footprint.readWrite.length,
+    readBytes: diskReadBytes,
+    writeBytes,
+  };
 }
 
 export interface SendOptions {
@@ -126,7 +150,12 @@ export class Chain {
         continue;
       }
       const prepared = rpc.assembleTransaction(tx, sim).build();
-      if (Number(prepared.fee) > maxFee) throw new UserError(`${options.label ?? 'Transaction'} would cost ${prepared.fee} stroops, above the cap of ${maxFee}.`);
+      if (Number(prepared.fee) > maxFee) {
+        const r = resourcesOf(sim.transactionData.build());
+        throw new UserError(
+          `${options.label ?? 'Transaction'} would cost ${prepared.fee} stroops, above the cap of ${maxFee} (resource fee ${sim.minResourceFee}; ${r.instructions} instructions, ${r.readEntries} entries read, ${r.writeEntries} written, ${r.readBytes} bytes read from disk, ${r.writeBytes} bytes written).`,
+        );
+      }
       prepared.sign(source);
       const sent = await this.server.sendTransaction(prepared);
       const rejection = String((sent.errorResult?.result as { type?: string } | undefined)?.type ?? 'unknown');
@@ -137,16 +166,26 @@ export class Chain {
       }
       if (sent.status === 'ERROR') throw new UserError(`${options.label ?? 'Transaction'} was rejected: ${rejection}`);
       const done = await this.server.pollTransaction(sent.hash, { attempts: 60 });
+      if (done.status === rpc.Api.GetTransactionStatus.FAILED && attempt < 2) {
+        // A transaction that simulated fine and then failed on chain usually met a price feed or market that closed a round in
+        // between: what a read touches changes with the round, so the footprint the simulation chose no longer fits. Simulate again.
+        lastError = new Error(`${options.label ?? 'Transaction'} failed on chain (${sent.hash}); simulating again`);
+        console.log(`  ${options.label ?? 'Transaction'} failed on chain after a clean simulation (${sent.hash}); a feed may have moved to a new round. Simulating again.`);
+        await sleep(2500);
+        continue;
+      }
       if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
         throw new UserError(`${options.label ?? 'Transaction'} ${done.status} (${sent.hash})`);
       }
-      const resources = sim.transactionData.build().resources;
+      const resources = resourcesOf(sim.transactionData.build());
       const result: TxResult = {
         hash: sent.hash,
         ledger: done.ledger,
         returnValue: done.returnValue,
         instructions: resources.instructions,
         resourceFee: Number(sim.minResourceFee),
+        feeCharged: feeChargedOf(done.resultXdr),
+        resources,
       };
       if (!options.quiet && options.label) console.log(`  ${options.label}: tx ${sent.hash}, ${result.instructions} instructions, fee ${prepared.fee}`);
       return result;
@@ -154,7 +193,26 @@ export class Chain {
     throw new UserError(`${options.label ?? 'Transaction'} did not go through after several tries: ${String(lastError)}`);
   }
 
-  private async restore(source: Keypair, preamble: { minResourceFee: string; transactionData: { build(): xdr.SorobanTransactionData } }): Promise<void> {
+  /**
+   * Simulates a read as `source` and, when it would touch archived entries, restores them first (the entries come
+   * back with the TTL they had at archival plus the minimum). Returns whether anything was restored.
+   */
+  async restoreIfNeeded(source: Keypair, op: xdr.Operation, options: { allow?: (key: xdr.LedgerKey) => boolean; maxFee?: number } = {}): Promise<{ restored: boolean; hash?: string; skipped?: number }> {
+    const account = await this.server.getAccount(source.publicKey());
+    const sim = await this.server.simulateTransaction(this.build(source.publicKey(), account.sequenceNumber(), op, '100'));
+    if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error);
+    if (!rpc.Api.isSimulationRestore(sim)) return { restored: false };
+    // only entries the caller owns are restored; an archived entry of someone else's contract is reported, not written
+    const keys = sim.restorePreamble.transactionData.build().resources.footprint.readWrite;
+    const foreign = options.allow ? keys.filter((key) => !options.allow?.(key)).length : 0;
+    if (foreign > 0) return { restored: false, skipped: foreign };
+    return { restored: true, hash: await this.restore(source, sim.restorePreamble, options.maxFee) };
+  }
+
+  private async restore(source: Keypair, preamble: { minResourceFee: string; transactionData: { build(): xdr.SorobanTransactionData } }, maxFee?: number): Promise<string> {
+    if (maxFee !== undefined && Number(preamble.minResourceFee) > maxFee) {
+      throw new UserError(`Restoring would cost ${preamble.minResourceFee} stroops, above the cap of ${maxFee}.`);
+    }
     const account = await this.server.getAccount(source.publicKey());
     const tx = new TransactionBuilder(account, {
       fee: String(100_000 + Number(preamble.minResourceFee)),
@@ -168,6 +226,7 @@ export class Chain {
     const sent = await this.server.sendTransaction(tx);
     const done = await this.server.pollTransaction(sent.hash, { attempts: 60 });
     if (done.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new UserError(`Restoring archived entries failed (${sent.hash})`);
+    return sent.hash;
   }
 
   /** Sends an ordinary (non-contract) transaction of up to a few operations and waits for it. */
@@ -219,6 +278,15 @@ export class Chain {
 
   async codeExists(hash: Buffer): Promise<boolean> {
     return (await this.entry(codeKey(hash))) !== undefined;
+  }
+}
+
+/** What the network charged, from the transaction result. Zero when the result cannot be read. */
+export function feeChargedOf(result: xdr.TransactionResult | undefined): number {
+  try {
+    return result ? Number(result.feeCharged) : 0;
+  } catch {
+    return 0;
   }
 }
 
