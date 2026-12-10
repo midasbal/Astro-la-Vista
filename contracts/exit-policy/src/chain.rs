@@ -123,17 +123,6 @@ pub fn plain_supply(e: &Env, pool: &Address, account: &Address) -> Map<u32, i128
     field(e, &positions, "supply", Error::BadParams)
 }
 
-/// The oracle's latest price for the asset, or `None` when it has none. A call that fails fails
-/// the whole transaction: it is not an alarm.
-pub fn last_price(e: &Env, oracle: &Address, asset: &Address) -> Option<i128> {
-    let answer: Option<Val> = e.invoke_contract(
-        oracle,
-        &Symbol::new(e, "lastprice"),
-        vec![e, FeedAsset::Stellar(asset.clone()).into_val(e)],
-    );
-    answer.map(|record| field(e, &record, "price", Error::BadParams))
-}
-
 /// A call whose contract error, or whose answer in an unexpected shape, is `None` instead of an error.
 /// For readings that may only ever add to an alarm. It does not cover what the host treats as not
 /// recoverable: running out of budget, or an entry outside the footprint, which includes an entry
@@ -157,21 +146,38 @@ fn soft_field<T: TryFromVal<Env, Val>>(e: &Env, record: &Val, name: &str) -> Opt
     T::try_from_val(e, &map.get(Symbol::new(e, name))?).ok()
 }
 
-/// The oracle's latest price for the asset for a view that must not fail where an exit would not:
-/// a feed that fails, or answers in an unexpected shape, reads as no price. Never used to decide.
-pub fn peek_price(e: &Env, oracle: &Address, asset: &Address) -> Option<i128> {
-    let record: Option<Val> = soft_call(
-        e,
-        oracle,
-        "lastprice",
-        vec![e, FeedAsset::Stellar(asset.clone()).into_val(e)],
-    )?;
-    soft_field(e, &record?, "price")
+/// What the pool's oracle answers for an asset: its latest price and the time it is stamped, in seconds.
+/// Read with a soft call, so that an oracle that fails is a reading and not an error.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PoolPrice {
+    /// The call failed, or the answer is not a record with a price and a timestamp.
+    Failed,
+    /// The oracle answered that it has no price for the asset.
+    Missing,
+    Priced {
+        price: i128,
+        timestamp: u64,
+    },
 }
 
-/// The decimals of the pool's price feed. Every oracle a Blend pool can use has them.
-pub fn decimals(e: &Env, feed: &Address) -> u32 {
-    e.invoke_contract(feed, &Symbol::new(e, "decimals"), Vec::new(e))
+/// The pool's oracle's latest price record for the asset. Never fails the transaction for a contract
+/// error or a wrong shape; what the host does not let a contract recover from (running out of budget,
+/// an entry outside the footprint) still does, as for every soft read.
+pub fn pool_price(e: &Env, oracle: &Address, asset: &Address) -> PoolPrice {
+    let args = vec![e, FeedAsset::Stellar(asset.clone()).into_val(e)];
+    let Some(answer) = soft_call::<Option<Val>>(e, oracle, "lastprice", args) else {
+        return PoolPrice::Failed;
+    };
+    let Some(record) = answer else {
+        return PoolPrice::Missing;
+    };
+    match (
+        soft_field(e, &record, "price"),
+        soft_field(e, &record, "timestamp"),
+    ) {
+        (Some(price), Some(timestamp)) => PoolPrice::Priced { price, timestamp },
+        _ => PoolPrice::Failed,
+    }
 }
 
 /// An independent feed with its listing and decimals, or `None` when it cannot be read.
@@ -248,8 +254,9 @@ pub fn observed_pool_debt(e: &Env, observer: &Address, pool: &Address) -> Option
     })
 }
 
-/// The decimals an independent feed reports now, if it answers.
-pub fn reference_decimals(e: &Env, feed: &Address) -> Option<u32> {
+/// The decimals a price feed reports now, if it answers. For the pool's own feed and for an
+/// independent one alike.
+pub fn feed_decimals(e: &Env, feed: &Address) -> Option<u32> {
     soft_call(e, feed, "decimals", Vec::new(e))
 }
 

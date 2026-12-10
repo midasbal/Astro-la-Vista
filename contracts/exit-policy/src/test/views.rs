@@ -224,24 +224,22 @@ fn the_view_changes_nothing_and_publishes_nothing() {
 }
 
 #[test]
-fn a_failing_feed_fails_the_view_as_it_fails_an_exit() {
+fn a_failing_feed_is_no_price_in_the_view_as_in_an_exit() {
     let (w, rule) = quiet();
     w.oracle.set_failing(&true);
     let call = w.withdraw(i128::MAX);
-    assert!(enforced_fails(&w, rule, &call));
+    assert!(!enforced_fails(&w, rule, &call));
     let Context::Contract(call) = call else {
         unreachable!()
     };
-    assert!(w
-        .policy
-        .try_exit_verdict(
-            &w.account.address,
-            &rule,
-            &call.contract,
-            &call.fn_name,
-            &call.args
-        )
-        .is_err());
+    let verdict = w.policy.exit_verdict(
+        &w.account.address,
+        &rule,
+        &call.contract,
+        &call.fn_name,
+        &call.args,
+    );
+    assert_eq!(verdict, 0);
 }
 
 fn enforced_fails(w: &World, rule: u32, call: &Context) -> bool {
@@ -342,10 +340,16 @@ fn status_of_a_rule_that_is_not_armed_is_refused() {
 }
 
 #[test]
-fn a_failing_feed_fails_status_as_it_fails_the_alarm() {
+fn a_failing_feed_reads_as_no_price_in_status_as_in_the_alarm() {
     let (w, rule) = quiet();
     w.oracle.set_failing(&true);
-    assert!(w.policy.try_status(&w.account.address, &rule).is_err());
+    let s = status(&w, rule);
+    assert_eq!(s.reason, 3);
+    assert_eq!(s.reason, w.alarm(rule));
+    assert!(s
+        .assets
+        .iter()
+        .all(|row| row.oracle_failed && row.price.is_none()));
 }
 
 #[test]

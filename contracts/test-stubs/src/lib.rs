@@ -5,7 +5,7 @@
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, panic_with_error, token, Address, Env,
-    Map, Symbol, Val, Vec,
+    IntoVal, Map, Symbol, Val, Vec,
 };
 
 #[contracttype]
@@ -22,6 +22,8 @@ enum Key {
     Totals,
     Reads,
     Requests,
+    Shape,
+    DecimalsFailing,
 }
 
 #[contracttype]
@@ -425,6 +427,10 @@ impl StubOracle {
     }
 
     /// While set, every price read panics instead of answering.
+    /// Makes the feed answer in a wrong shape (see `lastprice`); 0 is the normal shape.
+    pub fn set_shape(e: Env, shape: u32) {
+        e.storage().instance().set(&Key::Shape, &shape);
+    }
     pub fn set_failing(e: Env, failing: bool) {
         e.storage().instance().set(&Key::Failing, &failing);
     }
@@ -434,8 +440,19 @@ impl StubOracle {
         e.storage().instance().set(&Key::Decimals, &decimals);
     }
 
+    /// Makes `decimals` fail while `lastprice` still answers.
+    pub fn set_decimals_failing(e: Env, failing: bool) {
+        e.storage().instance().set(&Key::DecimalsFailing, &failing);
+    }
     pub fn decimals(e: Env) -> u32 {
         Self::count(&e);
+        if e.storage()
+            .instance()
+            .get(&Key::DecimalsFailing)
+            .unwrap_or(false)
+        {
+            panic_with_error!(&e, StubError::Failing);
+        }
         e.storage().instance().get(&Key::Decimals).unwrap_or(14)
     }
 
@@ -474,13 +491,13 @@ impl StubOracle {
         list
     }
 
-    pub fn lastprice(e: Env, asset: FeedAsset) -> Option<FeedPrice> {
+    pub fn lastprice(e: Env, asset: FeedAsset) -> Val {
         Self::count(&e);
         if e.storage().instance().get(&Key::Failing).unwrap_or(false) {
             panic_with_error!(&e, StubError::Failing);
         }
         let FeedAsset::Stellar(asset) = asset else {
-            return None;
+            return Val::VOID.into();
         };
         let prices: Map<Address, i128> = e
             .storage()
@@ -492,10 +509,32 @@ impl StubOracle {
             .instance()
             .get(&Key::Timestamps)
             .unwrap_or(Map::new(&e));
-        prices.get(asset.clone()).map(|price| FeedPrice {
+        let record = prices.get(asset.clone()).map(|price| FeedPrice {
             price,
             timestamp: stamps.get(asset).unwrap_or(e.ledger().timestamp()),
-        })
+        });
+        // a feed that answers in a shape a Reflector feed never would, to test that the policy
+        // treats it as no price: 1 a bare number, 2 a record without a stamp, 3 a stamp that is
+        // not a number
+        let shape: u32 = e.storage().instance().get(&Key::Shape).unwrap_or(0);
+        match (shape, record) {
+            (1, _) => 7u32.into_val(&e),
+            (2, Some(record)) => {
+                let mut map = Map::<Symbol, Val>::new(&e);
+                map.set(Symbol::new(&e, "price"), record.price.into_val(&e));
+                map.into_val(&e)
+            }
+            (3, Some(record)) => {
+                let mut map = Map::<Symbol, Val>::new(&e);
+                map.set(Symbol::new(&e, "price"), record.price.into_val(&e));
+                map.set(
+                    Symbol::new(&e, "timestamp"),
+                    Symbol::new(&e, "soon").into_val(&e),
+                );
+                map.into_val(&e)
+            }
+            (_, record) => record.into_val(&e),
+        }
     }
 }
 

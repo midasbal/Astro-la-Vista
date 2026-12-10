@@ -6,10 +6,11 @@
 //! real account wasm.
 use crate::alarm::{
     asset_reason, backstop_threshold, band, cover_leaving, debt_fresh, diverged, evaluate,
-    lower_limit, material_debt, outside, reference_fresh, reference_limit, share_loss,
-    tokens_floor, upper_limit, usable, Band, Basis, Cover, DebtTotal, Level, LossFact,
-    PoolDebtFact, Readings, Reason, ReferenceFact, Watched, BAD_DEBT_MAX_AGE_LEDGERS, QUEUE_LIMIT,
-    RECENT_LOSS_LEDGERS, REFERENCE_MAX_AGE_SECS,
+    lower_limit, material_debt, outside, pool_price_fresh, price_age, reference_fresh,
+    reference_limit, share_loss, tokens_floor, upper_limit, usable, Band, Basis, Cover, DebtTotal,
+    Level, LossFact, PoolDebtFact, Readings, Reason, ReferenceFact, Watched,
+    BAD_DEBT_MAX_AGE_LEDGERS, POOL_PRICE_MAX_AGE_SECS, QUEUE_LIMIT, RECENT_LOSS_LEDGERS,
+    REFERENCE_MAX_AGE_SECS, REFERENCE_MAX_SKEW_SECS,
 };
 use crate::decision::{decide, Call, Facts, Party, RequestFact, SUBMIT_ARGUMENTS, WITHDRAW};
 use crate::types::Error;
@@ -694,6 +695,27 @@ fn freshness_never_overflows() {
     assert!(debt_fresh(ledger, ledger));
     assert!(reference_fresh(timestamp, timestamp));
     let _ = (debt_fresh(ledger, now), reference_fresh(timestamp, seconds));
+}
+
+/// The pool price's age rule is exactly Blend's, for every stamp and every time: Blend refuses a price
+/// when `timestamp + 24 * 60 * 60 < now` (computed here without overflow), and the policy also refuses
+/// a stamp ahead of the ledger by more than the skew. Nothing else changes the answer, the age is
+/// never beyond what is shown, and a price stamped now is always good.
+#[kani::proof]
+fn the_pool_price_age_rule_is_blends_limit_plus_the_skew() {
+    let (timestamp, now): (u64, u64) = (kani::any(), kani::any());
+    let blend_refuses = (timestamp as u128) + (POOL_PRICE_MAX_AGE_SECS as u128) < (now as u128);
+    let too_far_ahead = (timestamp as u128) > (now as u128) + (REFERENCE_MAX_SKEW_SECS as u128);
+    assert_eq!(POOL_PRICE_MAX_AGE_SECS, 24 * 60 * 60);
+    assert_eq!(
+        pool_price_fresh(timestamp, now),
+        !blend_refuses && !too_far_ahead
+    );
+    assert!(pool_price_fresh(now, now));
+    // a price the rule accepts is never shown as older than the limit
+    if pool_price_fresh(timestamp, now) {
+        assert!(price_age(timestamp, now) <= POOL_PRICE_MAX_AGE_SECS);
+    }
 }
 
 // ---- the decision ----

@@ -76,8 +76,15 @@ pub struct Armed {
 pub struct AssetStatus {
     pub asset: Address,
     pub anchor: i128,
-    /// The feed's latest usable price. `None` when it has none or could not be read.
+    /// The feed's latest usable price. `None` when it has none, could not be read, or is older than
+    /// Blend's limit of a day or stamped ahead of the ledger beyond a minute.
     pub price: Option<i128>,
+    /// How many seconds old the price record is, or `None` when the oracle gave no record. A record
+    /// stamped ahead of the ledger shows zero, so a price of age zero with no usable price means a
+    /// stamp more than a minute ahead.
+    pub price_age: Option<u64>,
+    /// Whether the oracle call failed or answered in a shape without a price and a stamp.
+    pub oracle_failed: bool,
     /// The highest price that is still quiet.
     pub upper: i128,
     /// The independent feed that lists the asset, if any.

@@ -102,11 +102,12 @@ fn b9_an_empty_backstop_at_arm_time_skips_the_token_test() {
 }
 
 #[test]
-fn b10_a_failing_price_feed_fails_the_read_it_is_not_an_alarm() {
+fn b10_a_failing_price_feed_is_no_price() {
     let (w, rule) = armed_world(2, 0);
     w.oracle.set_failing(&true);
-    let read = w.policy.try_alarm(&w.account.address, &rule);
-    assert!(read.is_err());
+    assert_eq!(w.alarm(rule), NO_PRICE);
+    w.oracle.set_failing(&false);
+    assert_eq!(w.alarm(rule), QUIET);
 }
 
 #[test]

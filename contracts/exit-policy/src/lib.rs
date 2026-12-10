@@ -108,7 +108,9 @@ impl ExitPolicy {
         // The pool is not on the call stack while arming, so it can be read here.
         let pool = &install_params.pool;
         let oracle = chain::pool_oracle(&e, pool);
-        let pool_decimals = chain::decimals(&e, &oracle);
+        // an oracle that cannot say its decimals is as good as one with no price
+        let pool_decimals = chain::feed_decimals(&e, &oracle)
+            .unwrap_or_else(|| panic_with_error!(&e, Error::NoPrice));
         let list = chain::reserve_list(&e, pool);
         if list.len() > MAX_RESERVES {
             panic_with_error!(&e, Error::BadParams);
@@ -159,8 +161,7 @@ impl ExitPolicy {
             let c_factor = if is_supplied { highest_c } else { c_factor };
             let band = alarm::band(c_factor, supplied_l_factor, level)
                 .unwrap_or_else(|| panic_with_error!(&e, Error::BadParams));
-            let anchor = chain::last_price(&e, &oracle, &asset)
-                .filter(|price| alarm::usable(*price))
+            let anchor = fresh_pool_price(&e, &oracle, &asset)
                 .unwrap_or_else(|| panic_with_error!(&e, Error::NoPrice));
             let listing = chain::FeedAsset::Stellar(asset.clone());
             let listed = feeds.iter().find(|listed| listed.assets.contains(&listing));
@@ -274,8 +275,8 @@ impl ExitPolicy {
     /// the error it would refuse with, or 0 when it would let the call through. The facts and the
     /// decision are the very ones `enforce` uses; only the wallet's own authorization and the shape of
     /// the rule record are not checked, because the caller names the rule by its id. It changes
-    /// nothing, so anyone can simulate it. A feed or backstop that fails fails this call as it fails
-    /// an exit.
+    /// nothing, so anyone can simulate it. A backstop that fails fails this call as it fails an exit;
+    /// a pool price feed that fails is no price, here and in an exit.
     pub fn exit_verdict(
         e: Env,
         account: Address,
@@ -297,9 +298,10 @@ impl ExitPolicy {
 
     /// Everything the alarm looks at right now: for each watched asset the anchor, the price, the
     /// two lines and the independent price, for the backstop the queue and the cover against their
-    /// limits, and what the observer holds. Unlike an exit it reads every asset, so a feed that fails
-    /// reads as no price here; the reason is the alarm's own and fails with the feed exactly when an
-    /// exit would.
+    /// limits, and what the observer holds. Unlike an exit it reads every asset. A pool price feed that
+    /// fails or is too old reads as no price, with its age and whether the call failed shown beside
+    /// it; the reason is the alarm's own, and a backstop that fails fails this call exactly when it
+    /// fails an exit.
     pub fn status(e: Env, account: Address, rule: u32) -> Status {
         let armed = load(&e, &account, rule);
         let cover = chain::cover(&e, &backstop(&e), &armed.pool);
@@ -310,8 +312,15 @@ impl ExitPolicy {
         };
         let mut assets = Vec::new(&e);
         for (index, watch) in armed.watch.iter().enumerate() {
-            let price =
-                chain::peek_price(&e, &armed.oracle, &watch.asset).filter(|p| alarm::usable(*p));
+            let reading = chain::pool_price(&e, &armed.oracle, &watch.asset);
+            let price = fresh_pool_price(&e, &armed.oracle, &watch.asset);
+            let (price_age, oracle_failed) = match reading {
+                chain::PoolPrice::Priced { timestamp, .. } => {
+                    (Some(alarm::price_age(timestamp, basis.now_seconds)), false)
+                }
+                chain::PoolPrice::Missing => (None, false),
+                chain::PoolPrice::Failed => (None, true),
+            };
             let band = band_of(&watch);
             let (upper, lower) = (
                 alarm::upper_limit(watch.anchor, band),
@@ -326,11 +335,13 @@ impl ExitPolicy {
             let decimals_now = watch
                 .reference
                 .as_ref()
-                .and_then(|feed| chain::reference_decimals(&e, feed));
+                .and_then(|feed| chain::feed_decimals(&e, feed));
             assets.push_back(AssetStatus {
                 asset: watch.asset,
                 anchor: watch.anchor,
                 price,
+                price_age,
+                oracle_failed,
                 upper,
                 reference: watch.reference,
                 reference_price: reference.map(|r| r.price),
@@ -511,9 +522,25 @@ fn watched_of(watch: &Watch) -> Watched {
     }
 }
 
+/// The pool's own price for the asset when the pool itself would still take it and the band
+/// arithmetic can use it: the oracle answers, the answer has a price and a stamp, the stamp is not
+/// older than Blend's limit nor ahead of the ledger beyond the skew, and the price is usable. Anything
+/// else is no price, which is alarm 3 at exit and a refusal at arming.
+fn fresh_pool_price(e: &Env, oracle: &Address, asset: &Address) -> Option<i128> {
+    match chain::pool_price(e, oracle, asset) {
+        chain::PoolPrice::Priced { price, timestamp }
+            if alarm::pool_price_fresh(timestamp, e.ledger().timestamp())
+                && alarm::usable(price) =>
+        {
+            Some(price)
+        }
+        _ => None,
+    }
+}
+
 /// The feed's latest price for the asset when it is one the band arithmetic can use.
 fn price_of(e: &Env, armed: &Armed, asset: &Address) -> Option<i128> {
-    chain::last_price(e, &armed.oracle, asset).filter(|price| alarm::usable(*price))
+    fresh_pool_price(e, &armed.oracle, asset)
 }
 
 /// What the alarm needs besides the readings.
@@ -567,7 +594,7 @@ impl Readings for Chain<'_> {
 
     fn reference_decimals(&mut self, index: usize) -> Option<u32> {
         let feed = self.armed.watch.get(index as u32)?.reference?;
-        chain::reference_decimals(self.e, &feed)
+        chain::feed_decimals(self.e, &feed)
     }
 }
 

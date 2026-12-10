@@ -408,12 +408,11 @@ fn c20_two_calls_in_one_authorization_are_each_checked() {
 }
 
 #[test]
-fn c25_a_failing_price_feed_fails_the_exit_it_is_neither_an_alarm_nor_a_pass() {
+fn c25_a_failing_price_feed_is_no_price_and_lets_the_exit_through() {
     let (w, rule) = quiet();
+    assert_eq!(w.check(rule, &[w.withdraw(i128::MAX)]), Err(NO_ALARM));
     w.oracle.set_failing(&true);
-    let outcome = w.check(rule, &[w.withdraw(i128::MAX)]);
-    assert!(outcome.is_err());
-    assert_ne!(outcome, Err(NO_ALARM));
+    assert_eq!(w.check(rule, &[w.withdraw(i128::MAX)]), Ok(()));
 }
 
 #[test]

@@ -18,6 +18,10 @@ pub const REFERENCE_MAX_AGE_SECS: u64 = 900;
 /// How far ahead of the ledger a reference's stamp may be and still count. A feed stamps its rounds
 /// in the past; a stamp far ahead is a feed misbehaving and is not trusted.
 pub const REFERENCE_MAX_SKEW_SECS: u64 = 60;
+/// The pool's own price is dropped when it is older than this. It is Blend's limit: its pool refuses a
+/// price with `timestamp + 24 * 60 * 60 < ledger time` (`pool/src/pool/pool.rs`, `load_price`), a price
+/// exactly a day old is still good.
+pub const POOL_PRICE_MAX_AGE_SECS: u64 = 86_400;
 /// A record of bad debt is dropped when it is older than this many ledgers, about three and a half
 /// hours: two missed runs of an hourly keeper (720 ledgers each) and half an hour of lateness. Bad
 /// debt can clear, so an old record says nothing. Losses to suppliers are not dated this way: they
@@ -281,6 +285,19 @@ pub fn diverged(price: i128, limit: Option<i128>) -> bool {
 pub fn reference_fresh(timestamp: u64, now: u64) -> bool {
     now.saturating_sub(timestamp) <= REFERENCE_MAX_AGE_SECS
         && timestamp.saturating_sub(now) <= REFERENCE_MAX_SKEW_SECS
+}
+
+/// Whether a pool price stamped `timestamp` is good at `now`, both in seconds: not older than Blend's
+/// limit, and, as for a reference, not stamped in the future beyond a small skew (Blend itself would
+/// take such a stamp, the policy does not trust it).
+pub fn pool_price_fresh(timestamp: u64, now: u64) -> bool {
+    now.saturating_sub(timestamp) <= POOL_PRICE_MAX_AGE_SECS
+        && timestamp.saturating_sub(now) <= REFERENCE_MAX_SKEW_SECS
+}
+
+/// How old a pool price is at `now`, in seconds; zero for a stamp in the future.
+pub fn price_age(timestamp: u64, now: u64) -> u64 {
+    now.saturating_sub(timestamp)
 }
 
 /// Whether a record of bad debt made at ledger `ledger` is recent enough at ledger `now`.

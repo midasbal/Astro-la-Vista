@@ -145,13 +145,12 @@ fn a7_a_price_of_zero_refuses_arming() {
 }
 
 #[test]
-fn a7_a_failing_price_feed_fails_arming_rather_than_arming_blind() {
+fn a7_a_failing_price_feed_refuses_arming_as_no_price() {
     let w = World::new(2);
     w.oracle.set_failing(&true);
     let kind = account::ContextRuleType::CallContract(w.pool.address.clone());
     let refused = w.try_arm(kind, &w.params(&w.assets[0], 0));
-    assert!(refused.is_err());
-    assert_ne!(refused, Err(NO_PRICE));
+    assert_eq!(refused, Err(NO_PRICE));
 }
 
 #[test]

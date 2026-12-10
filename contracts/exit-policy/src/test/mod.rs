@@ -8,6 +8,7 @@ mod alarm;
 mod arming;
 mod enforce;
 mod guard;
+mod oracle;
 mod views;
 
 use crate::{
