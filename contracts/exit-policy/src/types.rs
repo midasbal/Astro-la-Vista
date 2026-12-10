@@ -144,10 +144,17 @@ pub struct Status {
     pub tokens_anchor: i128,
     pub tokens_floor: i128,
     /// The backstop's size against Blend's default line: the threshold now, and after Blend's bad
-    /// debt auction for the guarded reserves' recent debt, with the line alarm 6 uses.
+    /// debt auction for the debt in `debt_value`, with the line alarm 6 uses.
     pub threshold: i128,
     pub threshold_after: i128,
     pub warning_line: i128,
+    /// The value of the bad debt the margin is taken on: the guarded reserves' recent debt, widened
+    /// to the debt of every reserve of the pool when the observer holds a recent record of it, which
+    /// is read only while a guarded reserve holds material debt (so these two flags are false
+    /// otherwise). Whether that record was whole.
+    pub debt_value: i128,
+    pub pool_debt_fresh: bool,
+    pub pool_debt_complete: bool,
     pub losses: Vec<LossStatus>,
     pub assets: Vec<AssetStatus>,
 }

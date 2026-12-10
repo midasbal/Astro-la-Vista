@@ -14,6 +14,9 @@ const SHARE_LOSS: u32 = 7;
 const NO_ALARM: u32 = Error::NoAlarm as u32;
 const ALARM_ON: u32 = Error::AlarmOn as u32;
 const DAY_LEDGERS: u32 = 17_280;
+/// Bad debt that was observed longer ago than this many ledgers, about three and a half hours, says
+/// nothing.
+const BAD_DEBT_WINDOW: u32 = 2_520;
 /// One basis point of a fresh stub reserve's supply, in the asset's units: a million tokens of seven
 /// decimals.
 const ONE_BP_OF_SUPPLY: i128 = 1_000_000_000;
@@ -554,13 +557,13 @@ fn g5_debt_in_a_reserve_that_is_not_guarded_does_not_count() {
 }
 
 #[test]
-fn g5_bad_debt_observed_more_than_a_day_ago_is_ignored() {
+fn g5_bad_debt_observed_more_than_three_and_a_half_hours_ago_is_ignored() {
     let (w, rule) = plain(1);
     w.pool
         .set_liability(&w.backstop.address, &0, &(ONE_BP_OF_SUPPLY * 2));
     observe(&w, 0);
     assert_eq!(w.alarm(rule), BAD_DEBT);
-    w.advance_ledgers(DAY_LEDGERS);
+    w.advance_ledgers(BAD_DEBT_WINDOW);
     assert_eq!(w.alarm(rule), BAD_DEBT);
     w.advance_ledgers(1);
     assert_eq!(w.alarm(rule), QUIET);
@@ -958,4 +961,126 @@ fn h6_a_backstop_with_no_tokens_is_the_cover_alarm_first() {
     material_debt(&w, 0);
     assert_eq!(w.alarm(rule), BACKSTOP);
     assert!(exit_works(&w, rule));
+}
+
+// ---- alarm 6 over the whole pool ----
+
+/// Gives the backstop debt in reserve `index`, at a price of one dollar a whole unit, and observes
+/// that reserve.
+fn debt_in(w: &World, index: u32, units: i128) {
+    w.pool.set_liability(&w.backstop.address, &index, &units);
+    observe(w, index as usize);
+}
+
+/// A backstop of a thousand tokens worth a million BLND and a million USDC at a dollar a token, so
+/// that the line is crossed by a debt of a few hundred tokens' worth.
+fn thousand_tokens(w: &World) {
+    worth(w, 1_000_000, 1_000_000);
+}
+
+#[test]
+fn p1_the_review_f4_example_debt_elsewhere_in_the_pool_now_fires() {
+    // the wallet holds only reserve 0 (guarded); reserve 1 is not guarded
+    let w = World::new(2);
+    w.pool.set_supply(&w.account.address, &1, &0);
+    let rule = w.arm(&w.assets[0], 0);
+    assert_eq!(w.armed(rule).guarded.len(), 1);
+    thousand_tokens(&w);
+    // material debt in the guarded reserve alone: a healthy backstop, quiet
+    debt_in(&w, 0, ONE_BP_OF_SUPPLY * 2);
+    assert_eq!(w.alarm(rule), QUIET);
+    // a large debt in the unguarded reserve: the auction takes both, and the backstop is drained
+    debt_in(&w, 1, ONE_BP_OF_SUPPLY * 50_000);
+    let status = w.policy.status(&w.account.address, &rule);
+    assert!(status.pool_debt_fresh && status.pool_debt_complete);
+    assert!(status.debt_value > status.losses.get(0).unwrap().debt_value.unwrap());
+    assert_eq!(w.alarm(rule), BAD_DEBT);
+    assert!(exit_works(&w, rule));
+}
+
+#[test]
+fn p2_debt_only_in_an_unguarded_reserve_is_quiet() {
+    let w = World::new(2);
+    w.pool.set_supply(&w.account.address, &1, &0);
+    let rule = w.arm(&w.assets[0], 0);
+    thousand_tokens(&w);
+    debt_in(&w, 1, ONE_BP_OF_SUPPLY * 50_000);
+    assert_eq!(w.alarm(rule), QUIET);
+    let status = w.policy.status(&w.account.address, &rule);
+    // nothing material in the guarded reserve: the pool record is not even read
+    assert!(!status.pool_debt_fresh);
+    // arming is not refused for it either
+    let other = World::new(2);
+    other.pool.set_supply(&other.account.address, &1, &0);
+    thousand_tokens(&other);
+    debt_in(&other, 1, ONE_BP_OF_SUPPLY * 50_000);
+    assert!(arm_refused(&other, 0).is_ok());
+}
+
+#[test]
+fn p3_a_missing_or_old_pool_record_falls_back_to_the_guarded_sum() {
+    let w = World::new(2);
+    w.pool.set_supply(&w.account.address, &1, &0);
+    let rule = w.arm(&w.assets[0], 0);
+    thousand_tokens(&w);
+    debt_in(&w, 1, ONE_BP_OF_SUPPLY * 50_000);
+    debt_in(&w, 0, ONE_BP_OF_SUPPLY * 2);
+    assert_eq!(w.alarm(rule), BAD_DEBT);
+    // a record that was never written (removed): the guarded sum alone, healthy, quiet
+    w.env.as_contract(&w.observer.address, || {
+        w.env
+            .storage()
+            .persistent()
+            .remove(&ObserverKey::PoolDebt(w.pool.address.clone()));
+    });
+    assert_eq!(w.alarm(rule), QUIET);
+    // records as old as the window allows count, one ledger older they do not (here the guarded
+    // record ages with the pool record, since one observation writes both; a pool record that is
+    // older than a fresh guarded record is covered by the unit tests of `widen`)
+    let w = World::new(2);
+    w.pool.set_supply(&w.account.address, &1, &0);
+    let rule = w.arm(&w.assets[0], 0);
+    thousand_tokens(&w);
+    debt_in(&w, 1, ONE_BP_OF_SUPPLY * 50_000);
+    debt_in(&w, 0, ONE_BP_OF_SUPPLY * 2);
+    assert_eq!(w.alarm(rule), BAD_DEBT);
+    w.advance_ledgers(BAD_DEBT_WINDOW);
+    assert_eq!(w.alarm(rule), BAD_DEBT);
+    w.advance_ledgers(1);
+    // both records are now older than the window: quiet
+    assert_eq!(w.alarm(rule), QUIET);
+}
+
+#[test]
+fn p4_the_bad_debt_window_edge_and_the_loss_window_are_separate() {
+    let (w, rule) = plain(1);
+    thousand_tokens(&w);
+    worth(&w, 5_000, 5_000);
+    debt_in(&w, 0, ONE_BP_OF_SUPPLY * 2);
+    assert_eq!(w.alarm(rule), BAD_DEBT);
+    w.advance_ledgers(BAD_DEBT_WINDOW);
+    assert_eq!(w.alarm(rule), BAD_DEBT);
+    w.advance_ledgers(1);
+    assert_eq!(w.alarm(rule), QUIET);
+    // a loss observed three and a half hours ago still refuses arming, and still counts for the armed wallet
+    let w = World::new(1);
+    observe(&w, 0);
+    lose(&w, 0, 5_000);
+    w.advance_ledgers(BAD_DEBT_WINDOW + 1);
+    assert_eq!(arm_refused(&w, 0), Err(ALARM_ON));
+    w.advance_ledgers(DAY_LEDGERS);
+    assert!(arm_refused(&w, 0).is_ok());
+}
+
+#[test]
+fn p5_observing_a_pool_with_no_debt_reads_no_oracle() {
+    let (w, rule) = plain(3);
+    let before = w.oracle.reads();
+    observe(&w, 0);
+    observe(&w, 1);
+    assert_eq!(w.oracle.reads(), before);
+    assert_eq!(w.alarm(rule), QUIET);
+    // debt in one reserve makes the next observation read the oracle
+    debt_in(&w, 2, ONE_BP_OF_SUPPLY);
+    assert!(w.oracle.reads() > before);
 }

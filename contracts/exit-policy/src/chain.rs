@@ -1,7 +1,7 @@
 //! Reads of the contracts around the policy. Each answer is read by field name, so the policy does
 //! not depend on the order or the extra fields of Blend's and the account's records.
 use crate::{
-    alarm::{Cover, LossFact},
+    alarm::{Cover, LossFact, PoolDebtFact},
     types::Error,
 };
 use soroban_sdk::{
@@ -233,6 +233,18 @@ pub fn observed_loss(
         supply: soft_field(e, &record, "supply")?,
         debt_value: soft_field(e, &record, "debt_value")?,
         price_decimals: soft_field(e, &record, "price_decimals")?,
+    })
+}
+
+/// What the observer holds of the backstop's debt in all of a pool's reserves, if it can be read.
+pub fn observed_pool_debt(e: &Env, observer: &Address, pool: &Address) -> Option<PoolDebtFact> {
+    let record: Option<Val> = soft_call(e, observer, "pool_debt", vec![e, pool.into_val(e)])?;
+    let record = record?;
+    Some(PoolDebtFact {
+        ledger: soft_field(e, &record, "ledger")?,
+        value: soft_field(e, &record, "value")?,
+        price_decimals: soft_field(e, &record, "price_decimals")?,
+        complete: soft_field(e, &record, "complete")?,
     })
 }
 

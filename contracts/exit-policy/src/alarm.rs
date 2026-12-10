@@ -18,8 +18,11 @@ pub const REFERENCE_MAX_AGE_SECS: u64 = 900;
 /// How far ahead of the ledger a reference's stamp may be and still count. A feed stamps its rounds
 /// in the past; a stamp far ahead is a feed misbehaving and is not trusted.
 pub const REFERENCE_MAX_SKEW_SECS: u64 = 60;
-/// An observation is dropped when it is older than this many ledgers, about a day.
-pub const OBSERVATION_MAX_AGE_LEDGERS: u32 = 17_280;
+/// A record of bad debt is dropped when it is older than this many ledgers, about three and a half
+/// hours: two missed runs of an hourly keeper (720 ledgers each) and half an hour of lateness. Bad
+/// debt can clear, so an old record says nothing. Losses to suppliers are not dated this way: they
+/// are permanent facts.
+pub const BAD_DEBT_MAX_AGE_LEDGERS: u32 = 2_520;
 /// A loss recorded within this many ledgers, about a day, keeps a wallet from being armed against
 /// the pool. Older losses do not, because only the wallets armed before a loss are warned by it.
 pub const RECENT_LOSS_LEDGERS: u32 = 17_280;
@@ -188,6 +191,18 @@ impl Cover {
     };
 }
 
+/// What the observer holds of the backstop's debt in all the reserves of the pool.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
+pub struct PoolDebtFact {
+    pub ledger: u32,
+    /// The value of the debt in every reserve that could be valued, in the oracle's decimals.
+    pub value: i128,
+    pub price_decimals: u32,
+    /// Whether every reserve with debt was valued.
+    pub complete: bool,
+}
+
 /// A watched asset: the price recorded at arm time and the band around it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Watched {
@@ -268,9 +283,9 @@ pub fn reference_fresh(timestamp: u64, now: u64) -> bool {
         && timestamp.saturating_sub(now) <= REFERENCE_MAX_SKEW_SECS
 }
 
-/// Whether an observation made at ledger `ledger` is recent enough at ledger `now`.
-pub fn observation_fresh(ledger: u32, now: u32) -> bool {
-    now.saturating_sub(ledger) <= OBSERVATION_MAX_AGE_LEDGERS
+/// Whether a record of bad debt made at ledger `ledger` is recent enough at ledger `now`.
+pub fn debt_fresh(ledger: u32, now: u32) -> bool {
+    now.saturating_sub(ledger) <= BAD_DEBT_MAX_AGE_LEDGERS
 }
 
 /// Whether the debt the backstop holds in a reserve is worth more than the threshold's share of the
@@ -289,7 +304,7 @@ pub fn material_debt(debt: i128, supply: i128) -> bool {
 /// Whether the observation says the backstop holds material bad debt in the reserve, and is recent
 /// enough to count. Bad debt can clear, so an old observation says nothing.
 pub fn debt_alarm(fact: LossFact, now_ledger: u32) -> bool {
-    observation_fresh(fact.ledger, now_ledger) && material_debt(fact.debt, fact.supply)
+    debt_fresh(fact.ledger, now_ledger) && material_debt(fact.debt, fact.supply)
 }
 
 /// Blend's threshold on the backstop's size, as `calc_pool_backstop_threshold` computes it: the
@@ -356,7 +371,7 @@ pub struct DebtTotal {
 impl DebtTotal {
     /// Takes in the record of one guarded reserve. An old record says nothing.
     pub fn add(&mut self, fact: LossFact, now_ledger: u32) {
-        if !observation_fresh(fact.ledger, now_ledger) || fact.debt <= 0 {
+        if !debt_fresh(fact.ledger, now_ledger) || fact.debt <= 0 {
             return;
         }
         self.material |= material_debt(fact.debt, fact.supply);
@@ -366,6 +381,24 @@ impl DebtTotal {
                 self.price_decimals = fact.price_decimals;
                 self.value = self.value.saturating_add(value);
             }
+        }
+    }
+
+    /// Widens the sum to the debt of every reserve of the pool: what Blend's default writes off, and
+    /// an upper bound for one auction, which may take only some of the reserves. A missing or old pool
+    /// record, or one in other decimals, changes nothing, so the sum is never smaller than what the
+    /// guarded reserves alone show.
+    pub fn widen(&mut self, pool: Option<PoolDebtFact>, now_ledger: u32) {
+        let Some(pool) = pool else {
+            return;
+        };
+        let usable = debt_fresh(pool.ledger, now_ledger)
+            && pool.value > 0
+            && pool.price_decimals <= MAX_DECIMALS
+            && (self.value == 0 || self.price_decimals == pool.price_decimals);
+        if usable && pool.value > self.value {
+            self.value = pool.value;
+            self.price_decimals = pool.price_decimals;
         }
     }
 
@@ -422,6 +455,9 @@ pub trait Readings {
     fn cover(&mut self) -> Cover;
     /// The observer's record of guarded reserve `index`.
     fn loss(&mut self, index: usize) -> Option<LossFact>;
+    /// The observer's record of the backstop's debt in all of the pool's reserves. Read only after a
+    /// guarded reserve was found to hold material bad debt.
+    fn pool_debt(&mut self) -> Option<PoolDebtFact>;
     /// The pool's price of watched asset `index`.
     fn price(&mut self, index: usize) -> Option<i128>;
     /// The independent price of watched asset `index`, if it has a reference.
@@ -446,8 +482,9 @@ pub fn diverges(
 }
 
 /// What the recorded losses say, reserve by reserve in the order guarded: a loss to suppliers after
-/// the arming, then, once every guarded reserve was read, bad debt that is headed to suppliers.
-/// Quiet when there is nothing recorded.
+/// the arming, then, once every guarded reserve was read, bad debt that is headed to suppliers. The
+/// debt of the whole pool is read only when a guarded reserve holds material debt. Quiet when there
+/// is nothing recorded.
 pub fn loss_reason(basis: Basis, cover: Cover, readings: &mut impl Readings) -> Reason {
     let mut debt = DebtTotal::default();
     for index in 0..basis.guarded {
@@ -458,6 +495,9 @@ pub fn loss_reason(basis: Basis, cover: Cover, readings: &mut impl Readings) -> 
             return Reason::ShareLoss;
         }
         debt.add(fact, basis.now_ledger);
+    }
+    if debt.material {
+        debt.widen(readings.pool_debt(), basis.now_ledger);
     }
     if debt.headed_to_suppliers(cover) {
         return Reason::BadDebt;
@@ -758,6 +798,9 @@ mod tests {
         fn loss(&mut self, _index: usize) -> Option<LossFact> {
             None
         }
+        fn pool_debt(&mut self) -> Option<PoolDebtFact> {
+            None
+        }
         fn price(&mut self, index: usize) -> Option<i128> {
             self.reads += 1;
             self.prices[index]
@@ -878,9 +921,9 @@ mod tests {
         assert!(reference_fresh(1_000 + REFERENCE_MAX_SKEW_SECS, 1_000));
         assert!(!reference_fresh(1_001 + REFERENCE_MAX_SKEW_SECS, 1_000));
         assert!(!reference_fresh(u64::MAX, 1_000));
-        assert!(observation_fresh(100, 100 + OBSERVATION_MAX_AGE_LEDGERS));
-        assert!(!observation_fresh(100, 101 + OBSERVATION_MAX_AGE_LEDGERS));
-        assert!(observation_fresh(500, 100));
+        assert!(debt_fresh(100, 100 + BAD_DEBT_MAX_AGE_LEDGERS));
+        assert!(!debt_fresh(100, 101 + BAD_DEBT_MAX_AGE_LEDGERS));
+        assert!(debt_fresh(500, 100));
     }
 
     fn fact() -> LossFact {
@@ -931,8 +974,8 @@ mod tests {
         let mut f = fact();
         f.debt = 101;
         assert!(debt_alarm(f, 100_000));
-        assert!(debt_alarm(f, 100_000 + OBSERVATION_MAX_AGE_LEDGERS));
-        assert!(!debt_alarm(f, 100_001 + OBSERVATION_MAX_AGE_LEDGERS));
+        assert!(debt_alarm(f, 100_000 + BAD_DEBT_MAX_AGE_LEDGERS));
+        assert!(!debt_alarm(f, 100_001 + BAD_DEBT_MAX_AGE_LEDGERS));
         f.debt = 100;
         assert!(!debt_alarm(f, 100_000));
     }
@@ -969,6 +1012,7 @@ mod tests {
     struct Script {
         cover: Cover,
         losses: [Option<LossFact>; 2],
+        pool: Option<PoolDebtFact>,
         prices: [Option<i128>; 2],
         references: [Option<ReferenceFact>; 2],
         decimals: [Option<u32>; 2],
@@ -980,6 +1024,7 @@ mod tests {
             Script {
                 cover: rich_cover(),
                 losses: [Some(fact()), Some(fact())],
+                pool: None,
                 prices: [Some(100), Some(100)],
                 references: [Some(reference(100)), Some(reference(100))],
                 decimals: [Some(14), Some(14)],
@@ -1004,6 +1049,10 @@ mod tests {
         fn loss(&mut self, index: usize) -> Option<LossFact> {
             self.log.push(["loss0", "loss1"][index]);
             self.losses[index]
+        }
+        fn pool_debt(&mut self) -> Option<PoolDebtFact> {
+            self.log.push("pool");
+            self.pool
         }
         fn price(&mut self, index: usize) -> Option<i128> {
             self.log.push(["price0", "price1"][index]);
@@ -1059,7 +1108,7 @@ mod tests {
         });
         assert_eq!(run(&mut script), Reason::BadDebt);
         // the second reserve is read too: the debt of all guarded reserves is added up first
-        assert_eq!(script.log, ["cover", "loss0", "loss1"]);
+        assert_eq!(script.log, ["cover", "loss0", "loss1", "pool"]);
     }
 
     #[test]
@@ -1132,7 +1181,7 @@ mod tests {
         script.losses[0] = Some(LossFact {
             debt: 101_000,
             debt_value: Some(10),
-            ledger: 100_000 - OBSERVATION_MAX_AGE_LEDGERS - 1,
+            ledger: 100_000 - BAD_DEBT_MAX_AGE_LEDGERS - 1,
             ..fact()
         });
         script.references[0] = Some(ReferenceFact {
@@ -1372,7 +1421,7 @@ mod tests {
         let mut old = DebtTotal::default();
         old.add(
             LossFact {
-                ledger: 100_000 - OBSERVATION_MAX_AGE_LEDGERS - 1,
+                ledger: 100_000 - BAD_DEBT_MAX_AGE_LEDGERS - 1,
                 ..debt_fact(101_000, Some(10))
             },
             100_000,
@@ -1385,5 +1434,146 @@ mod tests {
             spot_price: 0,
             ..cover
         }));
+    }
+
+    fn pool_fact(value: i128, ledger: u32) -> PoolDebtFact {
+        PoolDebtFact {
+            ledger,
+            value,
+            price_decimals: 7,
+            complete: true,
+        }
+    }
+
+    #[test]
+    fn the_pool_record_is_read_only_after_material_guarded_debt_was_found() {
+        // no debt, or debt that is not material: the pool record is never read
+        let mut script = Script::quiet();
+        assert_eq!(run(&mut script), Reason::Quiet);
+        assert!(!script.log.contains(&"pool"));
+        let mut script = Script::quiet();
+        script.losses[0] = Some(LossFact {
+            debt: 100,
+            debt_value: Some(5),
+            ..fact()
+        });
+        assert_eq!(run(&mut script), Reason::Quiet);
+        assert!(!script.log.contains(&"pool"));
+        // a loss to suppliers is found before the pool record is wanted
+        let mut script = Script::quiet();
+        script.losses[0] = Some(LossFact {
+            debt: 101_000,
+            loss_ledger: 60_000,
+            ..fact()
+        });
+        assert_eq!(run(&mut script), Reason::ShareLoss);
+        assert!(!script.log.contains(&"pool"));
+    }
+
+    #[test]
+    fn debt_in_an_unguarded_reserve_widens_the_margin_when_a_guarded_reserve_is_material() {
+        // a backstop of 1,000 tokens: a guarded debt of 100 draws 120 tokens and leaves it healthy
+        let deep = Cover {
+            tokens: 1_000,
+            ..rich_cover()
+        };
+        let guarded = LossFact {
+            debt: 101_000,
+            debt_value: Some(100),
+            ..fact()
+        };
+        let mut script = Script::quiet();
+        script.cover = deep;
+        script.losses[0] = Some(guarded);
+        assert_eq!(run(&mut script), Reason::Quiet);
+        // the whole pool owes 800 more elsewhere: the lot takes most of the backstop
+        let mut script = Script::quiet();
+        script.cover = deep;
+        script.losses[0] = Some(guarded);
+        script.pool = Some(pool_fact(900, 100_000));
+        assert_eq!(run(&mut script), Reason::BadDebt);
+        // the same unguarded debt with nothing material in the guarded reserves is quiet
+        let mut script = Script::quiet();
+        script.cover = deep;
+        script.losses[0] = Some(LossFact {
+            debt: 100,
+            debt_value: Some(1),
+            ..fact()
+        });
+        script.pool = Some(pool_fact(900, 100_000));
+        assert_eq!(run(&mut script), Reason::Quiet);
+    }
+
+    #[test]
+    fn a_missing_old_or_smaller_pool_record_falls_back_to_the_guarded_sum() {
+        let deep = Cover {
+            tokens: 1_000,
+            ..rich_cover()
+        };
+        let guarded = LossFact {
+            debt: 101_000,
+            debt_value: Some(800),
+            ..fact()
+        };
+        let weigh = |pool: Option<PoolDebtFact>| {
+            let mut script = Script::quiet();
+            script.cover = deep;
+            script.losses[0] = Some(guarded);
+            script.pool = pool;
+            run(&mut script)
+        };
+        // the guarded debt alone is enough to fire
+        assert_eq!(weigh(None), Reason::BadDebt);
+        assert_eq!(weigh(Some(pool_fact(1, 100_000))), Reason::BadDebt);
+        assert_eq!(weigh(Some(pool_fact(0, 100_000))), Reason::BadDebt);
+        // and a record that is old, or in other decimals, adds nothing: quiet where it would not be
+        let guarded_small = LossFact {
+            debt_value: Some(100),
+            ..guarded
+        };
+        let weigh_small = |pool: Option<PoolDebtFact>| {
+            let mut script = Script::quiet();
+            script.cover = deep;
+            script.losses[0] = Some(guarded_small);
+            script.pool = pool;
+            run(&mut script)
+        };
+        let old = 100_000 - BAD_DEBT_MAX_AGE_LEDGERS;
+        assert_eq!(weigh_small(Some(pool_fact(900, old))), Reason::BadDebt);
+        assert_eq!(weigh_small(Some(pool_fact(900, old - 1))), Reason::Quiet);
+        let other = PoolDebtFact {
+            price_decimals: 14,
+            ..pool_fact(900, 100_000)
+        };
+        assert_eq!(weigh_small(Some(other)), Reason::Quiet);
+        assert_eq!(weigh_small(None), Reason::Quiet);
+    }
+
+    #[test]
+    fn the_bad_debt_window_is_three_and_a_half_hours_and_the_loss_window_is_still_a_day() {
+        assert_eq!(BAD_DEBT_MAX_AGE_LEDGERS, 2_520);
+        assert_eq!(RECENT_LOSS_LEDGERS, 17_280);
+        let mut total = DebtTotal::default();
+        total.add(
+            debt_fact(101_000, Some(10)),
+            100_000 + BAD_DEBT_MAX_AGE_LEDGERS,
+        );
+        assert!(total.material);
+        let mut late = DebtTotal::default();
+        late.add(
+            debt_fact(101_000, Some(10)),
+            100_000 + BAD_DEBT_MAX_AGE_LEDGERS + 1,
+        );
+        assert_eq!(late, DebtTotal::default());
+        // a loss observed a day ago still counts at arming, long after bad debt would have lapsed
+        let mut f = fact();
+        f.loss_ledger = 100_000;
+        assert!(share_loss(f, 100_000, 100_000 + RECENT_LOSS_LEDGERS, true));
+        assert!(!share_loss(
+            f,
+            100_000,
+            100_000 + RECENT_LOSS_LEDGERS + 1,
+            true
+        ));
     }
 }

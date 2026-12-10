@@ -15,6 +15,13 @@
 //!   so that the reader can tell whether the debt matters and what Blend's auction for it would cost
 //!   the backstop. The price is read softly: a pool whose oracle fails is still observed.
 //!
+//! Per pool it keeps one more record: the value, at the pool's own oracle, of the debt the backstop
+//! holds in EVERY reserve of the pool, as of the latest observation of any of its reserves, and
+//! whether every reserve that has debt could be valued. Blend's default takes the backstop's
+//! liabilities in all reserves at once, and its auctions take them in turn (one auction may take only
+//! some of them), so this is the debt a default would write off and an upper bound for one auction.
+//! Reserves where the backstop holds no debt are not read at all.
+//!
 //! The contract has no administrator and cannot be upgraded.
 #![no_std]
 
@@ -40,6 +47,13 @@ const RATE_SCALE: i128 = 1_000_000_000_000;
 /// Entries are renewed to this many days when fewer than the threshold's days are left.
 const TTL_THRESHOLD_DAYS: u32 = 15;
 const TTL_EXTEND_DAYS: u32 = 45;
+/// At most this many reserves besides the observed one are valued for the pool record. Arming
+/// observes up to four reserves in one transaction, and the observer must never be kept from
+/// recording a loss by the cost of valuing debt: each reserve with debt costs about 4 million
+/// instructions, so eight others make an observation about 45 million and an arming about 220
+/// million of the network's 400 million. A pool with more reserves in debt than that has the rest
+/// left out, and the record says it is not complete.
+pub const MAX_OTHER_RESERVES: u32 = 8;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -74,6 +88,20 @@ pub struct Reading {
     pub price_decimals: u32,
 }
 
+/// What the backstop owes in all the reserves of a pool, valued at the pool's own oracle.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PoolDebt {
+    /// The ledger of the observation that wrote this.
+    pub ledger: u32,
+    /// The sum of the values of the debts, in the oracle's decimals, rounded down per reserve as
+    /// Blend does. A reserve that could not be valued adds nothing, so this is a lower bound.
+    pub value: i128,
+    pub price_decimals: u32,
+    /// Whether every reserve in which the backstop has debt was valued.
+    pub complete: bool,
+}
+
 /// How a price feed names an asset. Only assets held on Stellar are priced here.
 #[contracttype]
 #[derive(Clone)]
@@ -88,6 +116,7 @@ pub enum Key {
     Factory,
     Backstop,
     Reading(Address, Address),
+    PoolDebt(Address),
 }
 
 #[contract]
@@ -141,7 +170,24 @@ impl Observer {
         .unwrap_or_else(|| panic_with_error!(&e, Error::Unreadable));
 
         let scalar: i128 = field(&e, &reserve, "scalar");
-        let (debt_value, price_decimals) = value_debt(&e, &pool, &asset, debt, scalar);
+        // The oracle is read only when the backstop owes something somewhere in the pool.
+        let oracle = if liabilities.iter().any(|(_, shares)| shares > 0) {
+            oracle_of(&e, &pool)
+        } else {
+            None
+        };
+        let (debt_value, price_decimals) = value_debt(&e, oracle.as_ref(), &asset, debt, scalar);
+        let pool_debt = pool_debt(
+            &e,
+            &pool,
+            oracle.as_ref(),
+            &liabilities,
+            (index, debt_value),
+            ledger,
+        );
+        let pool_key = Key::PoolDebt(pool.clone());
+        e.storage().persistent().set(&pool_key, &pool_debt);
+        renew(&e, &pool_key);
 
         let key = Key::Reading(pool, asset);
         let before = e.storage().persistent().get::<_, Reading>(&key);
@@ -183,6 +229,11 @@ impl Observer {
     /// What was last observed for one reserve, if it ever was.
     pub fn reading(e: Env, pool: Address, asset: Address) -> Option<Reading> {
         e.storage().persistent().get(&Key::Reading(pool, asset))
+    }
+
+    /// What the backstop owed in all of a pool's reserves at the latest observation of the pool.
+    pub fn pool_debt(e: Env, pool: Address) -> Option<PoolDebt> {
+        e.storage().persistent().get(&Key::PoolDebt(pool))
     }
 
     /// The factory and the backstop this observer trusts.
@@ -227,11 +278,38 @@ pub fn tokens_ceil(shares: i128, rate: i128) -> Option<i128> {
     Some(product / RATE_SCALE + i128::from(product % RATE_SCALE != 0))
 }
 
-/// The debt at the pool's own prices, as Blend values it for a bad debt auction. Nothing is read when
-/// there is no debt. A failing oracle gives `None`, never an error.
+/// The pool's oracle and the decimals of its prices, if they can be read. A failing pool or oracle
+/// gives `None`, never an error.
+fn oracle_of(e: &Env, pool: &Address) -> Option<(Address, u32)> {
+    let config: Val = soft(e, pool, "get_config", Vec::new(e))?;
+    let oracle: Address = Address::try_from_val(
+        e,
+        &Map::<Symbol, Val>::try_from_val(e, &config)
+            .ok()?
+            .get(Symbol::new(e, "oracle"))?,
+    )
+    .ok()?;
+    let decimals: u32 = u32::try_from_val(e, &soft(e, &oracle, "decimals", Vec::new(e))?).ok()?;
+    Some((oracle, decimals))
+}
+
+/// The oracle's latest price of an asset, if it has one.
+fn price_of(e: &Env, oracle: &Address, asset: &Address) -> Option<i128> {
+    let answer: Val = soft(
+        e,
+        oracle,
+        "lastprice",
+        vec![e, FeedAsset::Stellar(asset.clone()).into_val(e)],
+    )?;
+    let record = Option::<Val>::try_from_val(e, &answer).ok()??;
+    soft_field(e, &record, "price")
+}
+
+/// The debt at the pool's own prices, as Blend values it for a bad debt auction, and the decimals of
+/// those prices. Nothing is read when there is no debt. No oracle or no price gives `None`.
 fn value_debt(
     e: &Env,
-    pool: &Address,
+    oracle: Option<&(Address, u32)>,
     asset: &Address,
     debt: i128,
     scalar: i128,
@@ -239,37 +317,88 @@ fn value_debt(
     if debt <= 0 {
         return (Some(0), 0);
     }
-    let value = (|| {
-        let config: Val = soft(e, pool, "get_config", Vec::new(e))?;
-        let oracle: Address = Address::try_from_val(
-            e,
-            &Map::<Symbol, Val>::try_from_val(e, &config)
-                .ok()?
-                .get(Symbol::new(e, "oracle"))?,
-        )
-        .ok()?;
-        let decimals: u32 =
-            u32::try_from_val(e, &soft(e, &oracle, "decimals", Vec::new(e))?).ok()?;
-        let answer: Val = soft(
-            e,
-            &oracle,
-            "lastprice",
-            vec![e, FeedAsset::Stellar(asset.clone()).into_val(e)],
-        )?;
-        let record = Option::<Val>::try_from_val(e, &answer).ok()??;
-        let price: i128 = i128::try_from_val(
-            e,
-            &Map::<Symbol, Val>::try_from_val(e, &record)
-                .ok()?
-                .get(Symbol::new(e, "price"))?,
-        )
-        .ok()?;
-        Some((worth(price, debt, scalar)?, decimals))
-    })();
-    match value {
-        Some((value, decimals)) => (Some(value), decimals),
+    let Some((oracle, decimals)) = oracle else {
+        return (None, 0);
+    };
+    match price_of(e, oracle, asset).and_then(|price| worth(price, debt, scalar)) {
+        Some(value) => (Some(value), *decimals),
         None => (None, 0),
     }
+}
+
+/// The value of what the backstop owes in every reserve of the pool. `own` is the reserve being
+/// observed, already valued. The others with debt are looked up in the pool's reserve list and valued
+/// the same way; one that cannot be found or priced adds nothing and marks the total incomplete.
+fn pool_debt(
+    e: &Env,
+    pool: &Address,
+    oracle: Option<&(Address, u32)>,
+    liabilities: &Map<u32, i128>,
+    own: (u32, Option<i128>),
+    ledger: u32,
+) -> PoolDebt {
+    let mut total = PoolDebt {
+        ledger,
+        value: 0,
+        price_decimals: oracle.map_or(0, |(_, decimals)| *decimals),
+        complete: true,
+    };
+    let mut list: Option<Option<Vec<Address>>> = None;
+    let mut others = 0;
+    for (index, shares) in liabilities.iter() {
+        if shares <= 0 {
+            continue;
+        }
+        let value = if index == own.0 {
+            own.1
+        } else if others >= MAX_OTHER_RESERVES {
+            None
+        } else {
+            others += 1;
+            let list = list.get_or_insert_with(|| {
+                soft(e, pool, "get_reserve_list", Vec::new(e))
+                    .and_then(|list| Vec::<Address>::try_from_val(e, &list).ok())
+            });
+            other_value(e, pool, oracle, list.as_ref(), index, shares)
+        };
+        match value {
+            Some(value) => total.value = total.value.saturating_add(value),
+            None => total.complete = false,
+        }
+    }
+    total
+}
+
+/// The value of the debt in the reserve at `index`, by the pool's reserve list. `None` when anything
+/// needed cannot be had, or the reserve does not report the index it was found at.
+fn other_value(
+    e: &Env,
+    pool: &Address,
+    oracle: Option<&(Address, u32)>,
+    list: Option<&Vec<Address>>,
+    index: u32,
+    shares: i128,
+) -> Option<i128> {
+    let (oracle, _) = oracle?;
+    let asset = list?.get(index)?;
+    let reserve: Val = soft(e, pool, "get_reserve", vec![e, asset.clone().into_val(e)])?;
+    let config: Val = soft_field(e, &reserve, "config")?;
+    if soft_field::<u32>(e, &config, "index")? != index {
+        return None;
+    }
+    let data: Val = soft_field(e, &reserve, "data")?;
+    let debt = tokens_ceil(shares, soft_field(e, &data, "d_rate")?)?;
+    worth(
+        price_of(e, oracle, &asset)?,
+        debt,
+        soft_field(e, &reserve, "scalar")?,
+    )
+}
+
+/// Reads one field of a record by name, `None` when it is not there or not of the expected type.
+fn soft_field<T: TryFromVal<Env, Val>>(e: &Env, record: &Val, name: &str) -> Option<T> {
+    let map = Map::<Symbol, Val>::try_from_val(e, record).ok()?;
+    T::try_from_val(e, &map.get(Symbol::new(e, name))?).ok()
 }
 
 /// The value of `debt` units of an asset at `price`, in the oracle's decimals, rounded down.

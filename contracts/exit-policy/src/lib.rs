@@ -352,7 +352,7 @@ impl ExitPolicy {
             if let Some(fact) = fact {
                 debt.add(fact, basis.now_ledger);
             }
-            let fresh = fact.is_some_and(|f| alarm::observation_fresh(f.ledger, basis.now_ledger));
+            let fresh = fact.is_some_and(|f| alarm::debt_fresh(f.ledger, basis.now_ledger));
             losses.push_back(LossStatus {
                 asset,
                 high: fact.map(|f| f.high),
@@ -372,6 +372,13 @@ impl ExitPolicy {
                 }),
             });
         }
+        // the same widening as the alarm: the pool's record is read only for material guarded debt
+        let pool_record = if debt.material {
+            readings.pool_debt()
+        } else {
+            None
+        };
+        debt.widen(pool_record, basis.now_ledger);
         Status {
             reason: read_alarm(&e, &armed) as u32,
             queued_pct: cover.queued_pct,
@@ -382,6 +389,10 @@ impl ExitPolicy {
             threshold: alarm::backstop_threshold(cover.blnd, cover.usdc),
             threshold_after: debt.threshold_after(cover),
             warning_line: alarm::WARNING_LINE,
+            debt_value: debt.value,
+            pool_debt_fresh: pool_record
+                .is_some_and(|p| alarm::debt_fresh(p.ledger, basis.now_ledger)),
+            pool_debt_complete: pool_record.is_some_and(|p| p.complete),
             losses,
             assets,
         }
@@ -534,6 +545,10 @@ impl Readings for Chain<'_> {
         chain::observed_loss(self.e, &observer(self.e), &self.armed.pool, &asset)
     }
 
+    fn pool_debt(&mut self) -> Option<alarm::PoolDebtFact> {
+        chain::observed_pool_debt(self.e, &observer(self.e), &self.armed.pool)
+    }
+
     fn price(&mut self, index: usize) -> Option<i128> {
         let watch = self.armed.watch.get_unchecked(index as u32);
         price_of(self.e, self.armed, &watch.asset)
@@ -569,6 +584,10 @@ impl Readings for Arming<'_> {
 
     fn loss(&mut self, index: usize) -> Option<LossFact> {
         self.chain.loss(index)
+    }
+
+    fn pool_debt(&mut self) -> Option<alarm::PoolDebtFact> {
+        self.chain.pool_debt()
     }
 
     fn price(&mut self, index: usize) -> Option<i128> {

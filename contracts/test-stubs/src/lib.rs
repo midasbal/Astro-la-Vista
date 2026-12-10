@@ -20,6 +20,7 @@ enum Key {
     Timestamps,
     Rates,
     Totals,
+    Reads,
 }
 
 #[contracttype]
@@ -367,7 +368,18 @@ impl StubOracle {
     }
 
     pub fn decimals(e: Env) -> u32 {
+        Self::count(&e);
         e.storage().instance().get(&Key::Decimals).unwrap_or(14)
+    }
+
+    /// How many times the feed was asked for its decimals or a price.
+    pub fn reads(e: Env) -> u32 {
+        e.storage().instance().get(&Key::Reads).unwrap_or(0)
+    }
+
+    fn count(e: &Env) {
+        let reads: u32 = e.storage().instance().get(&Key::Reads).unwrap_or(0);
+        e.storage().instance().set(&Key::Reads, &(reads + 1));
     }
 
     /// Stamps the asset's price with this time instead of the ledger's, to make it old.
@@ -396,6 +408,7 @@ impl StubOracle {
     }
 
     pub fn lastprice(e: Env, asset: FeedAsset) -> Option<FeedPrice> {
+        Self::count(&e);
         if e.storage().instance().get(&Key::Failing).unwrap_or(false) {
             panic_with_error!(&e, StubError::Failing);
         }
