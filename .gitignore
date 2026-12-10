@@ -12,6 +12,7 @@ test_snapshots/
 *.p12
 *.secret
 secrets/
+astro-secrets/
 
 # local evidence and scratch output
 evidence/

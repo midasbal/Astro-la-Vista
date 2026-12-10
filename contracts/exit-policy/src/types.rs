@@ -20,6 +20,8 @@ pub enum Error {
     NotPool = 7,
     /// The pool, asset or level cannot be armed.
     BadParams = 8,
+    /// The wallet holds no plain supply (Blend request type 0) of the asset in the pool.
+    NotSupplied = 9,
 }
 
 /// What the wallet passes when it installs the policy on a rule.

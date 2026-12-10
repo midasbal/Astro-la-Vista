@@ -428,7 +428,7 @@ fn a_partial_or_whole_plain_withdrawal_is_accepted() {
     }
 }
 
-/// The audit's finding 2: a stranger picking the amount of a collateral withdrawal could leave a
+/// A stranger picking the amount of a collateral withdrawal could leave a
 /// borrower on the liquidation edge. The exit cannot withdraw collateral at all, whatever the amount.
 #[test]
 fn a_collateral_withdrawal_is_refused_so_no_borrower_can_be_pushed_to_the_edge() {
@@ -472,4 +472,12 @@ fn the_arming_stays_alive_while_the_wallet_is_used() {
     // fewer than 15 days are left, so the next use renews it to 45 days
     w.check(rule, &[w.withdraw(i128::MAX)]).unwrap();
     assert_eq!(ttl(&w), forty_five_days);
+}
+
+#[test]
+fn an_exit_is_still_authorized_when_the_wallet_has_since_withdrawn_everything() {
+    let (w, rule) = alarmed();
+    w.pool.set_supply(&w.account.address, &0, &0);
+    // the policy cannot read the pool during an exit; the pool pays what is there, here nothing
+    assert_eq!(w.check(rule, &[w.withdraw(i128::MAX)]), Ok(()));
 }

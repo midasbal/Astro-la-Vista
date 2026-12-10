@@ -7,6 +7,7 @@ const NO_PRICE: u32 = Error::NoPrice as u32;
 const NOT_POOL: u32 = Error::NotPool as u32;
 const BAD_PARAMS: u32 = Error::BadParams as u32;
 const BAD_RULE: u32 = Error::BadRule as u32;
+const NOT_SUPPLIED: u32 = Error::NotSupplied as u32;
 
 #[test]
 fn arming_records_the_pool_the_anchors_and_the_bands() {
@@ -162,6 +163,7 @@ fn a7_reserves_without_collateral_value_are_not_watched_unless_supplied() {
     let rule = w.arm(&w.assets[0], 0);
     assert_eq!(w.armed(rule).watch.len(), 2);
     // supplying it makes it watched, and then it needs a price
+    w.hold(2);
     let kind = account::ContextRuleType::CallContract(w.pool.address.clone());
     assert_eq!(
         w.try_arm(kind.clone(), &w.params(&no_collateral, 0)),
@@ -181,6 +183,7 @@ fn a7_the_supplied_asset_is_judged_by_the_pools_best_collateral_factor() {
     let weak = Address::generate(&w.env);
     w.pool.add_reserve(&weak, &5_000_000, &L);
     w.oracle.set_price(&weak, &ONE);
+    w.hold(2);
     let rule = w.arm(&weak, 0);
     let widths = |asset: &Address| {
         let watch = w
@@ -263,6 +266,7 @@ fn a12_risk_factors_that_leave_no_room_for_a_band_are_refused() {
     let tight = Address::generate(&w.env);
     w.pool.add_reserve(&tight, &10_000_000, &10_000_000);
     w.oracle.set_price(&tight, &ONE);
+    w.hold(1);
     let kind = account::ContextRuleType::CallContract(w.pool.address.clone());
     assert_eq!(w.try_arm(kind, &w.params(&tight, 0)), Err(BAD_PARAMS));
 }
@@ -283,4 +287,174 @@ fn a11_removing_the_arming_needs_only_the_rule_id() {
     let record: Val = map![&w.env, (Symbol::new(&w.env, "id"), id)].into_val(&w.env);
     w.policy.uninstall(&record, &w.account.address);
     assert!(w.policy.try_armed(&w.account.address, &rule).is_err());
+}
+
+fn call_rule(w: &World) -> account::ContextRuleType {
+    account::ContextRuleType::CallContract(w.pool.address.clone())
+}
+
+#[test]
+fn a13_arming_needs_a_plain_supply_of_the_supplied_asset() {
+    let w = World::new(2);
+    w.pool.set_supply(&w.account.address, &0, &0);
+    // supplied in the other reserve does not count for this one
+    assert_eq!(
+        w.try_arm(call_rule(&w), &w.params(&w.assets[0], 0)),
+        Err(NOT_SUPPLIED)
+    );
+    assert!(w.try_arm(call_rule(&w), &w.params(&w.assets[1], 0)).is_ok());
+    w.hold(0);
+    assert!(w.try_arm(call_rule(&w), &w.params(&w.assets[0], 0)).is_ok());
+}
+
+#[test]
+fn a13_collateral_is_not_a_supply() {
+    let w = World::new(1);
+    w.pool.set_supply(&w.account.address, &0, &0);
+    w.pool.set_collateral(&w.account.address, &0, &SUPPLY);
+    assert_eq!(
+        w.try_arm(call_rule(&w), &w.params(&w.assets[0], 0)),
+        Err(NOT_SUPPLIED)
+    );
+}
+
+#[test]
+fn a13_another_wallets_supply_does_not_count() {
+    let w = World::new(1);
+    let stranger = Address::generate(&w.env);
+    w.pool.set_supply(&w.account.address, &0, &0);
+    w.pool.set_supply(&stranger, &0, &SUPPLY);
+    assert_eq!(
+        w.try_arm(call_rule(&w), &w.params(&w.assets[0], 0)),
+        Err(NOT_SUPPLIED)
+    );
+}
+
+#[test]
+fn a13_the_smallest_positive_supply_is_enough() {
+    let w = World::new(1);
+    w.pool.set_supply(&w.account.address, &0, &1);
+    assert!(w.try_arm(call_rule(&w), &w.params(&w.assets[0], 0)).is_ok());
+}
+
+#[test]
+fn a13_an_asset_the_pool_does_not_list_is_still_a_parameter_error() {
+    let w = World::new(1);
+    let unknown = Address::generate(&w.env);
+    assert_eq!(
+        w.try_arm(call_rule(&w), &w.params(&unknown, 0)),
+        Err(BAD_PARAMS)
+    );
+}
+
+#[test]
+fn a13_supply_is_checked_when_arming_only_so_a_later_withdrawal_keeps_the_arming() {
+    let w = World::new(1);
+    let rule = w.arm(&w.assets[0], 0);
+    w.pool.set_supply(&w.account.address, &0, &0);
+    assert_eq!(w.alarm(rule), 0);
+    assert_eq!(w.armed(rule).watch.len(), 1);
+}
+
+#[test]
+fn a13_the_index_the_pool_reports_decides_not_the_place_in_the_list() {
+    let w = World::new(0);
+    let (first, second) = (Address::generate(&w.env), Address::generate(&w.env));
+    w.pool.add_reserve_at(&first, &C, &L, &1);
+    w.pool.add_reserve_at(&second, &C, &L, &0);
+    w.oracle.set_price(&first, &ONE);
+    w.oracle.set_price(&second, &ONE);
+    w.pool.set_supply(&w.account.address, &1, &SUPPLY);
+    assert!(w.try_arm(call_rule(&w), &w.params(&first, 0)).is_ok());
+    assert_eq!(
+        w.try_arm(call_rule(&w), &w.params(&second, 0)),
+        Err(NOT_SUPPLIED)
+    );
+}
+
+#[test]
+fn a13_debt_alone_is_not_a_supply() {
+    let w = World::new(1);
+    w.pool.set_supply(&w.account.address, &0, &0);
+    w.pool.set_liability(&w.account.address, &0, &SUPPLY);
+    assert_eq!(
+        w.try_arm(call_rule(&w), &w.params(&w.assets[0], 0)),
+        Err(NOT_SUPPLIED)
+    );
+}
+
+#[test]
+fn a13_a_wallet_with_no_position_at_all_is_refused() {
+    let w = World::new(2);
+    w.pool.set_supply(&w.account.address, &0, &0);
+    w.pool.set_supply(&w.account.address, &1, &0);
+    assert_eq!(
+        w.try_arm(call_rule(&w), &w.params(&w.assets[1], 0)),
+        Err(NOT_SUPPLIED)
+    );
+}
+
+#[test]
+fn a13_the_other_refusals_come_first() {
+    let w = World::new(1);
+    w.pool.set_supply(&w.account.address, &0, &0);
+    // a catch-all rule, and a pool the factory did not make, are refused for those reasons
+    assert_eq!(
+        w.try_arm(
+            account::ContextRuleType::Default,
+            &w.params(&w.assets[0], 0)
+        ),
+        Err(BAD_RULE)
+    );
+    let other = w
+        .env
+        .register(test_stubs::StubPool, (w.oracle.address.clone(),));
+    let params = Params {
+        pool: other.clone(),
+        supplied: w.assets[0].clone(),
+        level: 0,
+    };
+    let kind = account::ContextRuleType::CallContract(other);
+    assert_eq!(w.try_arm(kind, &params), Err(NOT_POOL));
+}
+
+#[test]
+fn a13_arming_again_after_withdrawing_fails_and_keeps_the_first_arming() {
+    let w = World::new(1);
+    let rule = w.arm(&w.assets[0], 0);
+    w.pool.set_supply(&w.account.address, &0, &0);
+    assert_eq!(
+        w.try_arm(call_rule(&w), &w.params(&w.assets[0], 1)),
+        Err(NOT_SUPPLIED)
+    );
+    assert_eq!(w.armed(rule).level, 0);
+}
+
+#[test]
+fn a13_naming_a_reserve_held_only_in_a_crumb_does_not_widen_the_bands() {
+    let w = World::new(1);
+    let crumb = Address::generate(&w.env);
+    // a reserve with a much lower liability factor, of which the wallet holds one unit
+    w.pool.add_reserve(&crumb, &C, &5_000_000);
+    w.oracle.set_price(&crumb, &ONE);
+    w.pool.set_supply(&w.account.address, &1, &1);
+    let honest = w.arm(&w.assets[0], 0);
+    let named_crumb = w.arm(&crumb, 0);
+    let widths = |rule: u32, asset: &Address| {
+        let watch = w
+            .armed(rule)
+            .watch
+            .iter()
+            .find(|x| x.asset == *asset)
+            .unwrap();
+        (watch.up_bps, watch.down_bps)
+    };
+    assert_eq!(
+        widths(named_crumb, &w.assets[0]),
+        widths(honest, &w.assets[0])
+    );
+    assert_eq!(
+        widths(honest, &w.assets[0]),
+        (STANDARD_UP as u32, STANDARD_DOWN as u32)
+    );
 }

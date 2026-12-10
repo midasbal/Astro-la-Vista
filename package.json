@@ -1,0 +1,26 @@
+{
+  "name": "astro-la-vista",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "scripts"
+  ],
+  "engines": {
+    "node": ">=26.14.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p scripts",
+    "test:scripts": "npm test -w @astro/scripts",
+    "deploy-contracts": "node scripts/deploy-contracts.ts",
+    "setup-practice": "node scripts/setup-practice.ts",
+    "demo-practice": "node scripts/demo-practice.ts",
+    "verify-wasm": "node scripts/verify-wasm.ts",
+    "check-blend-deployment": "node scripts/check-blend-deployment.ts",
+    "ttl-keeper": "node scripts/ttl-keeper.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
+}

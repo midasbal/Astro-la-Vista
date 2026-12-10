@@ -37,6 +37,8 @@ pub const L: u32 = 9_000_000;
 pub const STANDARD_UP: i128 = 2_345;
 pub const STANDARD_DOWN: i128 = 1_900;
 pub const WITHDRAW: u32 = 1;
+/// The plain supply the wallet holds in every reserve of a new world.
+pub const SUPPLY: i128 = 10_000_000;
 pub const QUEUE_LIMIT: i128 = 3_000_000;
 const NETWORK_INSTRUCTION_LIMIT: u64 = 400_000_000;
 const NETWORK_MEMORY_LIMIT: u64 = 400_000_000;
@@ -93,11 +95,20 @@ impl World {
         };
         world.factory.add_pool(&world.pool.address);
         world.backstop.set(&world.pool.address, &0, &10_000_000_000);
-        for asset in &world.assets {
+        for (index, asset) in world.assets.iter().enumerate() {
             world.pool.add_reserve(asset, &C, &L);
             world.oracle.set_price(asset, &ONE);
+            world
+                .pool
+                .set_supply(&world.account.address, &(index as u32), &SUPPLY);
         }
         world
+    }
+
+    /// Gives the wallet plain supply in the reserve with this index.
+    pub fn hold(&self, reserve_index: u32) {
+        self.pool
+            .set_supply(&self.account.address, &reserve_index, &SUPPLY);
     }
 
     pub fn params(&self, supplied: &Address, level: u32) -> Params {

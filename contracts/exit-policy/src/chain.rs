@@ -31,6 +31,16 @@ pub struct Rule {
     pub has_expiry: bool,
 }
 
+/// One reserve of the pool with the risk settings the policy uses.
+#[contracttype]
+#[derive(Clone)]
+pub struct ReserveInfo {
+    pub asset: Address,
+    pub c_factor: u32,
+    pub l_factor: u32,
+    pub index: u32,
+}
+
 pub struct Cover {
     pub queued_pct: i128,
     pub tokens: i128,
@@ -78,18 +88,31 @@ pub fn reserve_list(e: &Env, pool: &Address) -> Vec<Address> {
     e.invoke_contract(pool, &Symbol::new(e, "get_reserve_list"), Vec::new(e))
 }
 
-/// The collateral factor and liability factor of one reserve.
-pub fn factors(e: &Env, pool: &Address, asset: &Address) -> (u32, u32) {
+pub fn reserve_info(e: &Env, pool: &Address, asset: &Address) -> ReserveInfo {
     let record: Val = e.invoke_contract(
         pool,
         &Symbol::new(e, "get_reserve"),
         vec![e, asset.into_val(e)],
     );
     let config: Val = field(e, &record, "config", Error::BadParams);
-    (
-        field(e, &config, "c_factor", Error::BadParams),
-        field(e, &config, "l_factor", Error::BadParams),
-    )
+    ReserveInfo {
+        asset: asset.clone(),
+        c_factor: field(e, &config, "c_factor", Error::BadParams),
+        l_factor: field(e, &config, "l_factor", Error::BadParams),
+        index: field(e, &config, "index", Error::BadParams),
+    }
+}
+
+/// The wallet's plain (non-collateral) supply by reserve index. Collateral and debt are separate
+/// records of the pool and do not count. Only readable while arming: the pool is on the call stack
+/// during an exit.
+pub fn plain_supply(e: &Env, pool: &Address, account: &Address) -> Map<u32, i128> {
+    let positions: Val = e.invoke_contract(
+        pool,
+        &Symbol::new(e, "get_positions"),
+        vec![e, account.into_val(e)],
+    );
+    field(e, &positions, "supply", Error::BadParams)
 }
 
 /// The oracle's latest price for the asset, or `None` when it has none. A call that fails fails

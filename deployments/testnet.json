@@ -1,0 +1,132 @@
+{
+  "network": "testnet",
+  "passphrase": "Test SDF Network ; September 2015",
+  "contracts": {
+    "practiceMarket": {
+      "id": "CA6XDZWWOX5RAMVU6NUHL3N2D4EEXUZPQDDWCSVNOEZH6XVGJ7MWOSPX",
+      "wasmHash": "2bffab8e8d94a5e7bc7f96666947fa6d35717ee3682daa524901971dcafaf17f",
+      "wasmBytes": 8562,
+      "deployedAtLedger": 6174941,
+      "tools": {
+        "stellarCli": "stellar 30.0.1 (f2a7b74175c34585f3b30a1abf42a2d41cbcc390)",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "node": "v26.14.0",
+        "stellarSdk": "17.5.0"
+      },
+      "constructorArgs": {
+        "practiceAsset": "CBBHBP5V4UVP6NID2PM3Q425F5743G5XZF56IM7UCJJJK5LURFORDNLX",
+        "quote": "CBNK3LFGCS4EI74N5JE5DY7T4T5KZHYGTPAZYK55S4FJ4O7GGNXPTOBP",
+        "roundSeconds": 60
+      }
+    },
+    "exitPolicy": {
+      "id": "CDQNDFDDQGFFUZVRN3TTWII2FGUP3AQY3UTZC6KKA7DTRBMAVUEBPP26",
+      "wasmHash": "01fb7f2d7a564f4864ea7f18268a52cb2946f785fbc9ba3531669aaad6b0714f",
+      "wasmBytes": 16219,
+      "deployedAtLedger": 6174943,
+      "tools": {
+        "stellarCli": "stellar 30.0.1 (f2a7b74175c34585f3b30a1abf42a2d41cbcc390)",
+        "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+        "node": "v26.14.0",
+        "stellarSdk": "17.5.0"
+      },
+      "constructorArgs": {
+        "factory": "CBZXXYZKUENGUY3BZMA57Z4IZSV2DFT32NDXIHCGCG76677HPWSJ73PS",
+        "backstop": "CBGSFY6NR5TSCQJH5EGVMCFTHLZBCAO7YPIW426WSD46V3TESPA3U6DI"
+      }
+    }
+  },
+  "practice": {
+    "operator": "GC4G4FHY7O3WG7EWZVXB5NQNDSRQIZOV5C7G6GPK5LCYMWYVN6OOQQYF",
+    "poolAdmin": "GB6TTMS75HAWNMZ6Y6XGCCVQOQQJBT45ZJEBFP5YII5TDNOKWFXN2GPH",
+    "trader": "GCQCNYSFRGKGXTJFBRQDMI5ONR3IZZIGUXK3VXAWZ2CLUSQG3ZAB56FZ",
+    "feePayer": "GDHAIQG7NOPEWMNFGE3JG3WISL5LI5LBUOQHMJV3FDVLFUKJ5QSEMN27",
+    "assets": {
+      "PRAC": "CBBHBP5V4UVP6NID2PM3Q425F5743G5XZF56IM7UCJJJK5LURFORDNLX",
+      "QUSD": "CBNK3LFGCS4EI74N5JE5DY7T4T5KZHYGTPAZYK55S4FJ4O7GGNXPTOBP",
+      "TBTC": "CDAQTDIJ7MHSEWHHUY445RAOUWIJO6ROBV2MW4F6CIU5PG2U23FWK67K",
+      "TETH": "CCRFLDDTDBTVHQITVVCNN4JNWM6FEYZ33AKOTWMTAWRLBQN5XORFX5ZD",
+      "TSOL": "CBZPFHZT3VWQ3RWKVDZZ2G6XUY7NDJJ5LRR3VSIO3QJ6XHFMMBHAOIWQ",
+      "TADA": "CANZYTRJNHVYXAQI7JJLHJDAPKTCTFTHJZXPHBHGG4QQOZ26BGGOPZEW",
+      "TLNK": "CBTOSEO3CHOYPDSV3AHF4XMWM5LBLE5M2DJVCJNEHQ5C2A6J2IRYT57G",
+      "TUSD": "CBWZIGJY57GLUJWQ2PXOO53CN3GIFMECFTVBXSG7RWVC574FIP7RKCFT",
+      "XLM": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+    },
+    "adapter": {
+      "id": "CCSSW2Z64K3MR65WD3IK3BMD4CUUPHOD3223UV4RQIPROPZYRFB33GAY",
+      "wasmHash": "8cf43882ff2e6757bef1900973ab26efb1b42b832a640a320a9b881fa501cf76",
+      "sourceContract": "CD74A3C54EKUVEGUC6WNTUPOTHB624WFKXN3IYTFJGX3EHXDXHCYMXXR"
+    },
+    "pool": {
+      "id": "CBBWWPPHRVGE72OD6FA4YYQMRI72NLTI5ME5STUWGTJN5WQPD3OHJNIC",
+      "wasmHash": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
+      "reserves": [
+        {
+          "asset": "CBBHBP5V4UVP6NID2PM3Q425F5743G5XZF56IM7UCJJJK5LURFORDNLX",
+          "index": 0,
+          "cFactor": 9000000,
+          "lFactor": 9000000
+        },
+        {
+          "asset": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+          "index": 1,
+          "cFactor": 9000000,
+          "lFactor": 9000000
+        },
+        {
+          "asset": "CDAQTDIJ7MHSEWHHUY445RAOUWIJO6ROBV2MW4F6CIU5PG2U23FWK67K",
+          "index": 2,
+          "cFactor": 9000000,
+          "lFactor": 9000000
+        },
+        {
+          "asset": "CCRFLDDTDBTVHQITVVCNN4JNWM6FEYZ33AKOTWMTAWRLBQN5XORFX5ZD",
+          "index": 3,
+          "cFactor": 9000000,
+          "lFactor": 9000000
+        },
+        {
+          "asset": "CBZPFHZT3VWQ3RWKVDZZ2G6XUY7NDJJ5LRR3VSIO3QJ6XHFMMBHAOIWQ",
+          "index": 4,
+          "cFactor": 9000000,
+          "lFactor": 9000000
+        },
+        {
+          "asset": "CANZYTRJNHVYXAQI7JJLHJDAPKTCTFTHJZXPHBHGG4QQOZ26BGGOPZEW",
+          "index": 5,
+          "cFactor": 9000000,
+          "lFactor": 9000000
+        },
+        {
+          "asset": "CBTOSEO3CHOYPDSV3AHF4XMWM5LBLE5M2DJVCJNEHQ5C2A6J2IRYT57G",
+          "index": 6,
+          "cFactor": 9000000,
+          "lFactor": 9000000
+        },
+        {
+          "asset": "CBWZIGJY57GLUJWQ2PXOO53CN3GIFMECFTVBXSG7RWVC574FIP7RKCFT",
+          "index": 7,
+          "cFactor": 9000000,
+          "lFactor": 9000000
+        }
+      ]
+    },
+    "checkWallet": {
+      "id": "CDPZYS4SK6IWPSVKSYKYCONFSOOOFRJOLSFUEYDNE5BBBDWDDYBDYCQU",
+      "armedRule": 1
+    }
+  },
+  "blend": {
+    "factory": "CBZXXYZKUENGUY3BZMA57Z4IZSV2DFT32NDXIHCGCG76677HPWSJ73PS",
+    "backstop": "CBGSFY6NR5TSCQJH5EGVMCFTHLZBCAO7YPIW426WSD46V3TESPA3U6DI",
+    "cometLp": "CBHZQXQFXPSQSG7DP5GKM6WQ6GOLNDKJNDY2OCPU3GDFE27OXUF6JIBV",
+    "wasmHashes": {
+      "factory": "31328050548831f63d2b72e37bcfd0bb7371b7907135755dbe09ed434d755ca9",
+      "backstop": "c1f4502a757e25c611f5a159bc1ab0eef64085adac6c68123dca66e87faffbc2",
+      "cometLp": "d735c3395f59510172cf5cf838823a1389b97cfec6bf24e580e9bd77d2b3e687",
+      "pool": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
+      "adapter": "8cf43882ff2e6757bef1900973ab26efb1b42b832a640a320a9b881fa501cf76",
+      "reflectorFeed": "25fc306065cbb9b05461db78ec259802cb916053ba5b3ab911b0a72dd1a81439"
+    }
+  }
+}

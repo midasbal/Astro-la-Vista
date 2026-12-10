@@ -87,24 +87,37 @@ impl ExitPolicy {
         if list.len() > MAX_RESERVES {
             panic_with_error!(&e, Error::BadParams);
         }
-        let mut reserves: Vec<(Address, u32, u32)> = Vec::new(&e);
+        let mut reserves: Vec<chain::ReserveInfo> = Vec::new(&e);
         for asset in list.iter() {
-            let (c_factor, l_factor) = chain::factors(&e, pool, &asset);
-            reserves.push_back((asset, c_factor, l_factor));
+            reserves.push_back(chain::reserve_info(&e, pool, &asset));
         }
+        // The wallet must really hold plain supply of the asset it names.
+        let supply = chain::plain_supply(&e, pool, &smart_account);
+        let held = |reserve: &chain::ReserveInfo| supply.get(reserve.index).unwrap_or(0) > 0;
+        let supplied = reserves
+            .iter()
+            .find(|reserve| reserve.asset == install_params.supplied)
+            .unwrap_or_else(|| panic_with_error!(&e, Error::BadParams));
+        if !held(&supplied) {
+            panic_with_error!(&e, Error::NotSupplied);
+        }
+        // The bands follow the most cautious liability factor among everything the wallet holds, so
+        // naming a reserve it holds only a crumb of cannot widen them.
         let supplied_l_factor = reserves
             .iter()
-            .find(|(asset, _, _)| *asset == install_params.supplied)
-            .map(|(_, _, l_factor)| l_factor)
-            .unwrap_or_else(|| panic_with_error!(&e, Error::BadParams));
+            .filter(|reserve| held(reserve))
+            .map(|reserve| reserve.l_factor)
+            .max()
+            .unwrap_or(supplied.l_factor);
         let highest_c = reserves
             .iter()
-            .map(|(_, c_factor, _)| c_factor)
+            .map(|reserve| reserve.c_factor)
             .max()
             .unwrap_or(0);
 
         let mut watch = Vec::new(&e);
-        for (asset, c_factor, _) in reserves.iter() {
+        for reserve in reserves.iter() {
+            let (asset, c_factor) = (reserve.asset, reserve.c_factor);
             let is_supplied = asset == install_params.supplied;
             if c_factor == 0 && !is_supplied {
                 continue;

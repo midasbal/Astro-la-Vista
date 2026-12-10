@@ -51,6 +51,15 @@ pub struct ReserveConfig {
     pub max_util: u32,
 }
 
+/// A wallet's records in the pool, by reserve index. Plain supply, collateral and debt are separate.
+#[contracttype]
+#[derive(Clone)]
+pub struct Positions {
+    pub collateral: Map<u32, i128>,
+    pub liabilities: Map<u32, i128>,
+    pub supply: Map<u32, i128>,
+}
+
 #[contracttype]
 #[derive(Clone)]
 pub struct Reserve {
@@ -143,7 +152,7 @@ impl StubBackstop {
     }
 }
 
-/// A pool that serves a settable configuration, reserve list and risk factors.
+/// A pool that serves a settable configuration, reserve list, risk factors and wallet positions.
 #[contract]
 pub struct StubPool;
 
@@ -157,16 +166,62 @@ impl StubPool {
     }
 
     pub fn add_reserve(e: Env, asset: Address, c_factor: u32, l_factor: u32) {
+        let index = e
+            .storage()
+            .instance()
+            .get::<_, Vec<Address>>(&Key::Reserves)
+            .unwrap()
+            .len();
+        Self::add_reserve_at(e, asset, c_factor, l_factor, index);
+    }
+
+    /// Adds a reserve whose index differs from its place in the list, to test that the policy reads
+    /// the index the pool reports.
+    pub fn add_reserve_at(e: Env, asset: Address, c_factor: u32, l_factor: u32, index: u32) {
         let mut list: Vec<Address> = e.storage().instance().get(&Key::Reserves).unwrap();
         let config = ReserveConfig {
             c_factor,
-            index: list.len(),
+            index,
             l_factor,
             max_util: 9_500_000,
         };
         e.storage().persistent().set(&asset, &config);
         list.push_back(asset);
         e.storage().instance().set(&Key::Reserves, &list);
+    }
+
+    /// Sets the plain supply of a wallet in the reserve with this index. Zero removes the entry, as
+    /// the real pool does.
+    pub fn set_supply(e: Env, user: Address, reserve_index: u32, amount: i128) {
+        let mut positions = Self::get_positions(e.clone(), user.clone());
+        if amount == 0 {
+            positions.supply.remove(reserve_index);
+        } else {
+            positions.supply.set(reserve_index, amount);
+        }
+        e.storage().persistent().set(&user, &positions);
+    }
+
+    /// Sets the debt of a wallet in the reserve with this index.
+    pub fn set_liability(e: Env, user: Address, reserve_index: u32, amount: i128) {
+        let mut positions = Self::get_positions(e.clone(), user.clone());
+        positions.liabilities.set(reserve_index, amount);
+        e.storage().persistent().set(&user, &positions);
+    }
+
+    /// Sets the collateral of a wallet in the reserve with this index.
+    pub fn set_collateral(e: Env, user: Address, reserve_index: u32, amount: i128) {
+        let mut positions = Self::get_positions(e.clone(), user.clone());
+        positions.collateral.set(reserve_index, amount);
+        e.storage().persistent().set(&user, &positions);
+    }
+
+    pub fn get_positions(e: Env, user: Address) -> Positions {
+        e.storage().persistent().get(&user).unwrap_or(Positions {
+            collateral: Map::new(&e),
+            liabilities: Map::new(&e),
+            supply: Map::new(&e),
+        })
     }
 
     pub fn get_config(e: Env) -> PoolConfig {
