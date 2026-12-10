@@ -35,6 +35,7 @@ impl Level {
 
 /// Why an exit is allowed. The numbers are the ones the policy reports.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[repr(u32)]
 pub enum Reason {
     Quiet = 0,
@@ -48,6 +49,7 @@ pub enum Reason {
 
 /// Distance a price may move from its anchor, in basis points, before it counts as an alarm.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct Band {
     pub up_bps: u32,
     pub down_bps: u32,
@@ -95,6 +97,73 @@ pub fn outside(anchor: i128, price: i128, band: Band) -> bool {
 /// behind it that has fallen below half of what it was at arm time. A zero anchor skips the second test.
 pub fn cover_leaving(queued_pct: i128, tokens: i128, tokens_anchor: i128) -> bool {
     queued_pct >= QUEUE_LIMIT || (tokens_anchor > 0 && tokens.saturating_mul(2) < tokens_anchor)
+}
+
+/// The highest price that is still quiet: `outside` holds for every price above it.
+/// `anchor` must be a usable price.
+pub fn upper_limit(anchor: i128, band: Band) -> i128 {
+    anchor * (BPS + band.up_bps as i128) / BPS
+}
+
+/// The lowest price that is still quiet: `outside` holds for every price below it.
+/// `anchor` must be a usable price.
+pub fn lower_limit(anchor: i128, band: Band) -> i128 {
+    (anchor * (BPS - band.down_bps as i128) + BPS - 1) / BPS
+}
+
+/// The fewest backstop tokens that are not yet leaving: `cover_leaving` holds below it.
+pub fn tokens_floor(tokens_anchor: i128) -> i128 {
+    if tokens_anchor > 0 {
+        tokens_anchor / 2 + tokens_anchor % 2
+    } else {
+        0
+    }
+}
+
+/// What is read of the first-loss cover behind the pool.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
+pub struct Cover {
+    pub queued_pct: i128,
+    pub tokens: i128,
+}
+
+/// A watched asset: the price recorded at arm time and the band around it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Watched {
+    pub anchor: i128,
+    pub band: Band,
+}
+
+/// What one watched asset says, given the price read for it (`None` when it has none).
+pub fn asset_reason(watched: Watched, price: Option<i128>) -> Reason {
+    match price.filter(|price| usable(*price)) {
+        None => Reason::NoPrice,
+        Some(price) if outside(watched.anchor, price, watched.band) => Reason::OutsideBand,
+        Some(_) => Reason::Quiet,
+    }
+}
+
+/// The alarm in its fixed order: cover first, then each watched asset in the order recorded.
+/// Readings are taken only when needed, so nothing is read after the first alarm: an exit does not
+/// depend on a feed that is read after the danger has already been seen.
+pub fn evaluate(
+    tokens_anchor: i128,
+    watched: impl IntoIterator<Item = Watched>,
+    cover: impl FnOnce() -> Cover,
+    mut price: impl FnMut(usize) -> Option<i128>,
+) -> Reason {
+    let cover = cover();
+    if cover_leaving(cover.queued_pct, cover.tokens, tokens_anchor) {
+        return Reason::Backstop;
+    }
+    for (index, watched) in watched.into_iter().enumerate() {
+        let reason = asset_reason(watched, price(index));
+        if reason != Reason::Quiet {
+            return reason;
+        }
+    }
+    Reason::Quiet
 }
 
 #[cfg(test)]
@@ -276,5 +345,105 @@ mod tests {
                 "case {checked}: {inside} inside"
             );
         }
+    }
+
+    #[test]
+    fn the_limits_are_the_edges_of_the_quiet_range() {
+        let mut rng = Seeded(0x5eed_a570_0002);
+        for _ in 0..2_000 {
+            let anchor = rng.between(1, 1_000_000_000_000_000_000);
+            let band = Band {
+                up_bps: rng.between(1, 60_000) as u32,
+                down_bps: rng.between(1, 9_999) as u32,
+            };
+            let (upper, lower) = (upper_limit(anchor, band), lower_limit(anchor, band));
+            assert!(!outside(anchor, upper, band));
+            assert!(outside(anchor, upper + 1, band));
+            assert!(!outside(anchor, lower, band));
+            assert!(lower <= 1 || outside(anchor, lower - 1, band));
+        }
+    }
+
+    #[test]
+    fn a_price_equal_to_its_anchor_is_never_an_alarm() {
+        let mut rng = Seeded(0x5eed_a570_0003);
+        for _ in 0..2_000 {
+            let anchor = rng.between(1, MAX_PRICE);
+            let band = Band {
+                up_bps: rng.between(0, u32::MAX as i128) as u32,
+                down_bps: rng.between(0, BPS) as u32,
+            };
+            assert!(!outside(anchor, anchor, band));
+            assert_eq!(
+                asset_reason(Watched { anchor, band }, Some(anchor)),
+                Reason::Quiet
+            );
+        }
+    }
+
+    #[test]
+    fn the_token_floor_is_the_first_quiet_amount() {
+        for anchor in [0, 1, 2, 3, 1_000, 1_001, i128::MAX] {
+            let floor = tokens_floor(anchor);
+            assert!(!cover_leaving(0, floor, anchor), "anchor {anchor}");
+            assert!(
+                floor == 0 || cover_leaving(0, floor - 1, anchor),
+                "anchor {anchor}"
+            );
+        }
+    }
+
+    fn watched(anchor: i128) -> Watched {
+        Watched {
+            anchor,
+            band: Band {
+                up_bps: 1_000,
+                down_bps: 1_000,
+            },
+        }
+    }
+
+    #[test]
+    fn evaluate_reads_the_cover_first_and_stops_at_the_first_alarm() {
+        use core::cell::Cell;
+        let quiet = Cover {
+            queued_pct: 0,
+            tokens: 10,
+        };
+        let leaving = Cover {
+            queued_pct: QUEUE_LIMIT,
+            tokens: 10,
+        };
+        let reads = Cell::new(0);
+        let prices = |index: usize| {
+            reads.set(reads.get() + 1);
+            [Some(100), None, Some(500)][index]
+        };
+        let assets = [watched(100), watched(100), watched(100)];
+
+        assert_eq!(evaluate(10, assets, || leaving, prices), Reason::Backstop);
+        assert_eq!(reads.get(), 0);
+
+        // the second asset has no price: the third is never read
+        assert_eq!(evaluate(10, assets, || quiet, prices), Reason::NoPrice);
+        assert_eq!(reads.get(), 2);
+
+        reads.set(0);
+        let prices = |index: usize| {
+            reads.set(reads.get() + 1);
+            [Some(100), Some(100), Some(500)][index]
+        };
+        assert_eq!(evaluate(10, assets, || quiet, prices), Reason::OutsideBand);
+        assert_eq!(reads.get(), 3);
+    }
+
+    #[test]
+    fn an_asset_with_an_unusable_price_counts_as_having_none() {
+        let asset = watched(100);
+        assert_eq!(asset_reason(asset, Some(0)), Reason::NoPrice);
+        assert_eq!(asset_reason(asset, Some(-5)), Reason::NoPrice);
+        assert_eq!(asset_reason(asset, Some(MAX_PRICE + 1)), Reason::NoPrice);
+        assert_eq!(asset_reason(asset, None), Reason::NoPrice);
+        assert_eq!(asset_reason(asset, Some(100)), Reason::Quiet);
     }
 }

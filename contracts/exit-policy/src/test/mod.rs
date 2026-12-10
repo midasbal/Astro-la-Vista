@@ -7,6 +7,7 @@
 mod alarm;
 mod arming;
 mod enforce;
+mod views;
 
 use crate::{
     types::{Armed, Params, Request},

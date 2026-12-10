@@ -1,6 +1,6 @@
 //! Reads of the contracts around the policy. Each answer is read by field name, so the policy does
 //! not depend on the order or the extra fields of Blend's and the account's records.
-use crate::types::Error;
+use crate::{alarm::Cover, types::Error};
 use soroban_sdk::{
     contracttype, panic_with_error, vec, Address, BytesN, Env, IntoVal, Map, String, Symbol,
     TryFromVal, Val, Vec,
@@ -39,11 +39,6 @@ pub struct ReserveInfo {
     pub c_factor: u32,
     pub l_factor: u32,
     pub index: u32,
-}
-
-pub struct Cover {
-    pub queued_pct: i128,
-    pub tokens: i128,
 }
 
 fn field<T: TryFromVal<Env, Val>>(e: &Env, record: &Val, name: &str, error: Error) -> T {
@@ -124,6 +119,19 @@ pub fn last_price(e: &Env, oracle: &Address, asset: &Address) -> Option<i128> {
         vec![e, FeedAsset::Stellar(asset.clone()).into_val(e)],
     );
     answer.map(|record| field(e, &record, "price", Error::BadParams))
+}
+
+/// The oracle's latest price for the asset for a view that must not fail where an exit would not:
+/// a feed that fails, or answers in an unexpected shape, reads as no price. Never used to decide.
+pub fn peek_price(e: &Env, oracle: &Address, asset: &Address) -> Option<i128> {
+    let answer = e.try_invoke_contract::<Option<Val>, soroban_sdk::Error>(
+        oracle,
+        &Symbol::new(e, "lastprice"),
+        vec![e, FeedAsset::Stellar(asset.clone()).into_val(e)],
+    );
+    let record = answer.ok()?.ok()??;
+    let map = Map::<Symbol, Val>::try_from_val(e, &record).ok()?;
+    i128::try_from_val(e, &map.get(Symbol::new(e, "price"))?).ok()
 }
 
 pub fn cover(e: &Env, backstop: &Address, pool: &Address) -> Cover {

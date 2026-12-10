@@ -58,6 +58,40 @@ pub struct Armed {
     pub watch: Vec<Watch>,
 }
 
+/// What the policy sees of one watched asset right now.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AssetStatus {
+    pub asset: Address,
+    pub anchor: i128,
+    /// The feed's latest usable price. `None` when it has none or could not be read.
+    pub price: Option<i128>,
+    /// The highest price that is still quiet.
+    pub upper: i128,
+    /// The lowest price that is still quiet.
+    pub lower: i128,
+    /// How far the price can still rise before the alarm. Negative once it has.
+    pub room_up: Option<i128>,
+    /// How far the price can still fall before the alarm. Negative once it has.
+    pub room_down: Option<i128>,
+}
+
+/// Everything the alarm looks at right now, for one armed rule.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Status {
+    /// The same number as `alarm`: 0 quiet, 2 backstop leaving, 3 no price, 4 outside the band.
+    pub reason: u32,
+    /// The share of the backstop's cover queued for withdrawal, with seven decimals.
+    pub queued_pct: i128,
+    pub queue_limit: i128,
+    /// USDC behind the pool's backstop now, at arm time, and the fewest that is not yet leaving.
+    pub tokens: i128,
+    pub tokens_anchor: i128,
+    pub tokens_floor: i128,
+    pub assets: Vec<AssetStatus>,
+}
+
 /// One request of Blend's `submit`.
 #[contracttype]
 #[derive(Clone)]

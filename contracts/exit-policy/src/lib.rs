@@ -2,13 +2,17 @@
 //!
 //! A smart account installs this policy on a rule that matches calls to one Blend pool and has no
 //! signers. The rule then accepts a `submit` that withdraws the wallet's own non-collateral supply
-//! (Blend request type 1) to the wallet itself, signed by nobody, but only while the chain shows danger: the pool's price feed has no
-//! price for a watched asset, a price has left its band, or the pool's first-loss cover is leaving.
+//! (Blend request type 1) to the wallet itself, signed by nobody, but only while the chain shows
+//! danger: the pool's price feed has no price for a watched asset, a price has left its band, or the
+//! pool's first-loss cover is leaving.
 //! The policy has no administrator and cannot be upgraded.
 #![no_std]
 
 mod alarm;
 mod chain;
+mod decision;
+#[cfg(kani)]
+mod proofs;
 mod types;
 
 #[cfg(test)]
@@ -16,20 +20,17 @@ extern crate std;
 #[cfg(test)]
 mod test;
 
-use alarm::{Level, Reason};
+use alarm::{Band, Level, Reason, Watched};
+use decision::{Call, Facts, Party, RequestFact};
 use soroban_sdk::{
-    auth::Context, contract, contractevent, contractimpl, panic_with_error, symbol_short, Address,
-    Env, TryFromVal, Val, Vec,
+    auth::{Context, ContractContext},
+    contract, contractevent, contractimpl, panic_with_error, symbol_short, Address, Env, Symbol,
+    TryFromVal, Val, Vec,
 };
-use types::{Armed, Error, Key, Params, Request, Watch};
+use types::{Armed, AssetStatus, Error, Key, Params, Request, Status, Watch};
 
 /// Pools with more reserves than this are refused, which bounds the cost of arming and of every check.
 const MAX_RESERVES: u32 = 16;
-/// The only request type of Blend's `submit` an exit may use: withdrawing non-collateral supply. That
-/// supply earns interest but is outside the health check, so whoever picks the amount cannot move the
-/// wallet toward liquidation, and a partial amount works when the pool has little free liquidity.
-/// Collateral (types 2 and 3) is never touched by an exit.
-const WITHDRAW: u32 = 1;
 const DAY: u32 = 17_280;
 /// An arming is renewed on use when fewer than the threshold's days are left, to the extension's days.
 const TTL_THRESHOLD_DAYS: u32 = 15;
@@ -169,39 +170,12 @@ impl ExitPolicy {
     ) {
         smart_account.require_auth();
         let rule = chain::parse_rule(&e, &context_rule);
-        let armed = load(&e, &smart_account, rule.id);
-
-        let Context::Contract(call) = context else {
-            panic_with_error!(&e, Error::NotExit)
+        let call = match &context {
+            Context::Contract(call) => Some(call),
+            _ => None,
         };
-        if call.contract != armed.pool
-            || call.fn_name != symbol_short!("submit")
-            || call.args.len() != 4
-        {
-            panic_with_error!(&e, Error::NotExit);
-        }
-        for position in 0..3 {
-            let party = Address::try_from_val(&e, &call.args.get_unchecked(position))
-                .unwrap_or_else(|_| panic_with_error!(&e, Error::NotExit));
-            if party != smart_account {
-                panic_with_error!(&e, Error::WrongTarget);
-            }
-        }
-        let requests = Vec::<Request>::try_from_val(&e, &call.args.get_unchecked(3))
-            .unwrap_or_else(|_| panic_with_error!(&e, Error::NotExit));
-        if requests.is_empty() {
-            panic_with_error!(&e, Error::NotExit);
-        }
-        for request in requests.iter() {
-            if request.request_type != WITHDRAW || request.amount <= 0 {
-                panic_with_error!(&e, Error::NotExit);
-            }
-        }
-
-        let reason = evaluate(&e, &armed);
-        if reason == Reason::Quiet {
-            panic_with_error!(&e, Error::NoAlarm);
-        }
+        let reason = judge(&e, &smart_account, rule.id, call)
+            .unwrap_or_else(|error| panic_with_error!(&e, error));
         keep_alive(&e, &Key::Armed(smart_account.clone(), rule.id));
         ExitEvent {
             account: smart_account,
@@ -222,7 +196,69 @@ impl ExitPolicy {
 
     /// Why an exit is allowed right now: 0 quiet, 2 backstop leaving, 3 no price, 4 outside the band.
     pub fn alarm(e: Env, account: Address, rule: u32) -> u32 {
-        evaluate(&e, &load(&e, &account, rule)) as u32
+        read_alarm(&e, &load(&e, &account, rule)) as u32
+    }
+
+    /// What `enforce` would answer to a call of `function` on `contract` with `args`, as the number of
+    /// the error it would refuse with, or 0 when it would let the call through. The facts and the
+    /// decision are the very ones `enforce` uses; only the wallet's own authorization and the shape of
+    /// the rule record are not checked, because the caller names the rule by its id. It changes
+    /// nothing, so anyone can simulate it. A feed or backstop that fails fails this call as it fails
+    /// an exit.
+    pub fn exit_verdict(
+        e: Env,
+        account: Address,
+        rule: u32,
+        contract: Address,
+        function: Symbol,
+        args: Vec<Val>,
+    ) -> u32 {
+        let call = ContractContext {
+            contract,
+            fn_name: function,
+            args,
+        };
+        match judge(&e, &account, rule, Some(&call)) {
+            Ok(_) => 0,
+            Err(error) => error as u32,
+        }
+    }
+
+    /// Everything the alarm looks at right now: for each watched asset the anchor, the price and the
+    /// two lines, and for the backstop the queue and the cover against their limits. Unlike an exit
+    /// it reads every asset, so a feed that fails reads as no price here; the reason is the alarm's own
+    /// and fails with the feed exactly when an exit would.
+    pub fn status(e: Env, account: Address, rule: u32) -> Status {
+        let armed = load(&e, &account, rule);
+        let cover = chain::cover(&e, &backstop(&e), &armed.pool);
+        let mut assets = Vec::new(&e);
+        for watch in armed.watch.iter() {
+            let price =
+                chain::peek_price(&e, &armed.oracle, &watch.asset).filter(|p| alarm::usable(*p));
+            let band = band_of(&watch);
+            let (upper, lower) = (
+                alarm::upper_limit(watch.anchor, band),
+                alarm::lower_limit(watch.anchor, band),
+            );
+            assets.push_back(AssetStatus {
+                asset: watch.asset,
+                anchor: watch.anchor,
+                price,
+                upper,
+                lower,
+                room_up: price.map(|price| upper - price),
+                room_down: price.map(|price| price - lower),
+            });
+        }
+        Status {
+            reason: read_alarm(&e, &armed) as u32,
+            queued_pct: cover.queued_pct,
+            queue_limit: alarm::QUEUE_LIMIT,
+            tokens: cover.tokens,
+            tokens_anchor: armed.tokens_anchor,
+            tokens_floor: alarm::tokens_floor(armed.tokens_anchor),
+            assets,
+        }
     }
 
     /// What was recorded when the rule was armed.
@@ -244,34 +280,103 @@ fn backstop(e: &Env) -> Address {
     e.storage().instance().get(&Key::Backstop).unwrap()
 }
 
-fn load(e: &Env, account: &Address, rule: u32) -> Armed {
+fn load_checked(e: &Env, account: &Address, rule: u32) -> Result<Armed, Error> {
     e.storage()
         .persistent()
         .get(&Key::Armed(account.clone(), rule))
-        .unwrap_or_else(|| panic_with_error!(e, Error::NotInstalled))
+        .ok_or(Error::NotInstalled)
+}
+
+fn load(e: &Env, account: &Address, rule: u32) -> Armed {
+    load_checked(e, account, rule).unwrap_or_else(|error| panic_with_error!(e, error))
+}
+
+/// Gathers the facts about a call, decides, and says why not when the answer is no. It changes
+/// nothing, so `enforce` and `exit_verdict` can both call it.
+fn judge(
+    e: &Env,
+    account: &Address,
+    rule: u32,
+    call: Option<&ContractContext>,
+) -> Result<Reason, Error> {
+    let armed = load_checked(e, account, rule)?;
+    decision::decide(Facts {
+        call: call.map(|call| call_facts(e, account, &armed, call)),
+        alarm: || read_alarm(e, &armed),
+    })
+}
+
+/// How the call relates to the armed pool and the wallet, without judging it.
+fn call_facts<'a>(
+    e: &'a Env,
+    account: &Address,
+    armed: &Armed,
+    call: &ContractContext,
+) -> Call<impl Iterator<Item = Option<RequestFact>> + 'a> {
+    let is_submit = call.fn_name == symbol_short!("submit");
+    let party = |position: u32| {
+        // with the wrong number of arguments the positions mean nothing
+        let value = call
+            .args
+            .get(position)
+            .filter(|_| call.args.len() == decision::SUBMIT_ARGUMENTS);
+        match value.map(|value| Address::try_from_val(e, &value)) {
+            Some(Ok(address)) if address == *account => Party::Wallet,
+            Some(Ok(_)) => Party::Other,
+            _ => Party::NotAnAddress,
+        }
+    };
+    let requests = call
+        .args
+        .get(3)
+        .and_then(|value| Vec::<Request>::try_from_val(e, &value).ok())
+        .map(|list| {
+            list.try_iter().map(|request| {
+                request.ok().map(|request| RequestFact {
+                    request_type: request.request_type,
+                    amount: request.amount,
+                })
+            })
+        });
+    Call {
+        on_armed_pool: call.contract == armed.pool,
+        is_submit,
+        argument_count: call.args.len(),
+        parties: [party(0), party(1), party(2)],
+        requests,
+    }
+}
+
+fn band_of(watch: &Watch) -> Band {
+    Band {
+        up_bps: watch.up_bps,
+        down_bps: watch.down_bps,
+    }
+}
+
+fn watched_of(watch: &Watch) -> Watched {
+    Watched {
+        anchor: watch.anchor,
+        band: band_of(watch),
+    }
+}
+
+/// The feed's latest price for the asset when it is one the band arithmetic can use.
+fn price_of(e: &Env, armed: &Armed, asset: &Address) -> Option<i128> {
+    chain::last_price(e, &armed.oracle, asset).filter(|price| alarm::usable(*price))
 }
 
 /// Reads the alarm in a fixed order: cover first, then each watched asset in the order recorded.
-fn evaluate(e: &Env, armed: &Armed) -> Reason {
-    let cover = chain::cover(e, &backstop(e), &armed.pool);
-    if alarm::cover_leaving(cover.queued_pct, cover.tokens, armed.tokens_anchor) {
-        return Reason::Backstop;
-    }
-    for watch in armed.watch.iter() {
-        let price =
-            chain::last_price(e, &armed.oracle, &watch.asset).filter(|price| alarm::usable(*price));
-        let Some(price) = price else {
-            return Reason::NoPrice;
-        };
-        let band = alarm::Band {
-            up_bps: watch.up_bps,
-            down_bps: watch.down_bps,
-        };
-        if alarm::outside(watch.anchor, price, band) {
-            return Reason::OutsideBand;
-        }
-    }
-    Reason::Quiet
+fn read_alarm(e: &Env, armed: &Armed) -> Reason {
+    alarm::evaluate(
+        armed.tokens_anchor,
+        armed.watch.iter().map(|watch| watched_of(&watch)),
+        || chain::cover(e, &backstop(e), &armed.pool),
+        |index| {
+            let watch = armed.watch.get_unchecked(index as u32);
+            price_of(e, armed, &watch.asset)
+        },
+    )
 }
 
 /// Keeps one wallet's arming from expiring while the wallet is in use. The policy's own instance and

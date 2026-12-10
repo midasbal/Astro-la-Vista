@@ -1,0 +1,44 @@
+#!/bin/sh
+# Runs the Kani proofs of the exit policy's pure core (contracts/exit-policy/src/proofs.rs).
+# Not part of the normal tests: Kani is a separate tool with its own pinned Rust toolchain.
+#
+# Setup, once:  cargo install --locked kani-verifier && cargo kani setup
+# Usage:        scripts/prove [harness ...]     (default: every harness)
+# Each harness is stopped after PROVE_TIMEOUT seconds (default 600) and then reported as not finished,
+# which is not a proof. Build output goes to target/kani, outside the normal build.
+set -u
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+crate=$root/contracts/exit-policy
+timeout_seconds=${PROVE_TIMEOUT:-600}
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$root/target/kani}
+
+command -v cargo-kani >/dev/null 2>&1 || { echo "prove: cargo-kani not found (see the setup line in this script)" >&2; exit 2; }
+
+if [ $# -gt 0 ]; then
+    harnesses=$*
+else
+    harnesses=$(awk '/#\[kani::proof\]/ { found = 1 } found && /^fn / { sub(/\(.*/, "", $2); print $2; found = 0 }' "$crate/src/proofs.rs")
+fi
+
+cd "$crate" || exit 2
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+failed=0
+for harness in $harnesses; do
+    start=$(date +%s)
+    timeout "$timeout_seconds" cargo-kani --harness "$harness" --output-format terse >"$log" 2>&1
+    status=$?
+    seconds=$(( $(date +%s) - start ))
+    if [ $status -eq 124 ]; then
+        printf '%-72s NOT FINISHED after %ss\n' "$harness" "$seconds"
+        failed=1
+    elif grep -q 'VERIFICATION:- SUCCESSFUL' "$log"; then
+        printf '%-72s proved in %ss\n' "$harness" "$seconds"
+    else
+        printf '%-72s FAILED after %ss\n' "$harness" "$seconds"
+        grep -E 'Failed Checks|^ *\*\* [0-9]+ of|File:|Function:' "$log" | head -12
+        failed=1
+    fi
+done
+exit $failed
