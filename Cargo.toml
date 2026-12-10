@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "contracts/batch-helper",
     "contracts/exit-policy",
     "contracts/observer",
     "contracts/practice-market",

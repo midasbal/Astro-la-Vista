@@ -1,0 +1,21 @@
+[package]
+name = "batch-helper"
+description = "Supplies and arms the exit rule, or re-arms it, under one authorization of the wallet. Holds nothing and has no administrator"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+exit-policy = { path = "../exit-policy" }
+observer = { path = "../observer" }
+test-stubs = { path = "../test-stubs" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

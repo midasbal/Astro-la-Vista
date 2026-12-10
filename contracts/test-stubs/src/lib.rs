@@ -4,8 +4,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, panic_with_error, Address, Env, Map,
-    Symbol, Vec,
+    contract, contracterror, contractimpl, contracttype, panic_with_error, token, Address, Env,
+    Map, Symbol, Val, Vec,
 };
 
 #[contracttype]
@@ -21,6 +21,7 @@ enum Key {
     Rates,
     Totals,
     Reads,
+    Requests,
 }
 
 #[contracttype]
@@ -57,6 +58,15 @@ pub struct ReserveConfig {
 }
 
 /// A wallet's records in the pool, by reserve index. Plain supply, collateral and debt are separate.
+/// One request of Blend's `submit`.
+#[contracttype]
+#[derive(Clone)]
+pub struct StubRequest {
+    pub address: Address,
+    pub amount: i128,
+    pub request_type: u32,
+}
+
 #[contracttype]
 #[derive(Clone)]
 pub struct Positions {
@@ -252,6 +262,63 @@ impl StubPool {
         e.storage().persistent().set(&user, &positions);
     }
 
+    /// Blend's `submit` for the two request types a wallet's own flows use: 0 supplies and 1
+    /// withdraws plain supply. The spender and the sender authorize, and the asset moves through the
+    /// token contract, so the authorization tree is the one the real pool needs. Every request type
+    /// seen is remembered for the tests.
+    pub fn submit(
+        e: Env,
+        from: Address,
+        spender: Address,
+        to: Address,
+        requests: Vec<StubRequest>,
+    ) -> Positions {
+        spender.require_auth();
+        if from != spender {
+            from.require_auth();
+        }
+        let me = e.current_contract_address();
+        let mut positions = Self::get_positions(e.clone(), from.clone());
+        let mut seen: Vec<u32> = e
+            .storage()
+            .instance()
+            .get(&Key::Requests)
+            .unwrap_or(Vec::new(&e));
+        for request in requests.iter() {
+            let config: ReserveConfig = e
+                .storage()
+                .persistent()
+                .get(&request.address)
+                .unwrap_or_else(|| panic_with_error!(&e, StubError::Unknown));
+            let held = positions.supply.get(config.index).unwrap_or(0);
+            let client = token::Client::new(&e, &request.address);
+            seen.push_back(request.request_type);
+            match request.request_type {
+                0 => {
+                    client.transfer(&spender, &me, &request.amount);
+                    positions.supply.set(config.index, held + request.amount);
+                }
+                1 => {
+                    let amount = request.amount.min(held);
+                    client.transfer(&me, &to, &amount);
+                    positions.supply.set(config.index, held - amount);
+                }
+                _ => panic_with_error!(&e, StubError::Unknown),
+            }
+        }
+        e.storage().instance().set(&Key::Requests, &seen);
+        e.storage().persistent().set(&from, &positions);
+        positions
+    }
+
+    /// The request types `submit` was given, in order.
+    pub fn requests_seen(e: Env) -> Vec<u32> {
+        e.storage()
+            .instance()
+            .get(&Key::Requests)
+            .unwrap_or(Vec::new(&e))
+    }
+
     pub fn get_positions(e: Env, user: Address) -> Positions {
         e.storage().persistent().get(&user).unwrap_or(Positions {
             collateral: Map::new(&e),
@@ -430,4 +497,26 @@ impl StubOracle {
             timestamp: stamps.get(asset).unwrap_or(e.ledger().timestamp()),
         })
     }
+}
+
+/// A policy that accepts everything. A wallet whose default rule has this policy and no signers
+/// accepts any call without a signature, which lets a test run the wallet's real authorization
+/// check with a hand written authorization entry and nobody's key.
+#[contract]
+pub struct StubOpenPolicy;
+
+#[contractimpl]
+impl StubOpenPolicy {
+    pub fn install(_e: Env, _params: Val, _context_rule: Val, _smart_account: Address) {}
+
+    pub fn enforce(
+        _e: Env,
+        _context: Val,
+        _authenticated_signers: Val,
+        _context_rule: Val,
+        _smart_account: Address,
+    ) {
+    }
+
+    pub fn uninstall(_e: Env, _context_rule: Val, _smart_account: Address) {}
 }

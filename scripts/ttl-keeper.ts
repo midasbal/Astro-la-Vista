@@ -62,14 +62,18 @@ async function armedWallets(chain: Chain, manifest: Manifest): Promise<{ account
   if (policy) {
     try {
       const latest = await chain.latestLedger();
-      const events = await chain.server.getEvents({
-        startLedger: Math.max(1, latest - 120_000),
-        filters: [{ type: 'contract', contractIds: [policy], topics: [[xdr.ScVal.scvSymbol('armed').toXDR('base64'), '*', '*']] }],
-        limit: 200,
-      });
-      for (const event of events.events) {
-        const [, account, rule] = event.topic.map((topic) => scValToNative(topic) as unknown);
-        if (typeof account === 'string' && typeof rule === 'number') found.set(`${account}/${rule}`, { account, rule });
+      const filters = [{ type: 'contract' as const, contractIds: [policy], topics: [[xdr.ScVal.scvSymbol('armed').toXDR('base64'), '*', '*']] }];
+      // every page: one page of 200 would let a crowd of junk arming events push a real wallet out of the list. The RPC
+      // keeps about 7 days of events, so a wallet armed longer ago is only found if the check wallet or a stored list names it.
+      let cursor: string | undefined;
+      for (let page = 0; page < 50; page++) {
+        const events = await chain.server.getEvents(cursor ? { filters, cursor, limit: 200 } : { startLedger: Math.max(1, latest - 120_000), filters, limit: 200 });
+        for (const event of events.events) {
+          const [, account, rule] = event.topic.map((topic) => scValToNative(topic) as unknown);
+          if (typeof account === 'string' && typeof rule === 'number') found.set(`${account}/${rule}`, { account, rule });
+        }
+        if (events.events.length < 200 || !events.cursor) break;
+        cursor = events.cursor;
       }
     } catch {
       say('  (the RPC could not list armed events; using the check wallet only)');
@@ -93,6 +97,8 @@ async function collect(chain: Chain, manifest: Manifest, source: string): Promis
   const items = new Collector();
   const { contracts, practice, blend } = manifest;
   if (contracts.exitPolicy) await addContract(chain, items, 'exit policy', contracts.exitPolicy.id);
+  if (contracts.observer) await addContract(chain, items, 'observer', contracts.observer.id);
+  if (contracts.batchHelper) await addContract(chain, items, 'batch helper', contracts.batchHelper.id);
   if (contracts.practiceMarket) await addContract(chain, items, 'practice market', contracts.practiceMarket.id);
   if (practice) {
     for (const [code, id] of Object.entries(practice.assets)) items.add(`${code} asset contract`, instanceKey(id));

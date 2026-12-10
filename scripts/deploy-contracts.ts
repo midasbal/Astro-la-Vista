@@ -1,4 +1,4 @@
-// Deploys the observer, the exit policy and the practice market, and records them in deployments/testnet.json.
+// Deploys the observer, the exit policy, the batch helper and the practice market, and records them in deployments/testnet.json.
 // Safe to run again: anything already deployed is left alone and the file is not rewritten.
 import { Asset } from '@stellar/stellar-sdk';
 import { ensureFunded } from './lib/accounts.ts';
@@ -10,7 +10,7 @@ import { run, say, step } from './lib/log.ts';
 import { emptyManifest, readManifest, writeManifest } from './lib/manifest.ts';
 import type { Deployed, Manifest } from './lib/manifest.ts';
 
-/** Deploys both contracts and returns the manifest with them recorded. Used by setup-practice as well. */
+/** Deploys the contracts and returns the manifest with them recorded. Used by setup-practice as well. */
 export async function deployContracts(chain: Chain, manifest: Manifest): Promise<{ manifest: Manifest; changed: string[] }> {
   const { secretsDir } = chain.network;
   const operator = ensureKey(secretsDir, 'operator').keypair;
@@ -69,6 +69,15 @@ export async function deployContracts(chain: Chain, manifest: Manifest): Promise
     observer: observerContract.id,
     references: references.join(','),
   });
+
+  step('Batch helper');
+  const helperWasm = loadWasm('batch_helper');
+  const helper = await ensureWasm(chain, operator, helperWasm, 'batch helper');
+  // it has no constructor and no configuration: the same code is always the same contract
+  const helperContract = await ensureContract(chain, operator, 'batch-helper', helper.hash, []);
+  say(`  ${helperContract.id} ${helperContract.deployed ? '(deployed)' : '(already there)'}`);
+  if (helperContract.deployed) changed.push('batch helper');
+  next.contracts.batchHelper = record(manifest.contracts.batchHelper, helperContract.id, helperWasm, helper.hash, helperContract.ledger, {});
   return { manifest: next, changed };
 }
 
