@@ -26,6 +26,25 @@ pub const RECENT_LOSS_LEDGERS: u32 = 17_280;
 /// Bad debt held by the backstop in a reserve counts once it is worth more than this many basis
 /// points of the reserve's whole supply.
 pub const DEBT_MATERIAL_BPS: i128 = 1;
+/// Blend defaults the backstop's bad debt onto suppliers when its threshold falls under this
+/// (`pool/bad_debt.rs`, `threshold < 0_0000003`).
+pub const DEFAULT_LINE: i128 = 3;
+/// Alarm 6 fires when the backstop, after Blend's own auction for the debt, would be left smaller
+/// than this many times the size at which Blend defaults. The threshold is the fifth power of the
+/// backstop's size, so the line is `DEFAULT_LINE x HEADROOM^5`.
+pub const HEADROOM_TOKENS: i128 = 100;
+pub const WARNING_LINE: i128 = DEFAULT_LINE
+    * HEADROOM_TOKENS
+    * HEADROOM_TOKENS
+    * HEADROOM_TOKENS
+    * HEADROOM_TOKENS
+    * HEADROOM_TOKENS;
+/// Blend's lot for a bad debt auction is this much of the debt's value, with seven decimals.
+const LOT_PREMIUM: i128 = 12_000_000;
+/// Seven decimals, the scale of the backstop's tokens and of its token price.
+const SCALAR_7: i128 = 10_000_000;
+/// The threshold's product constant, as Blend writes it: 100,000 to the fifth power.
+const THRESHOLD_PC: i128 = 10_000_000_000_000_000_000_000_000;
 /// Most decimals a price feed may have for the reference arithmetic.
 const MAX_DECIMALS: u32 = 18;
 /// Largest price the band arithmetic accepts, so that no product below can overflow.
@@ -62,7 +81,9 @@ pub enum Reason {
     OutsideBand = 4,
     /// The pool's price of a watched asset is above what an independent feed supports.
     Diverged = 5,
-    /// The backstop holds bad debt in a guarded reserve worth more than a basis point of its supply.
+    /// The backstop holds bad debt in a guarded reserve worth more than a basis point of its supply,
+    /// and Blend's own auction for the guarded debt would leave the backstop within reach of the line
+    /// at which Blend defaults that debt onto suppliers.
     BadDebt = 6,
     /// A guarded reserve's share rate fell (a default) after the wallet was armed: suppliers have lost.
     ShareLoss = 7,
@@ -147,6 +168,24 @@ pub fn tokens_floor(tokens_anchor: i128) -> i128 {
 pub struct Cover {
     pub queued_pct: i128,
     pub tokens: i128,
+    /// The BLND and USDC the backstop's tokens stand for, and the price of one token in USDC, all with
+    /// seven decimals, as the backstop reports them.
+    pub blnd: i128,
+    pub usdc: i128,
+    pub spot_price: i128,
+}
+
+#[cfg(any(test, kani))]
+impl Cover {
+    /// A cover that says nothing about its worth, for the places that only look at the queue and
+    /// the tokens.
+    pub const NONE: Cover = Cover {
+        queued_pct: 0,
+        tokens: 0,
+        blnd: 0,
+        usdc: 0,
+        spot_price: 0,
+    };
 }
 
 /// A watched asset: the price recorded at arm time and the band around it.
@@ -189,6 +228,10 @@ pub struct LossFact {
     pub loss_after: i128,
     pub debt: i128,
     pub supply: i128,
+    /// The debt valued at the pool's own prices, `None` when the price could not be had, and the
+    /// decimals of those prices.
+    pub debt_value: Option<i128>,
+    pub price_decimals: u32,
 }
 
 /// The highest pool price, in the pool's own decimals, that the reference supports: the reference
@@ -247,6 +290,96 @@ pub fn material_debt(debt: i128, supply: i128) -> bool {
 /// enough to count. Bad debt can clear, so an old observation says nothing.
 pub fn debt_alarm(fact: LossFact, now_ledger: u32) -> bool {
     observation_fresh(fact.ledger, now_ledger) && material_debt(fact.debt, fact.supply)
+}
+
+/// Blend's threshold on the backstop's size, as `calc_pool_backstop_threshold` computes it: the
+/// BLND balance to the fourth power times the USDC balance, in whole units, against 100,000 to the
+/// fifth power, with seven decimals. Saturating, as Blend's is. Blend defaults the backstop's bad
+/// debt onto suppliers when it is under `DEFAULT_LINE`.
+pub fn backstop_threshold(blnd: i128, usdc: i128) -> i128 {
+    let blnd = blnd / SCALAR_7;
+    let usdc = usdc / SCALAR_7;
+    blnd.saturating_mul(blnd)
+        .saturating_mul(blnd)
+        .saturating_mul(blnd)
+        .saturating_mul(usdc)
+        .saturating_mul(SCALAR_7)
+        / THRESHOLD_PC
+}
+
+/// The backstop tokens Blend's bad debt auction would hand out for a debt worth `debt_value` at the
+/// pool's prices (`create_bad_debt_auction_data`): 1.2 times the value, at the token's price, and
+/// never more than the backstop holds. Total, and never on the quiet side: a value too large to
+/// work with takes every token, and a token without a price takes none, since Blend's default
+/// (`bad_debt`) needs no price and the backstop's size alone then decides.
+pub fn auction_lot(cover: Cover, debt_value: i128, price_decimals: u32) -> i128 {
+    let all = cover.tokens.max(0);
+    if cover.spot_price <= 0 || debt_value <= 0 || price_decimals > MAX_DECIMALS {
+        return 0;
+    }
+    let scalar = 10i128.pow(price_decimals);
+    let Some(value) = debt_value.checked_mul(LOT_PREMIUM) else {
+        return all;
+    };
+    match (value / scalar).checked_mul(SCALAR_7) {
+        Some(scaled) => (scaled / cover.spot_price).min(all),
+        None => all,
+    }
+}
+
+/// The threshold of what the backstop would still hold after Blend's auction for a debt worth
+/// `debt_value`. A balance too large to scale is scaled by dividing first, which can only lower it.
+pub fn threshold_after(cover: Cover, debt_value: i128, price_decimals: u32) -> i128 {
+    if cover.tokens <= 0 {
+        return backstop_threshold(cover.blnd, cover.usdc);
+    }
+    let left = cover.tokens - auction_lot(cover, debt_value, price_decimals);
+    let scale = |balance: i128| match balance.checked_mul(left) {
+        Some(product) => product / cover.tokens,
+        None => (balance / cover.tokens).saturating_mul(left),
+    };
+    backstop_threshold(scale(cover.blnd), scale(cover.usdc))
+}
+
+/// What the observed bad debt of the guarded reserves adds up to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct DebtTotal {
+    /// Some reserve holds bad debt that is material and recent.
+    pub material: bool,
+    /// The recent debt of the reserves that could be valued, at the pool's prices, and the decimals
+    /// of those prices. A debt that could not be valued is left out, so the sum is a lower bound,
+    /// and the threshold only falls as the sum grows.
+    pub value: i128,
+    pub price_decimals: u32,
+}
+
+impl DebtTotal {
+    /// Takes in the record of one guarded reserve. An old record says nothing.
+    pub fn add(&mut self, fact: LossFact, now_ledger: u32) {
+        if !observation_fresh(fact.ledger, now_ledger) || fact.debt <= 0 {
+            return;
+        }
+        self.material |= material_debt(fact.debt, fact.supply);
+        if let Some(value) = fact.debt_value {
+            let same = self.value == 0 || self.price_decimals == fact.price_decimals;
+            if value > 0 && same && fact.price_decimals <= MAX_DECIMALS {
+                self.price_decimals = fact.price_decimals;
+                self.value = self.value.saturating_add(value);
+            }
+        }
+    }
+
+    /// Whether the debt is material and Blend's own auction for it would leave the backstop within
+    /// the headroom of the line at which Blend defaults. The auction is taken at its full lot, the
+    /// most it can draw, so that a fill of any part of it is covered.
+    pub fn headed_to_suppliers(&self, cover: Cover) -> bool {
+        self.material && self.threshold_after(cover) < WARNING_LINE
+    }
+
+    /// The threshold of the backstop after the auction for this debt.
+    pub fn threshold_after(&self, cover: Cover) -> i128 {
+        threshold_after(cover, self.value, self.price_decimals)
+    }
 }
 
 /// Whether a loss to the reserve's suppliers counts. For a wallet that is armed, it counts when it
@@ -312,19 +445,22 @@ pub fn diverges(
         )
 }
 
-/// What the recorded losses say, reserve by reserve in the order guarded: bad debt that matters, then
-/// a loss to suppliers. Quiet when there is nothing recorded.
-pub fn loss_reason(basis: Basis, readings: &mut impl Readings) -> Reason {
+/// What the recorded losses say, reserve by reserve in the order guarded: a loss to suppliers after
+/// the arming, then, once every guarded reserve was read, bad debt that is headed to suppliers.
+/// Quiet when there is nothing recorded.
+pub fn loss_reason(basis: Basis, cover: Cover, readings: &mut impl Readings) -> Reason {
+    let mut debt = DebtTotal::default();
     for index in 0..basis.guarded {
         let Some(fact) = readings.loss(index) else {
             continue;
         };
-        if debt_alarm(fact, basis.now_ledger) {
-            return Reason::BadDebt;
-        }
         if share_loss(fact, basis.armed_ledger, basis.now_ledger, basis.arming) {
             return Reason::ShareLoss;
         }
+        debt.add(fact, basis.now_ledger);
+    }
+    if debt.headed_to_suppliers(cover) {
+        return Reason::BadDebt;
     }
     Reason::Quiet
 }
@@ -342,7 +478,7 @@ pub fn evaluate(
     if cover_leaving(cover.queued_pct, cover.tokens, basis.tokens_anchor) {
         return Reason::Backstop;
     }
-    let loss = loss_reason(basis, readings);
+    let loss = loss_reason(basis, cover, readings);
     if loss != Reason::Quiet {
         return loss;
     }
@@ -651,10 +787,12 @@ mod tests {
         let quiet = Cover {
             queued_pct: 0,
             tokens: 10,
+            ..Cover::NONE
         };
         let leaving = Cover {
             queued_pct: QUEUE_LIMIT,
             tokens: 10,
+            ..Cover::NONE
         };
         let assets = [watched(100), watched(100), watched(100)];
         let mut readings = Fixed {
@@ -755,6 +893,20 @@ mod tests {
             loss_after: 0,
             debt: 0,
             supply: 1_000_000,
+            debt_value: Some(0),
+            price_decimals: 7,
+        }
+    }
+
+    /// A backstop of ten tokens worth a million BLND and a million USDC at a dollar a token: far
+    /// above Blend's line. The price decimals of `fact` are 7, so a debt value of 1 is 0.0000001.
+    fn rich_cover() -> Cover {
+        Cover {
+            queued_pct: 0,
+            tokens: 10,
+            blnd: 10_000_000_000_000,
+            usdc: 10_000_000_000_000,
+            spot_price: 10_000_000,
         }
     }
 
@@ -826,10 +978,7 @@ mod tests {
     impl Script {
         fn quiet() -> Script {
             Script {
-                cover: Cover {
-                    queued_pct: 0,
-                    tokens: 10,
-                },
+                cover: rich_cover(),
                 losses: [Some(fact()), Some(fact())],
                 prices: [Some(100), Some(100)],
                 references: [Some(reference(100)), Some(reference(100))],
@@ -901,14 +1050,16 @@ mod tests {
     }
 
     #[test]
-    fn material_bad_debt_is_found_before_anything_after_its_reserve_is_read() {
+    fn bad_debt_is_found_after_every_guarded_reserve_was_read_and_before_any_price() {
         let mut script = Script::quiet();
         script.losses[0] = Some(LossFact {
             debt: 101_000,
+            debt_value: Some(10),
             ..fact()
         });
         assert_eq!(run(&mut script), Reason::BadDebt);
-        assert_eq!(script.log, ["cover", "loss0"]);
+        // the second reserve is read too: the debt of all guarded reserves is added up first
+        assert_eq!(script.log, ["cover", "loss0", "loss1"]);
     }
 
     #[test]
@@ -980,6 +1131,7 @@ mod tests {
         let mut script = Script::quiet();
         script.losses[0] = Some(LossFact {
             debt: 101_000,
+            debt_value: Some(10),
             ledger: 100_000 - OBSERVATION_MAX_AGE_LEDGERS - 1,
             ..fact()
         });
@@ -989,5 +1141,249 @@ mod tests {
             timestamp: 10_000 - REFERENCE_MAX_AGE_SECS - 1,
         });
         assert_eq!(run(&mut script), Reason::Quiet);
+    }
+
+    #[test]
+    fn the_threshold_is_blends_own_arithmetic() {
+        // 100,000 of each is the whole product constant: 100 percent, seven decimals
+        assert_eq!(
+            backstop_threshold(1_000_000_000_000, 1_000_000_000_000),
+            SCALAR_7
+        );
+        // 5,000 of each is about 5 percent of it, the line Blend defaults at
+        assert_eq!(backstop_threshold(50_000_000_000, 50_000_000_000), 3);
+        assert_eq!(backstop_threshold(49_000_000_000, 49_000_000_000), 2);
+        // balances are floored to whole units before they are multiplied
+        assert_eq!(backstop_threshold(9_999_999, 1_000_000_000_000), 0);
+        // the live mainnet backstop saturates, as Blend's does
+        assert_eq!(
+            backstop_threshold(76_299_615_699_059, 72_534_434_346),
+            i128::MAX / THRESHOLD_PC
+        );
+        assert_eq!(backstop_threshold(0, 0), 0);
+        assert_eq!(
+            backstop_threshold(i128::MAX, i128::MAX),
+            i128::MAX / THRESHOLD_PC
+        );
+        assert_eq!(WARNING_LINE, 30_000_000_000);
+    }
+
+    fn mainnet() -> Cover {
+        Cover {
+            tokens: 90_040_248_555,
+            blnd: 76_299_615_699_059,
+            usdc: 72_534_434_346,
+            spot_price: 40_278_895,
+            ..Cover::NONE
+        }
+    }
+
+    #[test]
+    fn the_lot_is_one_point_two_times_the_debt_at_the_token_price_and_never_more_than_the_tokens() {
+        // a debt worth 1,000 dollars at seven decimals: 1.2 x 1,000 / 4.0278895 tokens
+        assert_eq!(auction_lot(mainnet(), 10_000_000_000, 7), 2_979_227_707);
+        // more debt than the backstop is worth: every token
+        assert_eq!(
+            auction_lot(mainnet(), i128::MAX / 100_000_000, 7),
+            90_040_248_555
+        );
+        assert_eq!(auction_lot(mainnet(), 0, 7), 0);
+        // a value too large to work with takes every token, never none
+        assert_eq!(auction_lot(mainnet(), i128::MAX, 7), 90_040_248_555);
+        assert_eq!(
+            auction_lot(mainnet(), i128::MAX / 1_000_000, 7),
+            90_040_248_555
+        );
+        // no price for a token, a negative debt, decimals too wide: nothing is drawn, so the
+        // backstop's size alone decides
+        let free = Cover {
+            spot_price: 0,
+            ..mainnet()
+        };
+        assert_eq!(auction_lot(free, 1_000_000_000_000, 7), 0);
+        assert_eq!(auction_lot(mainnet(), -1, 7), 0);
+        assert_eq!(auction_lot(mainnet(), 1, 19), 0);
+    }
+
+    #[test]
+    fn on_the_live_backstop_the_line_is_between_twenty_two_and_twenty_three_thousand_dollars() {
+        let usd = |dollars: i128| dollars * 10_000_000;
+        let headed = |dollars: i128| {
+            let mut total = DebtTotal::default();
+            total.add(debt_fact(2_000_000_000_000, Some(usd(dollars))), 100_000);
+            total.headed_to_suppliers(mainnet())
+        };
+        assert_eq!(
+            threshold_after(mainnet(), usd(10_000), 7),
+            3_297_027_596_148
+        );
+        assert!(!headed(22_000));
+        assert!(headed(23_000));
+        // the debt at which Blend itself would default is about thirty thousand dollars
+        let default_at = |dollars: i128| threshold_after(mainnet(), usd(dollars), 7) < DEFAULT_LINE;
+        assert!(!default_at(29_000) && default_at(30_200));
+    }
+
+    #[test]
+    fn what_the_backstop_would_hold_after_the_auction_sets_the_threshold() {
+        let cover = rich_cover();
+        let now = backstop_threshold(cover.blnd, cover.usdc);
+        // no debt: nothing changes
+        assert_eq!(threshold_after(cover, 0, 7), now);
+        // one token of ten drawn: nine tenths of each balance, so about 59 percent of the threshold
+        let after = threshold_after(cover, 1, 7);
+        assert!(after < now && after > now / 2);
+        // every token drawn, or more: nothing is left
+        assert_eq!(threshold_after(cover, 10, 7), 0);
+        assert_eq!(threshold_after(cover, 1_000_000, 7), 0);
+        assert_eq!(threshold_after(cover, i128::MAX, 7), 0);
+        // a backstop with no tokens is as it is
+        assert_eq!(threshold_after(Cover::NONE, 5, 7), 0);
+        // no token price: nothing is drawn, the threshold is what it is now
+        let free = Cover {
+            spot_price: 0,
+            ..cover
+        };
+        assert_eq!(threshold_after(free, 1_000_000, 7), now);
+        // balances too large to scale are divided first, which only lowers them
+        let huge = Cover {
+            blnd: i128::MAX,
+            usdc: i128::MAX,
+            tokens: 1_000_000_000_000,
+            ..cover
+        };
+        assert!(threshold_after(huge, 1, 7) <= backstop_threshold(huge.blnd, huge.usdc));
+    }
+
+    #[test]
+    fn the_line_is_a_hundred_times_the_tokens_blend_defaults_at() {
+        // the threshold goes with the fifth power of the backstop's size, so a hundred times the
+        // size is 10^10 times the threshold: the line is 3 x 10^10
+        assert_eq!(DEFAULT_LINE * 10_000_000_000, WARNING_LINE);
+    }
+
+    fn debt_fact(debt: i128, value: Option<i128>) -> LossFact {
+        LossFact {
+            debt,
+            debt_value: value,
+            ..fact()
+        }
+    }
+
+    #[test]
+    fn debt_that_is_material_and_would_leave_the_backstop_near_the_line_is_headed_to_suppliers() {
+        let cover = rich_cover();
+        let now = 100_000;
+        let mut total = DebtTotal::default();
+        total.add(debt_fact(101_000, Some(10)), now);
+        assert!(total.material);
+        assert!(total.headed_to_suppliers(cover));
+
+        // the same debt against a backstop it could not dent is not
+        let deep = Cover {
+            tokens: 1_000_000_000_000,
+            ..cover
+        };
+        let mut small = DebtTotal::default();
+        small.add(debt_fact(101_000, Some(10)), now);
+        assert!(!small.headed_to_suppliers(deep));
+
+        // dust against a weak backstop is not: it is not material
+        let weak = Cover {
+            blnd: 10_000_000_000,
+            usdc: 10_000_000_000,
+            ..cover
+        };
+        let mut dust = DebtTotal::default();
+        dust.add(debt_fact(100, Some(10)), now);
+        assert!(!dust.material);
+        assert!(!dust.headed_to_suppliers(weak));
+        // but material debt of any size against that weak backstop is
+        let mut some = DebtTotal::default();
+        some.add(debt_fact(101_000, Some(1)), now);
+        assert!(some.headed_to_suppliers(weak));
+    }
+
+    #[test]
+    fn the_debt_of_several_reserves_is_added_up_before_it_is_weighed() {
+        // a backstop of 1,000 tokens at the size of `rich_cover`: a debt worth 400 draws 480 tokens
+        // and leaves it above the line; two of them draw 960 and do not
+        let deep = Cover {
+            tokens: 1_000,
+            ..rich_cover()
+        };
+        let mut total = DebtTotal::default();
+        total.add(debt_fact(101_000, Some(400)), 100_000);
+        assert!(!total.headed_to_suppliers(deep));
+        total.add(debt_fact(101_000, Some(400)), 100_000);
+        assert_eq!(total.value, 800);
+        assert!(total.headed_to_suppliers(deep));
+    }
+
+    #[test]
+    fn debt_that_could_not_be_valued_cannot_veto_and_cannot_fire_a_healthy_backstop() {
+        let cover = rich_cover();
+        // material debt with no price at the observation, against a healthy backstop: quiet
+        let mut total = DebtTotal::default();
+        total.add(debt_fact(101_000, None), 100_000);
+        assert!(total.material);
+        assert!(!total.headed_to_suppliers(cover));
+        // against a backstop already under the line, Blend's own bad_debt call defaults it without
+        // any auction, so the price is not needed
+        let weak = Cover {
+            blnd: 10_000_000_000,
+            usdc: 10_000_000_000,
+            ..cover
+        };
+        assert!(total.headed_to_suppliers(weak));
+        // a reserve whose debt cannot be valued does not hide what the valued ones add up to
+        let deep = Cover {
+            tokens: 1_000,
+            ..rich_cover()
+        };
+        let mut mixed = DebtTotal::default();
+        mixed.add(debt_fact(101_000, Some(800)), 100_000);
+        mixed.add(debt_fact(101_000, None), 100_000);
+        assert_eq!(mixed.value, 800);
+        assert!(mixed.headed_to_suppliers(deep));
+        // a value with other decimals than the first, or too wide, is left out
+        let mut odd = DebtTotal::default();
+        odd.add(debt_fact(101_000, Some(10)), 100_000);
+        odd.add(
+            LossFact {
+                price_decimals: 14,
+                ..debt_fact(101_000, Some(10))
+            },
+            100_000,
+        );
+        odd.add(
+            LossFact {
+                price_decimals: 19,
+                ..debt_fact(101_000, Some(10))
+            },
+            100_000,
+        );
+        assert_eq!(odd.value, 10);
+    }
+
+    #[test]
+    fn old_debt_says_nothing_and_a_cover_without_a_price_is_judged_by_its_size() {
+        let cover = rich_cover();
+        let mut old = DebtTotal::default();
+        old.add(
+            LossFact {
+                ledger: 100_000 - OBSERVATION_MAX_AGE_LEDGERS - 1,
+                ..debt_fact(101_000, Some(10))
+            },
+            100_000,
+        );
+        assert_eq!(old, DebtTotal::default());
+        // no token price: nothing drawn, the rich backstop stays far above the line
+        let mut priced = DebtTotal::default();
+        priced.add(debt_fact(101_000, Some(10)), 100_000);
+        assert!(!priced.headed_to_suppliers(Cover {
+            spot_price: 0,
+            ..cover
+        }));
     }
 }

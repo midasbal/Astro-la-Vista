@@ -5,9 +5,9 @@
 //! (Blend request type 1) to the wallet itself, signed by nobody, but only while the chain shows
 //! danger: the pool's price feed has no price for a watched asset, a price has left its band, the
 //! pool's first-loss cover is leaving, the pool's price is above what an independent feed supports,
-//! or the pool has recorded a loss to suppliers after the wallet was armed (a fall of a reserve's
-//! share rate, or material bad debt held by the backstop). Arming is refused while any of these is
-//! already true.
+//! the pool has recorded a loss to suppliers after the wallet was armed (a fall of a reserve's share
+//! rate), or the backstop holds material bad debt and is near the line at which Blend defaults it
+//! onto suppliers. Arming is refused while any of these is already true.
 //! Losses are recorded by a separate permissionless observer contract, because the pool is on the
 //! call stack during an exit and cannot be read then.
 //! The policy has no administrator and cannot be upgraded.
@@ -264,7 +264,7 @@ impl ExitPolicy {
     }
 
     /// Why an exit is allowed right now: 0 quiet, 2 backstop leaving, 3 no price, 4 outside the
-    /// band, 5 diverged from the independent feed, 6 material bad debt, 7 a loss to suppliers since
+    /// band, 5 diverged from the independent feed, 6 material bad debt headed to suppliers, 7 a loss to suppliers since
     /// the arming. These are alarm numbers, not error numbers: 6 is also the error `NoPrice`.
     pub fn alarm(e: Env, account: Address, rule: u32) -> u32 {
         read_alarm(&e, &load(&e, &account, rule)) as u32
@@ -346,8 +346,12 @@ impl ExitPolicy {
             });
         }
         let mut losses = Vec::new(&e);
+        let mut debt = alarm::DebtTotal::default();
         for (index, asset) in armed.guarded.iter().enumerate() {
             let fact = readings.loss(index);
+            if let Some(fact) = fact {
+                debt.add(fact, basis.now_ledger);
+            }
             let fresh = fact.is_some_and(|f| alarm::observation_fresh(f.ledger, basis.now_ledger));
             losses.push_back(LossStatus {
                 asset,
@@ -359,6 +363,8 @@ impl ExitPolicy {
                 loss_after: fact.map_or(0, |f| f.loss_after),
                 debt: fact.map_or(0, |f| f.debt),
                 supply: fact.map_or(0, |f| f.supply),
+                debt_value: fact.and_then(|f| f.debt_value),
+                price_decimals: fact.map_or(0, |f| f.price_decimals),
                 fresh,
                 bad_debt: fact.is_some_and(|f| alarm::debt_alarm(f, basis.now_ledger)),
                 lost: fact.is_some_and(|f| {
@@ -373,6 +379,9 @@ impl ExitPolicy {
             tokens: cover.tokens,
             tokens_anchor: armed.tokens_anchor,
             tokens_floor: alarm::tokens_floor(armed.tokens_anchor),
+            threshold: alarm::backstop_threshold(cover.blnd, cover.usdc),
+            threshold_after: debt.threshold_after(cover),
+            warning_line: alarm::WARNING_LINE,
             losses,
             assets,
         }

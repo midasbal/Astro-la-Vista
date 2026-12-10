@@ -11,8 +11,9 @@
 //!   the rate before and after are kept, and the high starts again from the lower rate. The last
 //!   loss is a permanent fact, so a wallet armed before it can always tell;
 //! - the debt the backstop holds in the reserve and the reserve's total supply, both in the
-//!   reserve's own asset, as of the same observation, so that the reader can tell whether the debt
-//!   matters.
+//!   reserve's own asset, as of the same observation, and the debt valued at the pool's own oracle,
+//!   so that the reader can tell whether the debt matters and what Blend's auction for it would cost
+//!   the backstop. The price is read softly: a pool whose oracle fails is still observed.
 //!
 //! The contract has no administrator and cannot be upgraded.
 #![no_std]
@@ -26,7 +27,7 @@ mod test;
 
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype, panic_with_error, vec, Address, Env,
-    IntoVal, Map, Symbol, TryFromVal, Val,
+    IntoVal, Map, Symbol, TryFromVal, Val, Vec,
 };
 
 const DAY: u32 = 17_280;
@@ -66,6 +67,18 @@ pub struct Reading {
     /// What the backstop owes in this reserve, and the reserve's whole supply, in the asset's units.
     pub debt: i128,
     pub supply: i128,
+    /// The debt at the pool's prices (`price x debt / scalar`, rounded down as Blend does), 0 when
+    /// there is no debt, `None` when there is debt and no price could be had; and the decimals of
+    /// those prices.
+    pub debt_value: Option<i128>,
+    pub price_decimals: u32,
+}
+
+/// How a price feed names an asset. Only assets held on Stellar are priced here.
+#[contracttype]
+#[derive(Clone)]
+enum FeedAsset {
+    Stellar(Address),
 }
 
 /// Where the contract keeps its records.
@@ -127,6 +140,9 @@ impl Observer {
         )
         .unwrap_or_else(|| panic_with_error!(&e, Error::Unreadable));
 
+        let scalar: i128 = field(&e, &reserve, "scalar");
+        let (debt_value, price_decimals) = value_debt(&e, &pool, &asset, debt, scalar);
+
         let key = Key::Reading(pool, asset);
         let before = e.storage().persistent().get::<_, Reading>(&key);
         let mut reading = Reading {
@@ -138,6 +154,8 @@ impl Observer {
             loss_after: 0,
             debt,
             supply,
+            debt_value,
+            price_decimals,
         };
         if let Some(before) = before {
             reading.loss_ledger = before.loss_ledger;
@@ -207,6 +225,66 @@ pub fn tokens_ceil(shares: i128, rate: i128) -> Option<i128> {
     }
     let product = shares.saturating_mul(rate);
     Some(product / RATE_SCALE + i128::from(product % RATE_SCALE != 0))
+}
+
+/// The debt at the pool's own prices, as Blend values it for a bad debt auction. Nothing is read when
+/// there is no debt. A failing oracle gives `None`, never an error.
+fn value_debt(
+    e: &Env,
+    pool: &Address,
+    asset: &Address,
+    debt: i128,
+    scalar: i128,
+) -> (Option<i128>, u32) {
+    if debt <= 0 {
+        return (Some(0), 0);
+    }
+    let value = (|| {
+        let config: Val = soft(e, pool, "get_config", Vec::new(e))?;
+        let oracle: Address = Address::try_from_val(
+            e,
+            &Map::<Symbol, Val>::try_from_val(e, &config)
+                .ok()?
+                .get(Symbol::new(e, "oracle"))?,
+        )
+        .ok()?;
+        let decimals: u32 =
+            u32::try_from_val(e, &soft(e, &oracle, "decimals", Vec::new(e))?).ok()?;
+        let answer: Val = soft(
+            e,
+            &oracle,
+            "lastprice",
+            vec![e, FeedAsset::Stellar(asset.clone()).into_val(e)],
+        )?;
+        let record = Option::<Val>::try_from_val(e, &answer).ok()??;
+        let price: i128 = i128::try_from_val(
+            e,
+            &Map::<Symbol, Val>::try_from_val(e, &record)
+                .ok()?
+                .get(Symbol::new(e, "price"))?,
+        )
+        .ok()?;
+        Some((worth(price, debt, scalar)?, decimals))
+    })();
+    match value {
+        Some((value, decimals)) => (Some(value), decimals),
+        None => (None, 0),
+    }
+}
+
+/// The value of `debt` units of an asset at `price`, in the oracle's decimals, rounded down.
+pub fn worth(price: i128, debt: i128, scalar: i128) -> Option<i128> {
+    if price <= 0 || debt < 0 || scalar <= 0 {
+        return None;
+    }
+    Some(price.checked_mul(debt)? / scalar)
+}
+
+/// A call whose failure is `None` instead of an error.
+fn soft(e: &Env, contract: &Address, function: &str, args: Vec<Val>) -> Option<Val> {
+    e.try_invoke_contract::<Val, soroban_sdk::Error>(contract, &Symbol::new(e, function), args)
+        .ok()?
+        .ok()
 }
 
 fn config(e: &Env) -> (Address, Address) {

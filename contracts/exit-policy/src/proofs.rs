@@ -5,10 +5,11 @@
 //! cover reading the chain, the smart account, or Blend: those are covered by the tests against the
 //! real account wasm.
 use crate::alarm::{
-    asset_reason, band, cover_leaving, debt_alarm, diverged, evaluate, lower_limit, material_debt,
-    observation_fresh, outside, reference_fresh, reference_limit, share_loss, tokens_floor,
-    upper_limit, usable, Band, Basis, Cover, Level, LossFact, Readings, Reason, ReferenceFact,
-    Watched, OBSERVATION_MAX_AGE_LEDGERS, QUEUE_LIMIT, RECENT_LOSS_LEDGERS, REFERENCE_MAX_AGE_SECS,
+    asset_reason, backstop_threshold, band, cover_leaving, diverged, evaluate, lower_limit,
+    material_debt, observation_fresh, outside, reference_fresh, reference_limit, share_loss,
+    tokens_floor, upper_limit, usable, Band, Basis, Cover, DebtTotal, Level, LossFact, Readings,
+    Reason, ReferenceFact, Watched, OBSERVATION_MAX_AGE_LEDGERS, QUEUE_LIMIT, RECENT_LOSS_LEDGERS,
+    REFERENCE_MAX_AGE_SECS,
 };
 use crate::decision::{decide, Call, Facts, Party, RequestFact, SUBMIT_ARGUMENTS, WITHDRAW};
 use crate::types::Error;
@@ -172,6 +173,37 @@ fn quiet_loss() -> LossFact {
         loss_after: 0,
         debt: 0,
         supply: 1_000_000,
+        debt_value: Some(0),
+        price_decimals: 7,
+    }
+}
+
+/// A bad debt of two basis points of the supply, valued at 40 dollars: with the backstop of `rich`
+/// it leaves a healthy backstop, with that of `weak` it does not.
+fn big_debt() -> LossFact {
+    LossFact {
+        debt: 200,
+        debt_value: Some(400_000_000),
+        ..quiet_loss()
+    }
+}
+
+/// Backstops of a hundred tokens at a dollar each, with the whole of the threshold's size in them
+/// (`rich`) or a small part of it (`weak`), and one that is not priced at all (`unpriced`).
+fn backstop_of(kind: u8) -> Cover {
+    let rich = 100_000_000_000_000;
+    let weak = 10_000_000_000;
+    let (blnd, usdc, spot_price) = match kind % 3 {
+        0 => (rich, rich, 10_000_000),
+        1 => (weak, weak, 10_000_000),
+        _ => (rich, rich, 0),
+    };
+    Cover {
+        tokens: 1_000_000_000,
+        blnd,
+        usdc,
+        spot_price,
+        ..Cover::NONE
     }
 }
 
@@ -182,11 +214,10 @@ fn any_loss() -> Option<LossFact> {
         1 => quiet,
         // a debt of exactly one basis point of the supply is not material
         2 => LossFact { debt: 100, ..quiet },
-        3 => LossFact { debt: 101, ..quiet },
+        3 => big_debt(),
         4 => LossFact {
-            debt: 101,
             ledger: NOW_LEDGER - OBSERVATION_MAX_AGE_LEDGERS - 1,
-            ..quiet
+            ..big_debt()
         },
         5 => LossFact {
             loss_ledger: ARMED_LEDGER - 1,
@@ -274,7 +305,7 @@ fn the_asset() -> Watched {
 
 /// Two watched assets and one guarded reserve, with the cover free and every other reading one of a
 /// few facts, including missing and too old ones. `evaluate` reports the first alarm in the fixed
-/// order (cover, the reserve's bad debt, its loss, then each asset's price and then its reference),
+/// order (cover, the reserve's loss, then its bad debt, then each asset's price and then its reference),
 /// takes each reading at most once per asset, and takes nothing after the alarm. The reference's
 /// decimals are read only when its alarm is about to fire, and only a match lets it fire. Missing
 /// and old readings are quiet; only the pool's own missing price is an alarm. The anchors and bands
@@ -283,7 +314,11 @@ fn the_asset() -> Watched {
 #[kani::unwind(5)]
 fn the_alarm_reports_the_first_danger_and_reads_no_further() {
     let asset = the_asset();
-    let mut readings = counted(kani::any());
+    let mut readings = counted(Cover {
+        queued_pct: kani::any(),
+        tokens: [0, 10, 1_000_000_000][kani::any::<usize>() % 3],
+        ..backstop_of(kani::any())
+    });
     readings.loss = any_loss();
     readings.prices = [any_price(), any_price()];
     readings.references = [any_reference(), any_reference()];
@@ -294,7 +329,11 @@ fn the_alarm_reports_the_first_danger_and_reads_no_further() {
 
     let reason = evaluate(basis(tokens_anchor), [asset; 2], &mut readings);
 
-    let debt_alarm = matches!(loss, Some(f) if debt_alarm(f, NOW_LEDGER));
+    let debt_alarm = matches!(loss, Some(f) if {
+        let mut total = DebtTotal::default();
+        total.add(f, NOW_LEDGER);
+        total.headed_to_suppliers(cover)
+    });
     let loss_alarm = matches!(loss, Some(f) if share_loss(f, ARMED_LEDGER, NOW_LEDGER, false));
     // whether the reference of asset `i` is far enough below the pool's price to fire, decimals aside
     let far = |i: usize| match (prices[i], references[i]) {
@@ -313,13 +352,13 @@ fn the_alarm_reports_the_first_danger_and_reads_no_further() {
     if cover_leaving(cover.queued_pct, cover.tokens, tokens_anchor) {
         assert_eq!(reason, Reason::Backstop);
         assert_eq!(readings.loss_reads.get(), 0);
-    } else if debt_alarm {
-        assert_eq!(reason, Reason::BadDebt);
-        assert_eq!(readings.price_reads.get(), 0);
     } else if loss_alarm {
         assert_eq!(reason, Reason::ShareLoss);
         assert_eq!(readings.price_reads.get(), 0);
         assert_eq!(readings.reference_reads.get(), 0);
+    } else if debt_alarm {
+        assert_eq!(reason, Reason::BadDebt);
+        assert_eq!(readings.price_reads.get(), 0);
     } else {
         assert_eq!(readings.loss_reads.get(), 1);
         let first = (0..2).find(|i| asset_reason(asset, prices[*i]) != Reason::Quiet || fires(*i));
@@ -356,9 +395,8 @@ fn readings_that_are_missing_or_old_alone_never_raise_an_alarm() {
     let asset = the_asset();
     let quiet = quiet_loss();
     let stale_debt = LossFact {
-        debt: 101,
         ledger: NOW_LEDGER - OBSERVATION_MAX_AGE_LEDGERS - 1,
-        ..quiet
+        ..big_debt()
     };
     let old_loss = LossFact {
         loss_ledger: ARMED_LEDGER - 1,
@@ -378,6 +416,7 @@ fn readings_that_are_missing_or_old_alone_never_raise_an_alarm() {
     let mut readings = counted(Cover {
         queued_pct: 0,
         tokens: 10,
+        ..backstop_of(1)
     });
     readings.loss = match pick % 3 {
         0 => None,
@@ -458,6 +497,15 @@ fn debt_is_material_exactly_above_one_basis_point_of_the_supply() {
 }
 
 // ---- no overflow in the new arithmetic ----
+
+/// The threshold on the backstop's size never panics, for any balances, and is zero for none.
+#[kani::proof]
+#[kani::solver(kissat)]
+fn the_backstop_threshold_never_overflows() {
+    let (blnd, usdc): (i128, i128) = (kani::any(), kani::any());
+    kani::assume(blnd >= 0 && blnd < (1 << 70) && usdc >= 0 && usdc < (1 << 70));
+    let _ = backstop_threshold(blnd, usdc);
+}
 
 /// Freshness never panics and a reading is fresh at the very ledger or second it was taken.
 #[kani::proof]

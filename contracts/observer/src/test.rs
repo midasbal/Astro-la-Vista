@@ -1,11 +1,14 @@
 //! Tests of the observer against the stub factory, backstop and pool.
-use crate::{fell, tokens_ceil, tokens_floor, Error, Key, Observer, ObserverClient, Reading};
+use crate::{
+    fell, tokens_ceil, tokens_floor, worth, Error, Key, Observer, ObserverClient, Reading,
+};
 use soroban_sdk::{
     testutils::{storage::Persistent, Address as _, EnvTestConfig, Ledger},
     Address, Env,
 };
 use test_stubs::{
-    StubBackstop, StubFactory, StubFactoryClient, StubOracle, StubPool, StubPoolClient, PAR_RATE,
+    StubBackstop, StubFactory, StubFactoryClient, StubOracle, StubOracleClient, StubPool,
+    StubPoolClient, PAR_RATE,
 };
 
 const DAY: u32 = 17_280;
@@ -14,6 +17,7 @@ struct World {
     env: Env,
     observer: ObserverClient<'static>,
     pool: StubPoolClient<'static>,
+    oracle: StubOracleClient<'static>,
     backstop: Address,
     asset: Address,
 }
@@ -23,10 +27,14 @@ fn world() -> World {
         capture_snapshot_at_drop: false,
     });
     env.mock_all_auths();
+    // a live chain is never at ledger 0, which the record uses for "no loss yet"
+    let mut ledger = env.ledger().get();
+    ledger.sequence_number = 1_000_000;
+    env.ledger().set(ledger);
     let factory = env.register(StubFactory, ());
     let backstop = env.register(StubBackstop, ());
     let oracle = env.register(StubOracle, ());
-    let pool = env.register(StubPool, (oracle,));
+    let pool = env.register(StubPool, (oracle.clone(),));
     StubFactoryClient::new(&env, &factory).add_pool(&pool);
     let pool = StubPoolClient::new(&env, &pool);
     let asset = Address::generate(&env);
@@ -35,6 +43,7 @@ fn world() -> World {
     World {
         observer: ObserverClient::new(&env, &observer),
         pool,
+        oracle: StubOracleClient::new(&env, &oracle),
         backstop,
         asset,
         env,
@@ -81,6 +90,8 @@ fn the_first_observation_records_the_rate_the_pool_reports_with_the_ledger_and_n
             loss_after: 0,
             debt: 0,
             supply: 1_000_000 * 10_000_000 * 1_050_000_000_000 / PAR_RATE,
+            debt_value: Some(0),
+            price_decimals: 0,
         }
     );
 }
@@ -176,6 +187,45 @@ fn bad_debt_is_the_backstops_own_debt_in_the_reserve_in_the_assets_units() {
     w.pool.set_liability(&Address::generate(&w.env), &0, &5);
     w.observer.observe(&w.pool.address, &w.asset);
     assert_eq!(reading(&w).debt, 0);
+}
+
+#[test]
+fn the_debt_is_valued_at_the_pools_own_price_rounded_down() {
+    let w = world();
+    // 5 debt shares at 1.5 are 8 tokens; at a price of 2.0 (14 decimals) and a scalar of 10^7
+    w.pool
+        .set_totals(&w.asset, &(PAR_RATE * 3 / 2), &10_000_000_000_000, &100);
+    w.pool.set_liability(&w.backstop, &0, &5);
+    w.oracle.set_price(&w.asset, &200_000_000_000_001);
+    w.observer.observe(&w.pool.address, &w.asset);
+    let r = reading(&w);
+    assert_eq!((r.debt, r.price_decimals), (8, 14));
+    assert_eq!(r.debt_value, Some(200_000_000_000_001 * 8 / 10_000_000));
+}
+
+#[test]
+fn a_price_that_cannot_be_had_leaves_the_debt_unvalued_but_still_records_everything_else() {
+    let w = world();
+    w.pool.set_liability(&w.backstop, &0, &5);
+    // no price at all
+    w.observer.observe(&w.pool.address, &w.asset);
+    let r = reading(&w);
+    assert_eq!((r.debt, r.debt_value), (5, None));
+    // a failing oracle
+    w.oracle.set_price(&w.asset, &100_000_000_000_000);
+    w.oracle.set_failing(&true);
+    w.pool.set_b_rate(&w.asset, &(PAR_RATE / 2));
+    w.observer.observe(&w.pool.address, &w.asset);
+    let r = reading(&w);
+    assert_eq!(r.debt_value, None);
+    assert_ne!(
+        r.loss_ledger, 0,
+        "the loss is recorded although the oracle fails"
+    );
+    // no debt: nothing to value, and the oracle is not asked
+    w.pool.set_liability(&w.backstop, &0, &0);
+    w.observer.observe(&w.pool.address, &w.asset);
+    assert_eq!(reading(&w).debt_value, Some(0));
 }
 
 #[test]
@@ -286,4 +336,15 @@ fn the_pinned_factory_and_backstop_are_reported() {
     let (factory, backstop) = w.observer.config();
     assert_eq!(backstop, w.backstop);
     assert_ne!(factory, backstop);
+}
+
+#[test]
+fn the_value_of_a_debt_is_rounded_down_and_refuses_what_cannot_be_valued() {
+    assert_eq!(worth(100, 7, 10), Some(70));
+    assert_eq!(worth(105, 7, 10), Some(73));
+    assert_eq!(worth(100, 0, 10), Some(0));
+    assert_eq!(worth(0, 7, 10), None);
+    assert_eq!(worth(100, -1, 10), None);
+    assert_eq!(worth(100, 7, 0), None);
+    assert_eq!(worth(i128::MAX, 2, 10), None);
 }

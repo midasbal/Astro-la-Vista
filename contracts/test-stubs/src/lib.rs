@@ -154,6 +154,20 @@ impl StubBackstop {
         e.storage().persistent().set(&pool, &data);
     }
 
+    /// Sets what the backstop's tokens stand for: the BLND and USDC and the price of a token in USDC,
+    /// all with seven decimals.
+    pub fn set_worth(e: Env, pool: Address, blnd: i128, usdc: i128, token_spot_price: i128) {
+        let mut data: PoolBackstopData = e
+            .storage()
+            .persistent()
+            .get(&pool)
+            .unwrap_or_else(|| panic_with_error!(&e, StubError::Unknown));
+        data.blnd = blnd;
+        data.usdc = usdc;
+        data.token_spot_price = token_spot_price;
+        e.storage().persistent().set(&pool, &data);
+    }
+
     /// Moves only the USDC figure, as one swap in the exchange pool behind the backstop token would.
     pub fn set_usdc(e: Env, pool: Address, usdc: i128) {
         let mut data: PoolBackstopData = e

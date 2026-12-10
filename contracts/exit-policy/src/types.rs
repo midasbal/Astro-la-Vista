@@ -60,7 +60,7 @@ pub struct Armed {
     pub oracle: Address,
     pub level: u32,
     pub armed_ledger: u32,
-    /// USDC behind the pool's backstop at arm time. Zero when the backstop was empty.
+    /// Backstop tokens held for the pool at arm time. Zero when the backstop was empty.
     pub tokens_anchor: i128,
     /// The decimals of the pool's price feed.
     pub pool_decimals: u32,
@@ -117,9 +117,13 @@ pub struct LossStatus {
     /// What the backstop owes in the reserve and the reserve's supply, in its asset's units.
     pub debt: i128,
     pub supply: i128,
+    /// The debt at the pool's prices, when they could be had, and the decimals of those prices.
+    pub debt_value: Option<i128>,
+    pub price_decimals: u32,
     /// Whether the observation is recent enough for the debt to count.
     pub fresh: bool,
-    /// Whether the debt counts as bad debt now (recent and above one basis point of the supply).
+    /// Whether the debt is material now (recent and above one basis point of the supply). It
+    /// raises alarm 6 only together with the backstop's state, shown on the status.
     pub bad_debt: bool,
     /// Whether the last loss was observed at or after this wallet was armed.
     pub lost: bool,
@@ -135,10 +139,15 @@ pub struct Status {
     /// The share of the backstop's cover queued for withdrawal, with seven decimals.
     pub queued_pct: i128,
     pub queue_limit: i128,
-    /// USDC behind the pool's backstop now, at arm time, and the fewest that is not yet leaving.
+    /// Backstop tokens held for the pool now, at arm time, and the fewest that is not yet leaving.
     pub tokens: i128,
     pub tokens_anchor: i128,
     pub tokens_floor: i128,
+    /// The backstop's size against Blend's default line: the threshold now, and after Blend's bad
+    /// debt auction for the guarded reserves' recent debt, with the line alarm 6 uses.
+    pub threshold: i128,
+    pub threshold_after: i128,
+    pub warning_line: i128,
     pub losses: Vec<LossStatus>,
     pub assets: Vec<AssetStatus>,
 }

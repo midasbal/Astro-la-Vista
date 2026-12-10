@@ -231,6 +231,8 @@ pub fn observed_loss(
         loss_after: soft_field(e, &record, "loss_after")?,
         debt: soft_field(e, &record, "debt")?,
         supply: soft_field(e, &record, "supply")?,
+        debt_value: soft_field(e, &record, "debt_value")?,
+        price_decimals: soft_field(e, &record, "price_decimals")?,
     })
 }
 
@@ -248,5 +250,8 @@ pub fn cover(e: &Env, backstop: &Address, pool: &Address) -> Cover {
     Cover {
         queued_pct: field(e, &data, "q4w_pct", Error::BadParams),
         tokens: field(e, &data, "tokens", Error::BadParams),
+        blnd: field(e, &data, "blnd", Error::BadParams),
+        usdc: field(e, &data, "usdc", Error::BadParams),
+        spot_price: field(e, &data, "token_spot_price", Error::BadParams),
     }
 }

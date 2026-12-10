@@ -583,7 +583,7 @@ fn g6_a_missing_observation_never_raises_an_alarm() {
     w.pool
         .set_liability(&w.backstop.address, &0, &(ONE_BP_OF_SUPPLY * 2));
     observe(&w, 0);
-    assert_eq!(w.alarm(rule), BAD_DEBT);
+    assert_eq!(w.alarm(rule), SHARE_LOSS);
     w.env.as_contract(&w.observer.address, || {
         w.env.storage().persistent().remove(&ObserverKey::Reading(
             w.pool.address.clone(),
@@ -700,13 +700,14 @@ fn o1_the_alarm_reports_the_first_reason_in_the_fixed_order() {
     assert_eq!(reason(&w), DIVERGED);
     w.price_at_bps(asset, 100_000);
     assert_eq!(reason(&w), OUTSIDE);
-    w.pool.set_b_rate(&w.assets[0], &(PAR / 2));
-    w.observer.observe(&w.pool.address, &w.assets[0]);
-    assert_eq!(reason(&w), SHARE_LOSS);
     w.pool
         .set_liability(&w.backstop.address, &0, &(ONE_BP_OF_SUPPLY * 2));
     w.observer.observe(&w.pool.address, &w.assets[0]);
     assert_eq!(reason(&w), BAD_DEBT);
+    // a loss to suppliers comes before bad debt, in the same reserve or another
+    w.pool.set_b_rate(&w.assets[1], &(PAR / 2));
+    w.observer.observe(&w.pool.address, &w.assets[1]);
+    assert_eq!(reason(&w), SHARE_LOSS);
     w.backstop
         .set(&w.pool.address, &QUEUE_LIMIT, &10_000_000_000);
     assert_eq!(reason(&w), BACKSTOP);
@@ -797,3 +798,164 @@ fn o5_the_new_state_is_stored_with_the_arming_and_never_changed_by_a_use() {
 }
 
 const PAR: i128 = test_stubs::PAR_RATE;
+
+// ---- alarm 6: bad debt that is headed to suppliers ----
+
+/// What the backstop's tokens stand for, in BLND and USDC with seven decimals, with the price of a
+/// token at one USDC. The stub's backstop holds a thousand tokens.
+fn worth(w: &World, blnd_whole: i128, usdc_whole: i128) {
+    w.backstop.set_worth(
+        &w.pool.address,
+        &(blnd_whole * 10_000_000),
+        &(usdc_whole * 10_000_000),
+        &10_000_000,
+    );
+}
+
+fn material_debt(w: &World, index: u32) {
+    w.pool
+        .set_liability(&w.backstop.address, &index, &(ONE_BP_OF_SUPPLY * 2));
+    observe(w, index as usize);
+}
+
+#[test]
+fn h1_material_debt_against_a_healthy_backstop_is_quiet() {
+    let (w, rule) = plain(1);
+    // far above Blend's line, and the debt, 1.2 times over, draws a small part of the tokens
+    worth(&w, 10_000_000, 10_000_000);
+    material_debt(&w, 0);
+    let status = w.policy.status(&w.account.address, &rule);
+    assert!(status.losses.get(0).unwrap().bad_debt);
+    assert!(status.threshold_after > status.warning_line);
+    assert_eq!(w.alarm(rule), QUIET);
+    assert!(!exit_works(&w, rule), "no true alarm, no exit");
+    // and arming is not refused for it
+    let other = World::new(1);
+    worth(&other, 10_000_000, 10_000_000);
+    other
+        .pool
+        .set_liability(&other.backstop.address, &0, &(ONE_BP_OF_SUPPLY * 2));
+    observe(&other, 0);
+    assert!(arm_refused(&other, 0).is_ok());
+}
+
+#[test]
+fn h2_dust_debt_is_quiet_against_a_weak_backstop_and_material_debt_is_not() {
+    let (w, rule) = plain(1);
+    worth(&w, 5_000, 5_000);
+    w.pool
+        .set_liability(&w.backstop.address, &0, &ONE_BP_OF_SUPPLY);
+    observe(&w, 0);
+    assert!(w.policy.status(&w.account.address, &rule).threshold < 3_000_000_000);
+    assert_eq!(w.alarm(rule), QUIET);
+    w.pool
+        .set_liability(&w.backstop.address, &0, &(ONE_BP_OF_SUPPLY + 1));
+    observe(&w, 0);
+    assert_eq!(w.alarm(rule), BAD_DEBT);
+    assert!(exit_works(&w, rule));
+    let other = World::new(1);
+    worth(&other, 5_000, 5_000);
+    other
+        .pool
+        .set_liability(&other.backstop.address, &0, &(ONE_BP_OF_SUPPLY + 1));
+    observe(&other, 0);
+    assert_eq!(arm_refused(&other, 0), Err(ALARM_ON));
+}
+
+#[test]
+fn h3_the_line_is_the_first_threshold_after_the_auction_under_the_warning_line() {
+    // the threshold after the auction falls with the USDC of the backstop; find where it crosses
+    let after = |w: &World, rule: u32, usdc_whole: i128| {
+        worth(w, 10_000_000, usdc_whole);
+        w.policy.status(&w.account.address, &rule)
+    };
+    let (w, rule) = plain(1);
+    material_debt(&w, 0);
+    let (mut low, mut high) = (1i128, 1_000_000_000i128);
+    assert!(after(&w, rule, low).threshold_after < after(&w, rule, low).warning_line);
+    while high - low > 1 {
+        let mid = (low + high) / 2;
+        let s = after(&w, rule, mid);
+        if s.threshold_after < s.warning_line {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    let at_line = after(&w, rule, high);
+    assert!(at_line.threshold_after >= at_line.warning_line);
+    assert_eq!(w.alarm(rule), QUIET);
+    let under = after(&w, rule, low);
+    assert!(under.threshold_after < under.warning_line);
+    assert_eq!(w.alarm(rule), BAD_DEBT);
+}
+
+#[test]
+fn h4_debt_that_could_not_be_valued_is_judged_by_the_backstops_size_alone() {
+    // healthy backstop: nothing to fear from debt of any size that cannot be priced
+    let (w, rule) = plain(1);
+    worth(&w, 10_000_000, 10_000_000);
+    w.oracle.set_failing(&true);
+    material_debt(&w, 0);
+    w.oracle.set_failing(&false);
+    let row = w
+        .policy
+        .status(&w.account.address, &rule)
+        .losses
+        .get(0)
+        .unwrap();
+    assert_eq!((row.bad_debt, row.debt_value), (true, None));
+    assert_eq!(w.alarm(rule), QUIET);
+    // a backstop already under the line can be defaulted by anyone with no auction at all
+    let (w, rule) = plain(1);
+    worth(&w, 100, 100);
+    w.oracle.set_failing(&true);
+    material_debt(&w, 0);
+    w.oracle.set_failing(&false);
+    assert_eq!(w.alarm(rule), BAD_DEBT);
+    // observed again with the oracle back, the debt is valued
+    observe(&w, 0);
+    let row = w
+        .policy
+        .status(&w.account.address, &rule)
+        .losses
+        .get(0)
+        .unwrap();
+    assert!(row.debt_value.is_some());
+    assert_eq!(w.alarm(rule), BAD_DEBT);
+}
+
+#[test]
+fn h5_the_debt_of_the_guarded_reserves_is_added_up() {
+    let (w, rule) = plain(2);
+    // each reserve alone leaves the backstop above the line, both together do not
+    let alone = |w: &World, usdc_whole: i128| {
+        worth(w, 10_000_000, usdc_whole);
+        w.policy.status(&w.account.address, &rule)
+    };
+    material_debt(&w, 0);
+    let (mut low, mut high) = (1i128, 1_000_000_000i128);
+    while high - low > 1 {
+        let mid = (low + high) / 2;
+        let s = alone(&w, mid);
+        if s.threshold_after < s.warning_line {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    alone(&w, high);
+    assert_eq!(w.alarm(rule), QUIET);
+    material_debt(&w, 1);
+    assert_eq!(w.alarm(rule), BAD_DEBT);
+}
+
+#[test]
+fn h6_a_backstop_with_no_tokens_is_the_cover_alarm_first() {
+    let (w, rule) = plain(1);
+    w.backstop.set(&w.pool.address, &0, &0);
+    worth(&w, 0, 0);
+    material_debt(&w, 0);
+    assert_eq!(w.alarm(rule), BACKSTOP);
+    assert!(exit_works(&w, rule));
+}
