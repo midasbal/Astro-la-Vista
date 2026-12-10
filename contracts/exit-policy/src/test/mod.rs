@@ -7,12 +7,14 @@
 mod alarm;
 mod arming;
 mod enforce;
+mod guard;
 mod views;
 
 use crate::{
     types::{Armed, Params, Request},
     ExitPolicy, ExitPolicyClient,
 };
+use observer::{Observer, ObserverClient};
 use soroban_sdk::{
     auth::{Context, ContractContext},
     map,
@@ -52,6 +54,10 @@ pub struct World {
     pub factory: StubFactoryClient<'static>,
     pub backstop: StubBackstopClient<'static>,
     pub oracle: StubOracleClient<'static>,
+    /// The independent price feed the policy is deployed with. It lists nothing until a test prices
+    /// an asset on it.
+    pub reference: StubOracleClient<'static>,
+    pub observer: ObserverClient<'static>,
     pub pool: StubPoolClient<'static>,
     /// The pool's reserves, each priced at one unit.
     pub assets: std::vec::Vec<Address>,
@@ -68,6 +74,10 @@ impl World {
             .budget()
             .reset_limits(NETWORK_INSTRUCTION_LIMIT, NETWORK_MEMORY_LIMIT);
         env.mock_all_auths();
+        // a live chain is never at ledger 0, which the observer uses for "no loss yet"
+        let mut ledger = env.ledger().get();
+        ledger.sequence_number = 1_000_000;
+        env.ledger().set(ledger);
         let owner = Address::generate(&env);
         let signers = vec![&env, account::Signer::Delegated(owner.clone())];
         let account_id = env.register(
@@ -79,7 +89,17 @@ impl World {
         let pool_id = env.register(StubPool, (oracle_id.clone(),));
         let factory_id = env.register(StubFactory, ());
         let backstop_id = env.register(StubBackstop, ());
-        let policy_id = env.register(ExitPolicy, (factory_id.clone(), backstop_id.clone()));
+        let reference_id = env.register(StubOracle, ());
+        let observer_id = env.register(Observer, (factory_id.clone(), backstop_id.clone()));
+        let policy_id = env.register(
+            ExitPolicy,
+            (
+                factory_id.clone(),
+                backstop_id.clone(),
+                observer_id.clone(),
+                vec![&env, reference_id.clone()],
+            ),
+        );
 
         let world = World {
             owner,
@@ -88,6 +108,8 @@ impl World {
             factory: StubFactoryClient::new(&env, &factory_id),
             backstop: StubBackstopClient::new(&env, &backstop_id),
             oracle: StubOracleClient::new(&env, &oracle_id),
+            reference: StubOracleClient::new(&env, &reference_id),
+            observer: ObserverClient::new(&env, &observer_id),
             pool: StubPoolClient::new(&env, &pool_id),
             assets: (0..reserve_count)
                 .map(|_| Address::generate(&env))
@@ -252,6 +274,18 @@ impl World {
             .filter_by_contract(&self.policy.address)
             .events()
             .to_vec()
+    }
+
+    pub fn advance_ledgers(&self, ledgers: u32) {
+        let mut ledger = self.env.ledger().get();
+        ledger.sequence_number += ledgers;
+        self.env.ledger().set(ledger);
+    }
+
+    pub fn set_time(&self, seconds: u64) {
+        let mut ledger = self.env.ledger().get();
+        ledger.timestamp = seconds;
+        self.env.ledger().set(ledger);
     }
 
     pub fn advance_days(&self, days: u32) {

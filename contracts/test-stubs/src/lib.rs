@@ -16,6 +16,10 @@ enum Key {
     Reserves,
     Prices,
     Failing,
+    Decimals,
+    Timestamps,
+    Rates,
+    Totals,
 }
 
 #[contracttype]
@@ -60,13 +64,30 @@ pub struct Positions {
     pub supply: Map<u32, i128>,
 }
 
+/// The part of a reserve's record that changes: the share and debt rates and the totals.
+#[contracttype]
+#[derive(Clone)]
+pub struct ReserveData {
+    pub b_rate: i128,
+    pub d_rate: i128,
+    pub b_supply: i128,
+    pub d_supply: i128,
+}
+
+/// A fresh stub reserve's supplied shares: one million tokens at seven decimals.
+pub const DEFAULT_B_SUPPLY: i128 = 10_000_000_000_000;
+
 #[contracttype]
 #[derive(Clone)]
 pub struct Reserve {
     pub asset: Address,
     pub config: ReserveConfig,
+    pub data: ReserveData,
     pub scalar: i128,
 }
+
+/// A fresh Blend reserve's share rate, with twelve decimals.
+pub const PAR_RATE: i128 = 1_000_000_000_000;
 
 #[contracttype]
 #[derive(Clone)]
@@ -238,13 +259,55 @@ impl StubPool {
         e.storage().instance().get(&Key::Reserves).unwrap()
     }
 
+    /// Sets the share rate the pool reports for a reserve.
+    pub fn set_b_rate(e: Env, asset: Address, b_rate: i128) {
+        let mut rates: Map<Address, i128> = e
+            .storage()
+            .instance()
+            .get(&Key::Rates)
+            .unwrap_or(Map::new(&e));
+        rates.set(asset, b_rate);
+        e.storage().instance().set(&Key::Rates, &rates);
+    }
+
+    /// Sets the debt rate and the supplied and borrowed shares the pool reports for a reserve.
+    pub fn set_totals(e: Env, asset: Address, d_rate: i128, b_supply: i128, d_supply: i128) {
+        let mut totals: Map<Address, (i128, i128, i128)> = e
+            .storage()
+            .instance()
+            .get(&Key::Totals)
+            .unwrap_or(Map::new(&e));
+        totals.set(asset, (d_rate, b_supply, d_supply));
+        e.storage().instance().set(&Key::Totals, &totals);
+    }
+
     pub fn get_reserve(e: Env, asset: Address) -> Reserve {
         let config: ReserveConfig = e
             .storage()
             .persistent()
             .get(&asset)
             .unwrap_or_else(|| panic_with_error!(&e, StubError::Unknown));
+        let rates: Map<Address, i128> = e
+            .storage()
+            .instance()
+            .get(&Key::Rates)
+            .unwrap_or(Map::new(&e));
+        let totals: Map<Address, (i128, i128, i128)> = e
+            .storage()
+            .instance()
+            .get(&Key::Totals)
+            .unwrap_or(Map::new(&e));
+        let (d_rate, b_supply, d_supply) =
+            totals
+                .get(asset.clone())
+                .unwrap_or((PAR_RATE, DEFAULT_B_SUPPLY, 0));
         Reserve {
+            data: ReserveData {
+                b_rate: rates.get(asset.clone()).unwrap_or(PAR_RATE),
+                d_rate,
+                b_supply,
+                d_supply,
+            },
             asset,
             config,
             scalar: 10_000_000,
@@ -284,6 +347,40 @@ impl StubOracle {
         e.storage().instance().set(&Key::Failing, &failing);
     }
 
+    /// Sets the number of decimals the feed reports. A new feed reports 14, like Reflector.
+    pub fn set_decimals(e: Env, decimals: u32) {
+        e.storage().instance().set(&Key::Decimals, &decimals);
+    }
+
+    pub fn decimals(e: Env) -> u32 {
+        e.storage().instance().get(&Key::Decimals).unwrap_or(14)
+    }
+
+    /// Stamps the asset's price with this time instead of the ledger's, to make it old.
+    pub fn set_timestamp(e: Env, asset: Address, timestamp: u64) {
+        let mut stamps: Map<Address, u64> = e
+            .storage()
+            .instance()
+            .get(&Key::Timestamps)
+            .unwrap_or(Map::new(&e));
+        stamps.set(asset, timestamp);
+        e.storage().instance().set(&Key::Timestamps, &stamps);
+    }
+
+    /// The assets that have a price, as Reflector lists the assets of a feed.
+    pub fn assets(e: Env) -> Vec<FeedAsset> {
+        let prices: Map<Address, i128> = e
+            .storage()
+            .instance()
+            .get(&Key::Prices)
+            .unwrap_or(Map::new(&e));
+        let mut list = Vec::new(&e);
+        for asset in prices.keys() {
+            list.push_back(FeedAsset::Stellar(asset));
+        }
+        list
+    }
+
     pub fn lastprice(e: Env, asset: FeedAsset) -> Option<FeedPrice> {
         if e.storage().instance().get(&Key::Failing).unwrap_or(false) {
             panic_with_error!(&e, StubError::Failing);
@@ -296,9 +393,14 @@ impl StubOracle {
             .instance()
             .get(&Key::Prices)
             .unwrap_or(Map::new(&e));
-        prices.get(asset).map(|price| FeedPrice {
+        let stamps: Map<Address, u64> = e
+            .storage()
+            .instance()
+            .get(&Key::Timestamps)
+            .unwrap_or(Map::new(&e));
+        prices.get(asset.clone()).map(|price| FeedPrice {
             price,
-            timestamp: e.ledger().timestamp(),
+            timestamp: stamps.get(asset).unwrap_or(e.ledger().timestamp()),
         })
     }
 }

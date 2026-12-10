@@ -1,8 +1,8 @@
-// Deploys the exit policy and the practice market, and records them in deployments/testnet.json.
+// Deploys the observer, the exit policy and the practice market, and records them in deployments/testnet.json.
 // Safe to run again: anything already deployed is left alone and the file is not rewritten.
 import { Asset } from '@stellar/stellar-sdk';
 import { ensureFunded } from './lib/accounts.ts';
-import { Chain, addr, u32 } from './lib/chain.ts';
+import { Chain, addr, u32, vec } from './lib/chain.ts';
 import { KNOWN, PRACTICE, loadNetwork } from './lib/config.ts';
 import { ensureAssetContract, ensureContract, ensureWasm, loadWasm, toolVersions } from './lib/deploy.ts';
 import { ensureKey } from './lib/keys.ts';
@@ -43,16 +43,31 @@ export async function deployContracts(chain: Chain, manifest: Manifest): Promise
     roundSeconds: PRACTICE.marketRoundSeconds,
   });
 
+  step('Observer');
+  const observerWasm = loadWasm('observer');
+  const observer = await ensureWasm(chain, operator, observerWasm, 'observer');
+  const observerArgs = [addr(KNOWN.blendFactory), addr(KNOWN.blendBackstop)];
+  const observerContract = await ensureContract(chain, operator, 'observer', observer.hash, observerArgs);
+  say(`  ${observerContract.id} ${observerContract.deployed ? '(deployed)' : '(already there)'}`);
+  if (observerContract.deployed) changed.push('observer');
+  next.contracts.observer = record(manifest.contracts.observer, observerContract.id, observerWasm, observer.hash, observerContract.ledger, {
+    factory: KNOWN.blendFactory,
+    backstop: KNOWN.blendBackstop,
+  });
+
   step('Exit policy');
   const policyWasm = loadWasm('exit_policy');
   const policy = await ensureWasm(chain, operator, policyWasm, 'exit policy');
-  const policyArgs = [addr(KNOWN.blendFactory), addr(KNOWN.blendBackstop)];
+  const references = [KNOWN.reflectorDexFeed];
+  const policyArgs = [addr(KNOWN.blendFactory), addr(KNOWN.blendBackstop), addr(observerContract.id), vec(references.map(addr))];
   const policyContract = await ensureContract(chain, operator, 'exit-policy', policy.hash, policyArgs);
   say(`  ${policyContract.id} ${policyContract.deployed ? '(deployed)' : '(already there)'}`);
   if (policyContract.deployed) changed.push('exit policy');
   next.contracts.exitPolicy = record(manifest.contracts.exitPolicy, policyContract.id, policyWasm, policy.hash, policyContract.ledger, {
     factory: KNOWN.blendFactory,
     backstop: KNOWN.blendBackstop,
+    observer: observerContract.id,
+    references: references.join(','),
   });
   return { manifest: next, changed };
 }

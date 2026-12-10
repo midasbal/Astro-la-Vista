@@ -3,8 +3,13 @@
 //! A smart account installs this policy on a rule that matches calls to one Blend pool and has no
 //! signers. The rule then accepts a `submit` that withdraws the wallet's own non-collateral supply
 //! (Blend request type 1) to the wallet itself, signed by nobody, but only while the chain shows
-//! danger: the pool's price feed has no price for a watched asset, a price has left its band, or the
-//! pool's first-loss cover is leaving.
+//! danger: the pool's price feed has no price for a watched asset, a price has left its band, the
+//! pool's first-loss cover is leaving, the pool's price is above what an independent feed supports,
+//! or the pool has recorded a loss to suppliers after the wallet was armed (a fall of a reserve's
+//! share rate, or material bad debt held by the backstop). Arming is refused while any of these is
+//! already true.
+//! Losses are recorded by a separate permissionless observer contract, because the pool is on the
+//! call stack during an exit and cannot be read then.
 //! The policy has no administrator and cannot be upgraded.
 #![no_std]
 
@@ -20,17 +25,21 @@ extern crate std;
 #[cfg(test)]
 mod test;
 
-use alarm::{Band, Level, Reason, Watched};
+use alarm::{Band, Basis, Level, LossFact, Readings, Reason, ReferenceFact, Watched};
 use decision::{Call, Facts, Party, RequestFact};
 use soroban_sdk::{
     auth::{Context, ContractContext},
     contract, contractevent, contractimpl, panic_with_error, symbol_short, Address, Env, Symbol,
     TryFromVal, Val, Vec,
 };
-use types::{Armed, AssetStatus, Error, Key, Params, Request, Status, Watch};
+use types::{Armed, AssetStatus, Error, Key, LossStatus, Params, Request, Status, Watch};
 
 /// Pools with more reserves than this are refused, which bounds the cost of arming and of every check.
 const MAX_RESERVES: u32 = 16;
+/// Reserves whose share rate is watched for one wallet. Each costs an observation when arming.
+const MAX_GUARDED: u32 = 4;
+/// Independent feeds a policy can be deployed with.
+const MAX_REFERENCES: u32 = 4;
 const DAY: u32 = 17_280;
 /// An arming is renewed on use when fewer than the threshold's days are left, to the extension's days.
 const TTL_THRESHOLD_DAYS: u32 = 15;
@@ -60,10 +69,25 @@ pub struct ExitPolicy;
 
 #[contractimpl]
 impl ExitPolicy {
-    /// Fixes the factory that vouches for pools and the backstop that holds their first-loss cover.
-    pub fn __constructor(e: Env, factory: Address, backstop: Address) {
+    /// Fixes the factory that vouches for pools, the backstop that holds their first-loss cover, the
+    /// observer that records losses, and the independent price feeds an asset's price is checked
+    /// against. The observer must trust the same factory and backstop.
+    pub fn __constructor(
+        e: Env,
+        factory: Address,
+        backstop: Address,
+        observer: Address,
+        references: Vec<Address>,
+    ) {
+        let observed: (Address, Address) =
+            e.invoke_contract(&observer, &Symbol::new(&e, "config"), Vec::new(&e));
+        if references.len() > MAX_REFERENCES || observed != (factory.clone(), backstop.clone()) {
+            panic_with_error!(&e, Error::BadParams);
+        }
         e.storage().instance().set(&Key::Factory, &factory);
         e.storage().instance().set(&Key::Backstop, &backstop);
+        e.storage().instance().set(&Key::Observer, &observer);
+        e.storage().instance().set(&Key::References, &references);
     }
 
     /// Arms a rule. Called by the wallet when the policy is added to a rule.
@@ -84,6 +108,7 @@ impl ExitPolicy {
         // The pool is not on the call stack while arming, so it can be read here.
         let pool = &install_params.pool;
         let oracle = chain::pool_oracle(&e, pool);
+        let pool_decimals = chain::decimals(&e, &oracle);
         let list = chain::reserve_list(&e, pool);
         if list.len() > MAX_RESERVES {
             panic_with_error!(&e, Error::BadParams);
@@ -116,6 +141,13 @@ impl ExitPolicy {
             .max()
             .unwrap_or(0);
 
+        // an independent feed counts for an asset only if it lists the very same contract
+        let mut feeds = Vec::new(&e);
+        for feed in references(&e).iter() {
+            if let Some(listed) = chain::listed(&e, &feed) {
+                feeds.push_back(listed);
+            }
+        }
         let mut watch = Vec::new(&e);
         for reserve in reserves.iter() {
             let (asset, c_factor) = (reserve.asset, reserve.c_factor);
@@ -130,12 +162,25 @@ impl ExitPolicy {
             let anchor = chain::last_price(&e, &oracle, &asset)
                 .filter(|price| alarm::usable(*price))
                 .unwrap_or_else(|| panic_with_error!(&e, Error::NoPrice));
+            let listing = chain::FeedAsset::Stellar(asset.clone());
+            let listed = feeds.iter().find(|listed| listed.assets.contains(&listing));
             watch.push_back(Watch {
                 asset,
                 anchor,
                 up_bps: band.up_bps,
                 down_bps: band.down_bps,
+                reference: listed.as_ref().map(|listed| listed.feed.clone()),
+                reference_decimals: listed.map_or(0, |listed| listed.decimals),
             });
+        }
+
+        // the share rate is watched for the supplied asset and for the other reserves held now
+        let mut guarded = Vec::new(&e);
+        guarded.push_back(supplied.asset.clone());
+        for reserve in reserves.iter() {
+            if guarded.len() < MAX_GUARDED && held(&reserve) && reserve.asset != supplied.asset {
+                guarded.push_back(reserve.asset);
+            }
         }
 
         let cover = chain::cover(&e, &backstop(&e), pool);
@@ -145,8 +190,32 @@ impl ExitPolicy {
             level: install_params.level,
             armed_ledger: e.ledger().sequence(),
             tokens_anchor: cover.tokens,
+            pool_decimals,
             watch,
+            guarded,
         };
+
+        // The observer records what the pool shows now, so that a loss already there is dated before
+        // this arming and cannot be taken for one after it.
+        for asset in armed.guarded.iter() {
+            chain::observe(&e, &observer(&e), pool, &asset);
+        }
+        // Arming is refused while any alarm is true, the cover's and the independent feed's included,
+        // and while the pool has lost within the last day: the prices read are the anchors just taken.
+        let mut readings = Arming {
+            chain: Chain {
+                e: &e,
+                armed: &armed,
+            },
+        };
+        let basis = Basis {
+            arming: true,
+            ..basis(&e, &armed)
+        };
+        let watched = armed.watch.iter().map(|watch| watched_of(&watch));
+        if alarm::evaluate(basis, watched, &mut readings) != Reason::Quiet {
+            panic_with_error!(&e, Error::AlarmOn);
+        }
         let key = Key::Armed(smart_account.clone(), rule.id);
         e.storage().persistent().set(&key, &armed);
         keep_alive(&e, &key);
@@ -194,7 +263,9 @@ impl ExitPolicy {
             .remove(&Key::Armed(smart_account, id));
     }
 
-    /// Why an exit is allowed right now: 0 quiet, 2 backstop leaving, 3 no price, 4 outside the band.
+    /// Why an exit is allowed right now: 0 quiet, 2 backstop leaving, 3 no price, 4 outside the
+    /// band, 5 diverged from the independent feed, 6 material bad debt, 7 a loss to suppliers since
+    /// the arming. These are alarm numbers, not error numbers: 6 is also the error `NoPrice`.
     pub fn alarm(e: Env, account: Address, rule: u32) -> u32 {
         read_alarm(&e, &load(&e, &account, rule)) as u32
     }
@@ -224,15 +295,21 @@ impl ExitPolicy {
         }
     }
 
-    /// Everything the alarm looks at right now: for each watched asset the anchor, the price and the
-    /// two lines, and for the backstop the queue and the cover against their limits. Unlike an exit
-    /// it reads every asset, so a feed that fails reads as no price here; the reason is the alarm's own
-    /// and fails with the feed exactly when an exit would.
+    /// Everything the alarm looks at right now: for each watched asset the anchor, the price, the
+    /// two lines and the independent price, for the backstop the queue and the cover against their
+    /// limits, and what the observer holds. Unlike an exit it reads every asset, so a feed that fails
+    /// reads as no price here; the reason is the alarm's own and fails with the feed exactly when an
+    /// exit would.
     pub fn status(e: Env, account: Address, rule: u32) -> Status {
         let armed = load(&e, &account, rule);
         let cover = chain::cover(&e, &backstop(&e), &armed.pool);
+        let basis = basis(&e, &armed);
+        let mut readings = Chain {
+            e: &e,
+            armed: &armed,
+        };
         let mut assets = Vec::new(&e);
-        for watch in armed.watch.iter() {
+        for (index, watch) in armed.watch.iter().enumerate() {
             let price =
                 chain::peek_price(&e, &armed.oracle, &watch.asset).filter(|p| alarm::usable(*p));
             let band = band_of(&watch);
@@ -240,14 +317,53 @@ impl ExitPolicy {
                 alarm::upper_limit(watch.anchor, band),
                 alarm::lower_limit(watch.anchor, band),
             );
+            let reference = readings
+                .reference(index)
+                .filter(|r| alarm::reference_fresh(r.timestamp, basis.now_seconds));
+            let reference_limit = reference.and_then(|r| {
+                alarm::reference_limit(r.price, r.decimals, armed.pool_decimals, watch.up_bps)
+            });
+            let decimals_now = watch
+                .reference
+                .as_ref()
+                .and_then(|feed| chain::reference_decimals(&e, feed));
             assets.push_back(AssetStatus {
                 asset: watch.asset,
                 anchor: watch.anchor,
                 price,
                 upper,
+                reference: watch.reference,
+                reference_price: reference.map(|r| r.price),
+                reference_decimals: watch.reference_decimals,
+                reference_decimals_now: decimals_now,
+                reference_limit,
+                room_reference: price
+                    .zip(reference_limit)
+                    .map(|(price, limit)| limit - price),
                 lower,
                 room_up: price.map(|price| upper - price),
                 room_down: price.map(|price| price - lower),
+            });
+        }
+        let mut losses = Vec::new(&e);
+        for (index, asset) in armed.guarded.iter().enumerate() {
+            let fact = readings.loss(index);
+            let fresh = fact.is_some_and(|f| alarm::observation_fresh(f.ledger, basis.now_ledger));
+            losses.push_back(LossStatus {
+                asset,
+                high: fact.map(|f| f.high),
+                latest: fact.map(|f| f.latest),
+                observed_ledger: fact.map_or(0, |f| f.ledger),
+                loss_ledger: fact.map_or(0, |f| f.loss_ledger),
+                loss_before: fact.map_or(0, |f| f.loss_before),
+                loss_after: fact.map_or(0, |f| f.loss_after),
+                debt: fact.map_or(0, |f| f.debt),
+                supply: fact.map_or(0, |f| f.supply),
+                fresh,
+                bad_debt: fact.is_some_and(|f| alarm::debt_alarm(f, basis.now_ledger)),
+                lost: fact.is_some_and(|f| {
+                    alarm::share_loss(f, armed.armed_ledger, basis.now_ledger, false)
+                }),
             });
         }
         Status {
@@ -257,6 +373,7 @@ impl ExitPolicy {
             tokens: cover.tokens,
             tokens_anchor: armed.tokens_anchor,
             tokens_floor: alarm::tokens_floor(armed.tokens_anchor),
+            losses,
             assets,
         }
     }
@@ -270,6 +387,11 @@ impl ExitPolicy {
     pub fn config(e: Env) -> (Address, Address) {
         (factory(&e), backstop(&e))
     }
+
+    /// The observer that records losses and the independent price feeds this policy was deployed with.
+    pub fn sources(e: Env) -> (Address, Vec<Address>) {
+        (observer(&e), references(&e))
+    }
 }
 
 fn factory(e: &Env) -> Address {
@@ -278,6 +400,14 @@ fn factory(e: &Env) -> Address {
 
 fn backstop(e: &Env) -> Address {
     e.storage().instance().get(&Key::Backstop).unwrap()
+}
+
+fn observer(e: &Env) -> Address {
+    e.storage().instance().get(&Key::Observer).unwrap()
+}
+
+fn references(e: &Env) -> Vec<Address> {
+    e.storage().instance().get(&Key::References).unwrap()
 }
 
 fn load_checked(e: &Env, account: &Address, rule: u32) -> Result<Armed, Error> {
@@ -366,16 +496,97 @@ fn price_of(e: &Env, armed: &Armed, asset: &Address) -> Option<i128> {
     chain::last_price(e, &armed.oracle, asset).filter(|price| alarm::usable(*price))
 }
 
-/// Reads the alarm in a fixed order: cover first, then each watched asset in the order recorded.
+/// What the alarm needs besides the readings.
+fn basis(e: &Env, armed: &Armed) -> Basis {
+    Basis {
+        tokens_anchor: armed.tokens_anchor,
+        pool_decimals: armed.pool_decimals,
+        now_ledger: e.ledger().sequence(),
+        now_seconds: e.ledger().timestamp(),
+        armed_ledger: armed.armed_ledger,
+        arming: false,
+        guarded: armed.guarded.len() as usize,
+    }
+}
+
+/// The chain as the alarm reads it, one reading at a time and only when the alarm gets to it.
+struct Chain<'a> {
+    e: &'a Env,
+    armed: &'a Armed,
+}
+
+impl Readings for Chain<'_> {
+    fn cover(&mut self) -> alarm::Cover {
+        chain::cover(self.e, &backstop(self.e), &self.armed.pool)
+    }
+
+    fn loss(&mut self, index: usize) -> Option<LossFact> {
+        let asset = self.armed.guarded.get(index as u32)?;
+        chain::observed_loss(self.e, &observer(self.e), &self.armed.pool, &asset)
+    }
+
+    fn price(&mut self, index: usize) -> Option<i128> {
+        let watch = self.armed.watch.get_unchecked(index as u32);
+        price_of(self.e, self.armed, &watch.asset)
+    }
+
+    fn reference(&mut self, index: usize) -> Option<ReferenceFact> {
+        let watch = self.armed.watch.get(index as u32)?;
+        let feed = watch.reference?;
+        let (price, timestamp) = chain::reference_price(self.e, &feed, &watch.asset)?;
+        Some(ReferenceFact {
+            price,
+            decimals: watch.reference_decimals,
+            timestamp,
+        })
+    }
+
+    fn reference_decimals(&mut self, index: usize) -> Option<u32> {
+        let feed = self.armed.watch.get(index as u32)?.reference?;
+        chain::reference_decimals(self.e, &feed)
+    }
+}
+
+/// The readings taken when arming: the same, except that the price of an asset is the anchor just
+/// taken, and the reference's decimals are the ones just recorded.
+struct Arming<'a> {
+    chain: Chain<'a>,
+}
+
+impl Readings for Arming<'_> {
+    fn cover(&mut self) -> alarm::Cover {
+        self.chain.cover()
+    }
+
+    fn loss(&mut self, index: usize) -> Option<LossFact> {
+        self.chain.loss(index)
+    }
+
+    fn price(&mut self, index: usize) -> Option<i128> {
+        Some(self.chain.armed.watch.get_unchecked(index as u32).anchor)
+    }
+
+    fn reference(&mut self, index: usize) -> Option<ReferenceFact> {
+        self.chain.reference(index)
+    }
+
+    fn reference_decimals(&mut self, index: usize) -> Option<u32> {
+        Some(
+            self.chain
+                .armed
+                .watch
+                .get_unchecked(index as u32)
+                .reference_decimals,
+        )
+    }
+}
+
+/// Reads the alarm in a fixed order, taking each reading only when it is reached.
 fn read_alarm(e: &Env, armed: &Armed) -> Reason {
     alarm::evaluate(
-        armed.tokens_anchor,
+        basis(e, armed),
         armed.watch.iter().map(|watch| watched_of(&watch)),
-        || chain::cover(e, &backstop(e), &armed.pool),
-        |index| {
-            let watch = armed.watch.get_unchecked(index as u32);
-            price_of(e, armed, &watch.asset)
-        },
+        &mut Chain { e, armed },
     )
 }
 

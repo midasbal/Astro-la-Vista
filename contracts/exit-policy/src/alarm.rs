@@ -13,6 +13,21 @@ const BPS: i128 = 10_000;
 const FACTOR_SCALE: i128 = 10_000_000;
 /// A queued-withdrawal share of 30% at seven decimals. Blend itself puts a pool on ice at this line.
 pub const QUEUE_LIMIT: i128 = 3_000_000;
+/// A reference price is dropped when it is older than this: three rounds of Reflector's 5 minute feeds.
+pub const REFERENCE_MAX_AGE_SECS: u64 = 900;
+/// How far ahead of the ledger a reference's stamp may be and still count. A feed stamps its rounds
+/// in the past; a stamp far ahead is a feed misbehaving and is not trusted.
+pub const REFERENCE_MAX_SKEW_SECS: u64 = 60;
+/// An observation is dropped when it is older than this many ledgers, about a day.
+pub const OBSERVATION_MAX_AGE_LEDGERS: u32 = 17_280;
+/// A loss recorded within this many ledgers, about a day, keeps a wallet from being armed against
+/// the pool. Older losses do not, because only the wallets armed before a loss are warned by it.
+pub const RECENT_LOSS_LEDGERS: u32 = 17_280;
+/// Bad debt held by the backstop in a reserve counts once it is worth more than this many basis
+/// points of the reserve's whole supply.
+pub const DEBT_MATERIAL_BPS: i128 = 1;
+/// Most decimals a price feed may have for the reference arithmetic.
+const MAX_DECIMALS: u32 = 18;
 /// Largest price the band arithmetic accepts, so that no product below can overflow.
 pub const MAX_PRICE: i128 = i128::MAX / (BPS + u32::MAX as i128);
 
@@ -45,6 +60,12 @@ pub enum Reason {
     NoPrice = 3,
     /// A watched price is outside its band.
     OutsideBand = 4,
+    /// The pool's price of a watched asset is above what an independent feed supports.
+    Diverged = 5,
+    /// The backstop holds bad debt in a guarded reserve worth more than a basis point of its supply.
+    BadDebt = 6,
+    /// A guarded reserve's share rate fell (a default) after the wallet was armed: suppliers have lost.
+    ShareLoss = 7,
 }
 
 /// Distance a price may move from its anchor, in basis points, before it counts as an alarm.
@@ -144,23 +165,207 @@ pub fn asset_reason(watched: Watched, price: Option<i128>) -> Reason {
     }
 }
 
-/// The alarm in its fixed order: cover first, then each watched asset in the order recorded.
-/// Readings are taken only when needed, so nothing is read after the first alarm: an exit does not
-/// depend on a feed that is read after the danger has already been seen.
+/// A reference price, as the independent feed reports it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
+pub struct ReferenceFact {
+    pub price: i128,
+    pub decimals: u32,
+    pub timestamp: u64,
+}
+
+/// What the observer recorded for one reserve: the share rate and the loss events, and the debt the
+/// backstop holds in it against its supply, as of one ledger.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
+pub struct LossFact {
+    pub high: i128,
+    pub latest: i128,
+    /// The ledger of the observation, which dates the debt and the supply.
+    pub ledger: u32,
+    /// The ledger at which the last loss was observed, 0 for none, and the rates around it.
+    pub loss_ledger: u32,
+    pub loss_before: i128,
+    pub loss_after: i128,
+    pub debt: i128,
+    pub supply: i128,
+}
+
+/// The highest pool price, in the pool's own decimals, that the reference supports: the reference
+/// price raised by the band's upper width. `None` when the reference cannot be used: not a usable
+/// price, decimals beyond what the arithmetic takes, or a product too large to hold.
+pub fn reference_limit(
+    price: i128,
+    reference_decimals: u32,
+    pool_decimals: u32,
+    up_bps: u32,
+) -> Option<i128> {
+    if !usable(price) || reference_decimals > MAX_DECIMALS || pool_decimals > MAX_DECIMALS {
+        return None;
+    }
+    let mut numerator = price.checked_mul(BPS + up_bps as i128)?;
+    let mut denominator = BPS;
+    if pool_decimals >= reference_decimals {
+        numerator = numerator.checked_mul(10i128.pow(pool_decimals - reference_decimals))?;
+    } else {
+        denominator *= 10i128.pow(reference_decimals - pool_decimals);
+    }
+    Some(numerator / denominator)
+}
+
+/// Whether the pool's price is above the highest one the reference supports. No limit, no alarm.
+pub fn diverged(price: i128, limit: Option<i128>) -> bool {
+    matches!(limit, Some(limit) if price > limit)
+}
+
+/// Whether a reference price stamped `timestamp` is recent enough at `now`, both in seconds, and not
+/// stamped in the future beyond a small skew.
+pub fn reference_fresh(timestamp: u64, now: u64) -> bool {
+    now.saturating_sub(timestamp) <= REFERENCE_MAX_AGE_SECS
+        && timestamp.saturating_sub(now) <= REFERENCE_MAX_SKEW_SECS
+}
+
+/// Whether an observation made at ledger `ledger` is recent enough at ledger `now`.
+pub fn observation_fresh(ledger: u32, now: u32) -> bool {
+    now.saturating_sub(ledger) <= OBSERVATION_MAX_AGE_LEDGERS
+}
+
+/// Whether the debt the backstop holds in a reserve is worth more than the threshold's share of the
+/// reserve's whole supply. Values that cannot be compared never count; a debt too large to scale is
+/// more than any supply.
+pub fn material_debt(debt: i128, supply: i128) -> bool {
+    if debt <= 0 || supply < 0 {
+        return false;
+    }
+    match debt.checked_mul(BPS) {
+        Some(scaled) => scaled > supply.saturating_mul(DEBT_MATERIAL_BPS),
+        None => true,
+    }
+}
+
+/// Whether the observation says the backstop holds material bad debt in the reserve, and is recent
+/// enough to count. Bad debt can clear, so an old observation says nothing.
+pub fn debt_alarm(fact: LossFact, now_ledger: u32) -> bool {
+    observation_fresh(fact.ledger, now_ledger) && material_debt(fact.debt, fact.supply)
+}
+
+/// Whether a loss to the reserve's suppliers counts. For a wallet that is armed, it counts when it
+/// was observed at or after the ledger of the arming, and for ever after: a loss observed in the
+/// very ledger of the arming can only have come after the arming, because arming refuses a pool whose
+/// loss was observed within the last day. When arming, a loss counts if it is that recent.
+pub fn share_loss(fact: LossFact, armed_ledger: u32, now_ledger: u32, arming: bool) -> bool {
+    if fact.loss_ledger == 0 {
+        return false;
+    }
+    if arming {
+        now_ledger.saturating_sub(fact.loss_ledger) <= RECENT_LOSS_LEDGERS
+    } else {
+        fact.loss_ledger >= armed_ledger
+    }
+}
+
+/// What the alarm needs besides the readings.
+#[derive(Clone, Copy, Debug)]
+pub struct Basis {
+    /// The backstop's tokens at arm time.
+    pub tokens_anchor: i128,
+    /// The decimals of the pool's price feed.
+    pub pool_decimals: u32,
+    pub now_ledger: u32,
+    pub now_seconds: u64,
+    /// The ledger the wallet was armed at.
+    pub armed_ledger: u32,
+    /// Whether the wallet is being armed now, when a recent loss counts instead of one after the
+    /// arming.
+    pub arming: bool,
+    /// How many reserves the loss guard watches.
+    pub guarded: usize,
+}
+
+/// The chain, as the alarm reads it. Each reading is taken only when the alarm reaches it. A reading
+/// that cannot be had is `None`, which never raises an alarm, except the pool's own price: its
+/// absence is the "no price" alarm.
+pub trait Readings {
+    fn cover(&mut self) -> Cover;
+    /// The observer's record of guarded reserve `index`.
+    fn loss(&mut self, index: usize) -> Option<LossFact>;
+    /// The pool's price of watched asset `index`.
+    fn price(&mut self, index: usize) -> Option<i128>;
+    /// The independent price of watched asset `index`, if it has a reference.
+    fn reference(&mut self, index: usize) -> Option<ReferenceFact>;
+    /// The decimals the independent feed of watched asset `index` reports now.
+    fn reference_decimals(&mut self, index: usize) -> Option<u32>;
+}
+
+/// Whether the pool's `price` is above what a fresh `reference` supports.
+pub fn diverges(
+    price: i128,
+    reference: ReferenceFact,
+    pool_decimals: u32,
+    up_bps: u32,
+    now_seconds: u64,
+) -> bool {
+    reference_fresh(reference.timestamp, now_seconds)
+        && diverged(
+            price,
+            reference_limit(reference.price, reference.decimals, pool_decimals, up_bps),
+        )
+}
+
+/// What the recorded losses say, reserve by reserve in the order guarded: bad debt that matters, then
+/// a loss to suppliers. Quiet when there is nothing recorded.
+pub fn loss_reason(basis: Basis, readings: &mut impl Readings) -> Reason {
+    for index in 0..basis.guarded {
+        let Some(fact) = readings.loss(index) else {
+            continue;
+        };
+        if debt_alarm(fact, basis.now_ledger) {
+            return Reason::BadDebt;
+        }
+        if share_loss(fact, basis.armed_ledger, basis.now_ledger, basis.arming) {
+            return Reason::ShareLoss;
+        }
+    }
+    Reason::Quiet
+}
+
+/// The alarm in its fixed order: the cover, then the recorded losses of each guarded reserve, then
+/// each watched asset in the order recorded: its pool price against its band, and then against its reference. Nothing is read
+/// after the first alarm, so an exit does not depend on a feed that is read after the danger has
+/// already been seen.
 pub fn evaluate(
-    tokens_anchor: i128,
+    basis: Basis,
     watched: impl IntoIterator<Item = Watched>,
-    cover: impl FnOnce() -> Cover,
-    mut price: impl FnMut(usize) -> Option<i128>,
+    readings: &mut impl Readings,
 ) -> Reason {
-    let cover = cover();
-    if cover_leaving(cover.queued_pct, cover.tokens, tokens_anchor) {
+    let cover = readings.cover();
+    if cover_leaving(cover.queued_pct, cover.tokens, basis.tokens_anchor) {
         return Reason::Backstop;
     }
+    let loss = loss_reason(basis, readings);
+    if loss != Reason::Quiet {
+        return loss;
+    }
     for (index, watched) in watched.into_iter().enumerate() {
-        let reason = asset_reason(watched, price(index));
+        let price = readings.price(index);
+        let reason = asset_reason(watched, price);
         if reason != Reason::Quiet {
             return reason;
+        }
+        let (Some(price), Some(reference)) = (price, readings.reference(index)) else {
+            continue;
+        };
+        // The decimals were recorded when the wallet was armed. They are read again only when D is
+        // about to fire, and D stays quiet unless the feed still reports the same ones.
+        if diverges(
+            price,
+            reference,
+            basis.pool_decimals,
+            watched.band.up_bps,
+            basis.now_seconds,
+        ) && readings.reference_decimals(index) == Some(reference.decimals)
+        {
+            return Reason::Diverged;
         }
     }
     Reason::Quiet
@@ -403,9 +608,46 @@ mod tests {
         }
     }
 
+    /// Readings from fixed values that count what is read.
+    struct Fixed {
+        cover: Cover,
+        prices: [Option<i128>; 3],
+        reads: usize,
+    }
+
+    impl Readings for Fixed {
+        fn cover(&mut self) -> Cover {
+            self.cover
+        }
+        fn loss(&mut self, _index: usize) -> Option<LossFact> {
+            None
+        }
+        fn price(&mut self, index: usize) -> Option<i128> {
+            self.reads += 1;
+            self.prices[index]
+        }
+        fn reference(&mut self, _index: usize) -> Option<ReferenceFact> {
+            None
+        }
+        fn reference_decimals(&mut self, _index: usize) -> Option<u32> {
+            None
+        }
+    }
+
+    fn basis(tokens_anchor: i128) -> Basis {
+        Basis {
+            tokens_anchor,
+            pool_decimals: 14,
+            now_ledger: 100_000,
+            now_seconds: 10_000,
+            armed_ledger: 50_000,
+            arming: false,
+            guarded: 0,
+        }
+    }
+
     #[test]
     fn evaluate_reads_the_cover_first_and_stops_at_the_first_alarm() {
-        use core::cell::Cell;
         let quiet = Cover {
             queued_pct: 0,
             tokens: 10,
@@ -414,27 +656,27 @@ mod tests {
             queued_pct: QUEUE_LIMIT,
             tokens: 10,
         };
-        let reads = Cell::new(0);
-        let prices = |index: usize| {
-            reads.set(reads.get() + 1);
-            [Some(100), None, Some(500)][index]
-        };
         let assets = [watched(100), watched(100), watched(100)];
-
-        assert_eq!(evaluate(10, assets, || leaving, prices), Reason::Backstop);
-        assert_eq!(reads.get(), 0);
+        let mut readings = Fixed {
+            cover: leaving,
+            prices: [Some(100), None, Some(500)],
+            reads: 0,
+        };
+        assert_eq!(evaluate(basis(10), assets, &mut readings), Reason::Backstop);
+        assert_eq!(readings.reads, 0);
 
         // the second asset has no price: the third is never read
-        assert_eq!(evaluate(10, assets, || quiet, prices), Reason::NoPrice);
-        assert_eq!(reads.get(), 2);
+        readings.cover = quiet;
+        assert_eq!(evaluate(basis(10), assets, &mut readings), Reason::NoPrice);
+        assert_eq!(readings.reads, 2);
 
-        reads.set(0);
-        let prices = |index: usize| {
-            reads.set(reads.get() + 1);
-            [Some(100), Some(100), Some(500)][index]
-        };
-        assert_eq!(evaluate(10, assets, || quiet, prices), Reason::OutsideBand);
-        assert_eq!(reads.get(), 3);
+        readings.reads = 0;
+        readings.prices = [Some(100), Some(100), Some(500)];
+        assert_eq!(
+            evaluate(basis(10), assets, &mut readings),
+            Reason::OutsideBand
+        );
+        assert_eq!(readings.reads, 3);
     }
 
     #[test]
@@ -445,5 +687,307 @@ mod tests {
         assert_eq!(asset_reason(asset, Some(MAX_PRICE + 1)), Reason::NoPrice);
         assert_eq!(asset_reason(asset, None), Reason::NoPrice);
         assert_eq!(asset_reason(asset, Some(100)), Reason::Quiet);
+    }
+
+    #[test]
+    fn the_reference_limit_is_the_reference_raised_by_the_band_in_the_pools_decimals() {
+        // 14 decimals on both: 1.00 raised by 20% is 1.20
+        assert_eq!(
+            reference_limit(100_000_000_000_000, 14, 14, 2_000),
+            Some(120_000_000_000_000)
+        );
+        // the pool has fewer decimals: 1.00 at 14 decimals is 10_000_000 at 7
+        assert_eq!(
+            reference_limit(100_000_000_000_000, 14, 7, 2_000),
+            Some(12_000_000)
+        );
+        // the pool has more decimals
+        assert_eq!(
+            reference_limit(10_000_000, 7, 14, 2_000),
+            Some(120_000_000_000_000)
+        );
+        // rounds down, so the limit is the last quiet price
+        assert_eq!(
+            reference_limit(100_000_000_000_001, 14, 7, 0),
+            Some(10_000_000)
+        );
+    }
+
+    #[test]
+    fn a_reference_that_cannot_be_used_gives_no_limit_and_so_no_alarm() {
+        assert_eq!(reference_limit(0, 14, 14, 1_000), None);
+        assert_eq!(reference_limit(-5, 14, 14, 1_000), None);
+        assert_eq!(reference_limit(MAX_PRICE + 1, 14, 14, 1_000), None);
+        assert_eq!(reference_limit(100, 19, 14, 1_000), None);
+        assert_eq!(reference_limit(100, 14, 19, 1_000), None);
+        // too large once scaled up from 0 to 18 decimals
+        assert_eq!(reference_limit(MAX_PRICE, 0, 18, u32::MAX), None);
+        assert!(!diverged(i128::MAX, None));
+    }
+
+    #[test]
+    fn diverged_is_strictly_above_the_limit() {
+        assert!(!diverged(120, Some(120)));
+        assert!(diverged(121, Some(120)));
+        assert!(!diverged(1, Some(120)));
+    }
+
+    #[test]
+    fn freshness_boundaries() {
+        assert!(reference_fresh(1_000, 1_000 + REFERENCE_MAX_AGE_SECS));
+        assert!(!reference_fresh(1_000, 1_001 + REFERENCE_MAX_AGE_SECS));
+        // a stamp a little ahead is not old; one far ahead is not trusted
+        assert!(reference_fresh(1_000 + REFERENCE_MAX_SKEW_SECS, 1_000));
+        assert!(!reference_fresh(1_001 + REFERENCE_MAX_SKEW_SECS, 1_000));
+        assert!(!reference_fresh(u64::MAX, 1_000));
+        assert!(observation_fresh(100, 100 + OBSERVATION_MAX_AGE_LEDGERS));
+        assert!(!observation_fresh(100, 101 + OBSERVATION_MAX_AGE_LEDGERS));
+        assert!(observation_fresh(500, 100));
+    }
+
+    fn fact() -> LossFact {
+        LossFact {
+            high: 1_000,
+            latest: 1_000,
+            ledger: 100_000,
+            loss_ledger: 0,
+            loss_before: 0,
+            loss_after: 0,
+            debt: 0,
+            supply: 1_000_000,
+        }
+    }
+
+    #[test]
+    fn debt_is_material_above_one_basis_point_of_the_supply() {
+        // 1 bp of a supply of 1,000,000 is 100
+        assert!(!material_debt(100, 1_000_000));
+        assert!(material_debt(101, 1_000_000));
+        assert!(!material_debt(0, 1_000_000));
+        // no supply at all: any debt is more than none
+        assert!(material_debt(1, 0));
+        assert!(!material_debt(0, 0));
+        // values that cannot be compared never count, and a debt too large to scale is material
+        assert!(!material_debt(-5, 1_000_000));
+        assert!(!material_debt(5, -1));
+        assert!(material_debt(i128::MAX, i128::MAX));
+        assert!(material_debt(i128::MAX / BPS + 1, i128::MAX));
+    }
+
+    #[test]
+    fn bad_debt_counts_only_while_the_observation_is_recent() {
+        let mut f = fact();
+        f.debt = 101;
+        assert!(debt_alarm(f, 100_000));
+        assert!(debt_alarm(f, 100_000 + OBSERVATION_MAX_AGE_LEDGERS));
+        assert!(!debt_alarm(f, 100_001 + OBSERVATION_MAX_AGE_LEDGERS));
+        f.debt = 100;
+        assert!(!debt_alarm(f, 100_000));
+    }
+
+    #[test]
+    fn a_loss_counts_for_a_wallet_armed_before_it_for_ever() {
+        let mut f = fact();
+        assert!(!share_loss(f, 50_000, 100_000, false));
+        f.loss_ledger = 60_000;
+        // armed earlier: counts, however old the loss or the observation is
+        assert!(share_loss(f, 50_000, 60_000, false));
+        assert!(share_loss(f, 50_000, u32::MAX, false));
+        // armed at the very ledger: a loss observed then came after the arming
+        f.loss_ledger = 50_000;
+        assert!(share_loss(f, 50_000, 50_000, false));
+        // armed later: the loss was already there and does not count
+        assert!(!share_loss(f, 50_001, 100_000, false));
+    }
+
+    #[test]
+    fn arming_counts_a_loss_that_is_recent_and_no_other() {
+        let mut f = fact();
+        assert!(!share_loss(f, 100_000, 100_000, true));
+        f.loss_ledger = 100_000 - RECENT_LOSS_LEDGERS;
+        assert!(share_loss(f, 100_000, 100_000, true));
+        f.loss_ledger -= 1;
+        assert!(!share_loss(f, 100_000, 100_000, true));
+        // a loss observed in the ledger of the arming is recent
+        f.loss_ledger = 100_000;
+        assert!(share_loss(f, 100_000, 100_000, true));
+    }
+
+    /// Readings from fixed values that record the order in which they are taken.
+    struct Script {
+        cover: Cover,
+        losses: [Option<LossFact>; 2],
+        prices: [Option<i128>; 2],
+        references: [Option<ReferenceFact>; 2],
+        decimals: [Option<u32>; 2],
+        log: std::vec::Vec<&'static str>,
+    }
+
+    impl Script {
+        fn quiet() -> Script {
+            Script {
+                cover: Cover {
+                    queued_pct: 0,
+                    tokens: 10,
+                },
+                losses: [Some(fact()), Some(fact())],
+                prices: [Some(100), Some(100)],
+                references: [Some(reference(100)), Some(reference(100))],
+                decimals: [Some(14), Some(14)],
+                log: std::vec::Vec::new(),
+            }
+        }
+    }
+
+    fn reference(price: i128) -> ReferenceFact {
+        ReferenceFact {
+            price,
+            decimals: 14,
+            timestamp: 10_000,
+        }
+    }
+
+    impl Readings for Script {
+        fn cover(&mut self) -> Cover {
+            self.log.push("cover");
+            self.cover
+        }
+        fn loss(&mut self, index: usize) -> Option<LossFact> {
+            self.log.push(["loss0", "loss1"][index]);
+            self.losses[index]
+        }
+        fn price(&mut self, index: usize) -> Option<i128> {
+            self.log.push(["price0", "price1"][index]);
+            self.prices[index]
+        }
+        fn reference(&mut self, index: usize) -> Option<ReferenceFact> {
+            self.log.push(["reference0", "reference1"][index]);
+            self.references[index]
+        }
+        fn reference_decimals(&mut self, index: usize) -> Option<u32> {
+            self.log.push(["decimals0", "decimals1"][index]);
+            self.decimals[index]
+        }
+    }
+
+    fn two_assets() -> [Watched; 2] {
+        [watched(100), watched(100)]
+    }
+
+    fn run(script: &mut Script) -> Reason {
+        let basis = Basis {
+            guarded: 2,
+            ..basis(10)
+        };
+        evaluate(basis, two_assets(), script)
+    }
+
+    #[test]
+    fn a_quiet_pool_is_read_in_the_fixed_order() {
+        let mut script = Script::quiet();
+        assert_eq!(run(&mut script), Reason::Quiet);
+        assert_eq!(
+            script.log,
+            [
+                "cover",
+                "loss0",
+                "loss1",
+                "price0",
+                "reference0",
+                "price1",
+                "reference1"
+            ]
+        );
+    }
+
+    #[test]
+    fn material_bad_debt_is_found_before_anything_after_its_reserve_is_read() {
+        let mut script = Script::quiet();
+        script.losses[0] = Some(LossFact {
+            debt: 101_000,
+            ..fact()
+        });
+        assert_eq!(run(&mut script), Reason::BadDebt);
+        assert_eq!(script.log, ["cover", "loss0"]);
+    }
+
+    #[test]
+    fn a_loss_after_the_arming_is_found_before_any_price_is_read() {
+        let mut script = Script::quiet();
+        script.losses[1] = Some(LossFact {
+            loss_ledger: 60_000,
+            ..fact()
+        });
+        assert_eq!(run(&mut script), Reason::ShareLoss);
+        assert_eq!(script.log, ["cover", "loss0", "loss1"]);
+    }
+
+    #[test]
+    fn a_loss_before_the_arming_is_not_an_alarm() {
+        let mut script = Script::quiet();
+        script.losses[0] = Some(LossFact {
+            loss_ledger: 49_999,
+            ..fact()
+        });
+        assert_eq!(run(&mut script), Reason::Quiet);
+    }
+
+    #[test]
+    fn a_band_alarm_is_found_before_the_reference_of_that_asset_is_read() {
+        let mut script = Script::quiet();
+        script.prices[0] = Some(500);
+        script.references[0] = Some(reference(1));
+        assert_eq!(run(&mut script), Reason::OutsideBand);
+        assert!(!script.log.contains(&"reference0"));
+        assert!(!script.log.contains(&"price1"));
+    }
+
+    #[test]
+    fn a_reference_below_the_pool_price_by_more_than_the_band_raises_diverged() {
+        let mut script = Script::quiet();
+        // the pool says 100; the band is 10%, so a reference of 50 supports up to 55
+        script.references[1] = Some(reference(50));
+        assert_eq!(run(&mut script), Reason::Diverged);
+        assert_eq!(script.log.last(), Some(&"decimals1"));
+    }
+
+    #[test]
+    fn the_decimals_are_read_only_when_the_alarm_is_about_to_fire_and_must_match() {
+        let mut script = Script::quiet();
+        assert_eq!(run(&mut script), Reason::Quiet);
+        assert!(!script.log.iter().any(|read| read.starts_with("decimals")));
+
+        let mut script = Script::quiet();
+        script.references[0] = Some(reference(50));
+        script.decimals[0] = Some(7);
+        // a mismatch keeps D quiet for that asset, and the next asset is still read
+        assert_eq!(run(&mut script), Reason::Quiet);
+        assert!(script.log.contains(&"price1"));
+
+        let mut script = Script::quiet();
+        script.references[0] = Some(reference(50));
+        script.decimals[0] = None;
+        assert_eq!(run(&mut script), Reason::Quiet);
+    }
+
+    #[test]
+    fn a_reading_that_is_missing_or_too_old_never_raises_an_alarm() {
+        let mut script = Script::quiet();
+        script.losses = [None, None];
+        script.references = [None, None];
+        assert_eq!(run(&mut script), Reason::Quiet);
+
+        let mut script = Script::quiet();
+        script.losses[0] = Some(LossFact {
+            debt: 101_000,
+            ledger: 100_000 - OBSERVATION_MAX_AGE_LEDGERS - 1,
+            ..fact()
+        });
+        script.references[0] = Some(ReferenceFact {
+            price: 1,
+            decimals: 14,
+            timestamp: 10_000 - REFERENCE_MAX_AGE_SECS - 1,
+        });
+        assert_eq!(run(&mut script), Reason::Quiet);
     }
 }

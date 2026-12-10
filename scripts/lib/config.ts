@@ -48,6 +48,8 @@ export const KNOWN = {
   mainnetAdapter: 'CD74A3C54EKUVEGUC6WNTUPOTHB624WFKXN3IYTFJGX3EHXDXHCYMXXR',
   /** Reflector's testnet exchange feed. */
   reflectorFeed: 'CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63',
+  /** Reflector's testnet feed of Stellar DEX prices, by contract address. It lists the testnet XLM contract. Read only. */
+  reflectorDexFeed: 'CA2NWEPNC6BD5KELGJDVWWTXUE7ASDKTNQNL6DN3TGBVWFEWSVVGMUAF',
   /** The OpenZeppelin smart account wasm and the passkey verifier it is deployed with. */
   accountWasmHash: 'c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1',
   passkeyVerifier: 'CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F',

@@ -41,7 +41,7 @@ export interface PracticeRecord {
 export interface Manifest {
   network: string;
   passphrase: string;
-  contracts: { exitPolicy?: Deployed; practiceMarket?: Deployed };
+  contracts: { exitPolicy?: Deployed; practiceMarket?: Deployed; observer?: Deployed };
   blend?: BlendRecord;
   practice?: PracticeRecord;
 }

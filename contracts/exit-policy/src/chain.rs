@@ -1,16 +1,29 @@
 //! Reads of the contracts around the policy. Each answer is read by field name, so the policy does
 //! not depend on the order or the extra fields of Blend's and the account's records.
-use crate::{alarm::Cover, types::Error};
+use crate::{
+    alarm::{Cover, LossFact},
+    types::Error,
+};
 use soroban_sdk::{
     contracttype, panic_with_error, vec, Address, BytesN, Env, IntoVal, Map, String, Symbol,
     TryFromVal, Val, Vec,
 };
 
-/// How the feed names an asset. Only assets held on Stellar are priced here.
+/// How a feed names an asset. Only assets held on Stellar are priced here.
 #[contracttype]
 #[derive(Clone)]
-enum FeedAsset {
+pub enum FeedAsset {
     Stellar(Address),
+    Other(Symbol),
+}
+
+/// An independent feed, the assets it lists and the decimals of its prices.
+#[contracttype]
+#[derive(Clone)]
+pub struct Listed {
+    pub feed: Address,
+    pub decimals: u32,
+    pub assets: Vec<FeedAsset>,
 }
 
 /// The account's own description of a rule type.
@@ -121,17 +134,109 @@ pub fn last_price(e: &Env, oracle: &Address, asset: &Address) -> Option<i128> {
     answer.map(|record| field(e, &record, "price", Error::BadParams))
 }
 
+/// A call whose contract error, or whose answer in an unexpected shape, is `None` instead of an error.
+/// For readings that may only ever add to an alarm. It does not cover what the host treats as not
+/// recoverable: running out of budget, or an entry outside the footprint, which includes an entry
+/// that has expired and not been restored. Those fail the whole call, so the observer's records must
+/// be kept alive by observing, and a keeper retries on a footprint error.
+fn soft_call<T: TryFromVal<Env, Val>>(
+    e: &Env,
+    contract: &Address,
+    function: &str,
+    args: Vec<Val>,
+) -> Option<T> {
+    let answer = e
+        .try_invoke_contract::<Val, soroban_sdk::Error>(contract, &Symbol::new(e, function), args)
+        .ok()?
+        .ok()?;
+    T::try_from_val(e, &answer).ok()
+}
+
+fn soft_field<T: TryFromVal<Env, Val>>(e: &Env, record: &Val, name: &str) -> Option<T> {
+    let map = Map::<Symbol, Val>::try_from_val(e, record).ok()?;
+    T::try_from_val(e, &map.get(Symbol::new(e, name))?).ok()
+}
+
 /// The oracle's latest price for the asset for a view that must not fail where an exit would not:
 /// a feed that fails, or answers in an unexpected shape, reads as no price. Never used to decide.
 pub fn peek_price(e: &Env, oracle: &Address, asset: &Address) -> Option<i128> {
-    let answer = e.try_invoke_contract::<Option<Val>, soroban_sdk::Error>(
+    let record: Option<Val> = soft_call(
+        e,
         oracle,
-        &Symbol::new(e, "lastprice"),
+        "lastprice",
         vec![e, FeedAsset::Stellar(asset.clone()).into_val(e)],
+    )?;
+    soft_field(e, &record?, "price")
+}
+
+/// The decimals of the pool's price feed. Every oracle a Blend pool can use has them.
+pub fn decimals(e: &Env, feed: &Address) -> u32 {
+    e.invoke_contract(feed, &Symbol::new(e, "decimals"), Vec::new(e))
+}
+
+/// An independent feed with its listing and decimals, or `None` when it cannot be read.
+pub fn listed(e: &Env, feed: &Address) -> Option<Listed> {
+    Some(Listed {
+        feed: feed.clone(),
+        decimals: soft_call(e, feed, "decimals", Vec::new(e))?,
+        assets: soft_call(e, feed, "assets", Vec::new(e))?,
+    })
+}
+
+/// The latest price of an asset on an independent feed and its timestamp in seconds.
+pub fn reference_price(e: &Env, feed: &Address, asset: &Address) -> Option<(i128, u64)> {
+    let record: Option<Val> = soft_call(
+        e,
+        feed,
+        "lastprice",
+        vec![e, FeedAsset::Stellar(asset.clone()).into_val(e)],
+    )?;
+    let record = record?;
+    Some((
+        soft_field(e, &record, "price")?,
+        soft_field(e, &record, "timestamp")?,
+    ))
+}
+
+/// Has the observer record the pool's share rate for the asset and its bad debt now. The observer
+/// reads both from the pool, so this is only possible while the pool is not on the call stack.
+pub fn observe(e: &Env, observer: &Address, pool: &Address, asset: &Address) {
+    e.invoke_contract::<()>(
+        observer,
+        &Symbol::new(e, "observe"),
+        vec![e, pool.into_val(e), asset.into_val(e)],
     );
-    let record = answer.ok()?.ok()??;
-    let map = Map::<Symbol, Val>::try_from_val(e, &record).ok()?;
-    i128::try_from_val(e, &map.get(Symbol::new(e, "price"))?).ok()
+}
+
+/// What the observer holds for a reserve, if it can be read.
+pub fn observed_loss(
+    e: &Env,
+    observer: &Address,
+    pool: &Address,
+    asset: &Address,
+) -> Option<LossFact> {
+    let record: Option<Val> = soft_call(
+        e,
+        observer,
+        "reading",
+        vec![e, pool.into_val(e), asset.into_val(e)],
+    )?;
+    let record = record?;
+    Some(LossFact {
+        high: soft_field(e, &record, "high")?,
+        latest: soft_field(e, &record, "latest")?,
+        ledger: soft_field(e, &record, "ledger")?,
+        loss_ledger: soft_field(e, &record, "loss_ledger")?,
+        loss_before: soft_field(e, &record, "loss_before")?,
+        loss_after: soft_field(e, &record, "loss_after")?,
+        debt: soft_field(e, &record, "debt")?,
+        supply: soft_field(e, &record, "supply")?,
+    })
+}
+
+/// The decimals an independent feed reports now, if it answers.
+pub fn reference_decimals(e: &Env, feed: &Address) -> Option<u32> {
+    soft_call(e, feed, "decimals", Vec::new(e))
 }
 
 pub fn cover(e: &Env, backstop: &Address, pool: &Address) -> Cover {

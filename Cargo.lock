@@ -732,6 +732,7 @@ checksum = "40404c3f5f511ec4da6fe866ddf6a717c309fdbb69fbbad7b0f3edab8f2e835f"
 name = "exit-policy"
 version = "0.1.0"
 dependencies = [
+ "observer",
  "soroban-sdk",
  "test-stubs",
 ]
@@ -1247,6 +1248,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "observer"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+ "test-stubs",
 ]
 
 [[package]]

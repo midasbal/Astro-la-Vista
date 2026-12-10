@@ -1,0 +1,19 @@
+[package]
+name = "observer"
+description = "Records what a Blend pool shows about suppliers' losses, read from the pool itself, for the exit policy to read when the pool cannot be called"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+test-stubs = { path = "../test-stubs" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
