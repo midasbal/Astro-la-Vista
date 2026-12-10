@@ -1,24 +1,31 @@
-// Keeps the contracts of the practice stack alive. Extends every entry it knows of that has fewer than
-// --min-days left (default 40), or that would end before 2027-01-31, to --extend-days from now (default 87).
-// Anyone may extend any entry, so Blend's and Reflector's contracts are included.
+// Keeps the contracts of both stacks alive. Extends every entry of ours that has fewer than --min-days left
+// (default 40), or that would end before 2027-01-31, to --extend-days from now (default 87).
 //
-// Entries: the manifest's contracts and their code, our assets, adapter, pool and wallets, Blend's
-// factory, backstop and LP token, Reflector's testnet feed, the account wasm and passkey verifier, the
-// policy's armed record of every wallet on the keeper's stored list (and the check wallet), the observer's
-// reading of every reserve of the practice pool and its pool debt record, and every persistent entry in the
-// footprint of a read of each wallet's alarm and rule. `scripts/keeper.ts` runs this after observing.
+// What is ours: our own contract instances (Stack 1, and Stack 2 including our own instances of Blend's contracts) and the
+// code entries of wasm built from this repository's source. A code entry that an instance of another party may run on
+// (Blend's published code, the adapter code, the smart account code) is not ours: it is listed with its days left and never
+// extended, and neither are Blend testnet's own instances and Reflector's. If any such entry has fewer than --external-min-days
+// (default 30) left, or is missing, the run exits non-zero so that someone who owns it, or Midas, can decide.
 //
-// Usage: node scripts/ttl-keeper.ts [--dry-run] [--min-days N] [--extend-days N] [--include-third-party] [--probe-max]
-//   Only our own contracts and entries are written to. Entries of Blend, Reflector and the shared wallet code are listed with
-//   their days left and left alone unless --include-third-party is given.
+// Entries: the manifest's contracts and their code, our assets, adapters, pools, markets and wallets, Blend's
+// factory, backstop and LP token (Stack 1), Reflector's testnet feed, the account wasm and passkey verifier, the
+// policy's armed record of every wallet on each stack's stored list (and the check wallets), the observer's
+// reading of every reserve of each stack's pool and its pool debt record, the backstop's and the pool's records of Stack 2's
+// current pool, and every persistent entry in the footprint of a read of each wallet's alarm and rule.
+// `scripts/keeper.ts` runs this after observing.
+//
+// Usage: node scripts/ttl-keeper.ts [--dry-run] [--min-days N] [--extend-days N] [--external-min-days N] [--include-third-party] [--probe-max]
+//   Only our own contracts and entries are written to. Third-party entries are extended only with --include-third-party,
+//   which is for Midas to give.
 //   --probe-max   finds the longest extension the network really accepts, by trying it on the practice market.
-import { Address, Operation, xdr } from '@stellar/stellar-sdk';
+import { Address, Asset, Operation, xdr } from '@stellar/stellar-sdk';
 import { ensureFunded } from './lib/accounts.ts';
 import { ensureKey } from './lib/keys.ts';
 import { Chain, SimulationError, addr, persistentKey, sym, u32, instanceKey, codeKey } from './lib/chain.ts';
 import { KNOWN, loadNetwork } from './lib/config.ts';
 import { run, say, step, UserError } from './lib/log.ts';
 import { loadState, stateDir } from './lib/keeper-state.ts';
+import type { StackName } from './lib/keeper-state.ts';
 import { readManifest } from './lib/manifest.ts';
 import type { Manifest } from './lib/manifest.ts';
 
@@ -26,6 +33,8 @@ const LEDGER_SECONDS = 5;
 const DAY = 17_280;
 /** Judging ends on 2026-12-30; the aim is to stay alive past the end of January. */
 const MUST_REACH = '2027-01-31';
+/** Entries of others that our stacks depend on must have at least this many days left, or the run exits non-zero. */
+export const EXTERNAL_MIN_DAYS = 30;
 const BATCH = 20;
 /** Rent for months of the large Blend wasm entries is a few hundred XLM per batch on testnet, where XLM is free. */
 const BATCH_FEE_CAP = 3_000_000_000;
@@ -59,22 +68,70 @@ class Collector {
   }
 }
 
-async function addContract(chain: Chain, into: Collector, label: string, id: string, external = false): Promise<void> {
-  into.add(`${label} instance`, instanceKey(id), external);
+/** The instance is ours or not as the caller says; the code entry is ours only if it is code built from our own source (another party's instance may run on any other). */
+async function addContract(chain: Chain, into: Collector, label: string, id: string, ownInstance: boolean, code: Set<string>): Promise<void> {
+  into.add(`${label} instance`, instanceKey(id), !ownInstance);
   const hash = await chain.wasmHashOf(id);
-  if (hash) into.add(`${label} code`, codeKey(Buffer.from(hash, 'hex')), external);
+  if (hash) into.add(`${label} code`, codeKey(Buffer.from(hash, 'hex')), !code.has(hash));
 }
 
-/** The contract ids this project owns: what the manifest records, the practice assets and the armed wallets. */
+/**
+ * The contract ids this project owns: what the manifest records for Stack 1 and Stack 2 (our own instances of Blend's
+ * contracts included), the practice tokens and the armed wallets. Blend testnet's own instances are not in it.
+ */
 export function ownIds(manifest: Manifest, wallets: { account: string }[]): Set<string> {
-  const { contracts, practice } = manifest;
-  const ids = [contracts.exitPolicy?.id, contracts.observer?.id, contracts.batchHelper?.id, contracts.practiceMarket?.id, practice?.adapter?.id, practice?.pool?.id, practice?.checkWallet?.id, ...Object.values(practice?.assets ?? {}), ...wallets.map((wallet) => wallet.account)];
+  const { contracts, practice, stack2 } = manifest;
+  // the network's own XLM contract is in the practice assets but is nobody's to keep alive
+  const xlm = nativeContract(manifest);
+  const ids = [
+    contracts.exitPolicy?.id,
+    contracts.observer?.id,
+    contracts.batchHelper?.id,
+    contracts.practiceMarket?.id,
+    practice?.adapter?.id,
+    practice?.pool?.id,
+    practice?.checkWallet?.id,
+    ...Object.entries(practice?.assets ?? {}).filter(([, id]) => id !== xlm).map(([, id]) => id),
+    ...(stack2
+      ? [
+          ...Object.values(stack2.tokens),
+          stack2.blend.cometFactory,
+          stack2.blend.comet,
+          stack2.blend.emitter,
+          stack2.blend.factory,
+          stack2.blend.backstop,
+          stack2.markets.collateral,
+          stack2.markets.stable,
+          stack2.adapter?.id,
+          stack2.observer?.id,
+          stack2.exitPolicy?.id,
+          ...stack2.pools.flatMap((pool) => [pool.id, pool.checkWallet?.id]),
+        ]
+      : []),
+    ...wallets.map((wallet) => wallet.account),
+  ];
   return new Set(ids.filter((id): id is string => typeof id === 'string'));
 }
 
-/** The wasm hashes this project uploaded (never the shared smart-account code or Blend's and Reflector's). */
+const nativeContract = (manifest: Manifest): string => Asset.native().contractId(manifest.passphrase);
+
+/**
+ * The wallets that are ours: the check wallets recorded in the manifest. Anyone can arm a wallet on our policy and the keeper
+ * lists it, but a stranger's wallet instance and its rule entries are theirs: only the policy's own `Armed` record of it (an
+ * entry of our policy contract) is kept alive, and nothing of the wallet itself is written.
+ */
+export function ownWallets(manifest: Manifest, wallets: WalletRef[]): WalletRef[] {
+  const ours = new Set([manifest.practice?.checkWallet?.id, ...(manifest.stack2?.pools ?? []).map((pool) => pool.checkWallet?.id)].filter((id): id is string => id !== undefined));
+  return wallets.filter((wallet) => ours.has(wallet.account));
+}
+
+/**
+ * The wasm hashes of code built from this repository's source: the exit policy, observer, batch helper and practice market.
+ * Not the adapter (Blend's), not Blend's contracts, not the smart account: an instance of another party may run on those,
+ * so their entries are not ours to extend.
+ */
 export function ownCode(manifest: Manifest): Set<string> {
-  const hashes = [...Object.values(manifest.contracts).map((contract) => contract?.wasmHash), manifest.practice?.adapter?.wasmHash, manifest.practice?.pool?.wasmHash];
+  const hashes = [...Object.values(manifest.contracts).map((contract) => contract?.wasmHash), manifest.stack2?.observer?.wasmHash, manifest.stack2?.exitPolicy?.wasmHash];
   return new Set(hashes.filter((hash): hash is string => typeof hash === 'string' && hash !== ''));
 }
 
@@ -90,16 +147,57 @@ export interface WalletRef {
   rule: number;
 }
 
-/** The wallets to keep alive when this script runs alone: the keeper's stored list, if there is one, and the check wallet. */
-function storedWallets(chain: Chain, manifest: Manifest): WalletRef[] {
-  const found = new Map<string, WalletRef>();
-  const check = manifest.practice?.checkWallet;
-  if (check) found.set(`${check.id}/${check.armedRule}`, { account: check.id, rule: check.armedRule });
-  const policy = manifest.contracts.exitPolicy?.id;
-  if (policy) {
-    const state = loadState(stateDir(process.env, chain.network.secretsDir), policy);
-    for (const wallet of state?.wallets ?? []) found.set(`${wallet.account}/${wallet.rule}`, wallet);
+/** What one stack presents to the keeper: its policy, observer, current pool and the wallet that reads alarm 0 on it. */
+export interface StackView {
+  name: 'stack 1' | 'stack 2';
+  stateName: StackName;
+  policy: string;
+  observer: string;
+  pool: string;
+  backstop: string;
+  /** Our own observer reads and the pool's reserves, as recorded. */
+  reserves: string[];
+  checkWallet?: WalletRef;
+}
+
+/** The stacks the manifest holds, Stack 1 first. A stack that is not (fully) set up is not in the list. */
+export function stackViews(manifest: Manifest): StackView[] {
+  const views: StackView[] = [];
+  const { contracts, practice, blend, stack2 } = manifest;
+  if (contracts.exitPolicy && contracts.observer && practice?.pool && blend) {
+    views.push({
+      name: 'stack 1',
+      stateName: 'stack1',
+      policy: contracts.exitPolicy.id,
+      observer: contracts.observer.id,
+      pool: practice.pool.id,
+      backstop: blend.backstop,
+      reserves: practice.pool.reserves.map((reserve) => reserve.asset),
+      ...(practice.checkWallet ? { checkWallet: { account: practice.checkWallet.id, rule: practice.checkWallet.armedRule } } : {}),
+    });
   }
+  const current = stack2?.pools.find((pool) => pool.run === stack2.run);
+  if (stack2?.exitPolicy && stack2.observer && current) {
+    views.push({
+      name: 'stack 2',
+      stateName: 'stack2',
+      policy: stack2.exitPolicy.id,
+      observer: stack2.observer.id,
+      pool: current.id,
+      backstop: stack2.blend.backstop,
+      reserves: current.reserves.map((reserve) => reserve.asset),
+      ...(current.checkWallet ? { checkWallet: { account: current.checkWallet.id, rule: current.checkWallet.armedRule } } : {}),
+    });
+  }
+  return views;
+}
+
+/** The wallets to keep alive for one stack when this script runs alone: the keeper's stored list for it, and its check wallet. */
+function storedWallets(chain: Chain, view: StackView): WalletRef[] {
+  const found = new Map<string, WalletRef>();
+  if (view.checkWallet) found.set(`${view.checkWallet.account}/${view.checkWallet.rule}`, view.checkWallet);
+  const state = loadState(stateDir(process.env, chain.network.secretsDir), view.policy, view.stateName);
+  for (const wallet of state?.wallets ?? []) found.set(`${wallet.account}/${wallet.rule}`, wallet);
   return [...found.values()];
 }
 
@@ -122,48 +220,84 @@ async function footprintOf(chain: Chain, source: string, contract: string, fn: s
   }
 }
 
-export async function collect(chain: Chain, manifest: Manifest, source: string, wallets: WalletRef[]): Promise<Item[]> {
+export type WalletsByStack = Partial<Record<StackName, WalletRef[]>>;
+
+/** Adds the persistent entries a read touches. Whether each is ours is decided by whose contract it belongs to. */
+function addReads(items: Collector, label: string, keys: xdr.LedgerKey[], ids: Set<string>, code: Set<string>): void {
+  for (const key of keys) {
+    const persistent = key.type === 'contractCode' || (key.type === 'contractData' && key.contractData.durability.name === 'persistent');
+    if (persistent) items.add(label, key, !isOwnKey(key, ids, code));
+  }
+}
+
+async function addWalletRecords(chain: Chain, items: Collector, view: StackView, source: string, wallets: WalletRef[], ids: Set<string>, code: Set<string>): Promise<void> {
+  for (const { account, rule } of wallets) {
+    items.add(`${view.name}: armed record of ${account.slice(0, 6)} rule ${rule}`, persistentKey(view.policy, xdr.ScVal.scvVec([sym('Armed'), addr(account), u32(rule)])));
+    if (!ids.has(account)) continue;
+    const reads = [
+      ...(await footprintOf(chain, source, view.policy, 'alarm', [addr(account), u32(rule)])),
+      ...(await footprintOf(chain, source, account, 'get_context_rule', [u32(rule)])),
+    ];
+    addReads(items, `${view.name}: read by ${account.slice(0, 6)} rule ${rule}`, reads, ids, code);
+  }
+}
+
+export async function collect(chain: Chain, manifest: Manifest, source: string, wallets: WalletRef[], more: WalletsByStack = {}): Promise<Item[]> {
   const items = new Collector();
-  const { contracts, practice, blend } = manifest;
-  if (contracts.exitPolicy) await addContract(chain, items, 'exit policy', contracts.exitPolicy.id);
-  if (contracts.observer) await addContract(chain, items, 'observer', contracts.observer.id);
-  if (contracts.batchHelper) await addContract(chain, items, 'batch helper', contracts.batchHelper.id);
-  if (contracts.practiceMarket) await addContract(chain, items, 'practice market', contracts.practiceMarket.id);
+  const { contracts, practice, blend, stack2 } = manifest;
+  const stack1Wallets = more.stack1 ?? wallets;
+  const stack2Wallets = more.stack2 ?? [];
+  const ids = ownIds(manifest, ownWallets(manifest, [...stack1Wallets, ...stack2Wallets]));
+  const code = ownCode(manifest);
+  if (contracts.exitPolicy) await addContract(chain, items, 'exit policy', contracts.exitPolicy.id, true, code);
+  if (contracts.observer) await addContract(chain, items, 'observer', contracts.observer.id, true, code);
+  if (contracts.batchHelper) await addContract(chain, items, 'batch helper', contracts.batchHelper.id, true, code);
+  if (contracts.practiceMarket) await addContract(chain, items, 'practice market', contracts.practiceMarket.id, true, code);
   if (practice) {
-    for (const [code, id] of Object.entries(practice.assets)) items.add(`${code} asset contract`, instanceKey(id));
-    if (practice.adapter) await addContract(chain, items, 'price adapter', practice.adapter.id);
-    if (practice.pool) await addContract(chain, items, 'practice pool', practice.pool.id);
-    if (practice.checkWallet) await addContract(chain, items, 'check wallet', practice.checkWallet.id);
+    for (const [name, id] of Object.entries(practice.assets)) items.add(`${name} asset contract`, instanceKey(id), id === nativeContract(manifest));
+    if (practice.adapter) await addContract(chain, items, 'price adapter', practice.adapter.id, true, code);
+    if (practice.pool) await addContract(chain, items, 'practice pool', practice.pool.id, true, code);
+    if (practice.checkWallet) await addContract(chain, items, 'check wallet', practice.checkWallet.id, true, code);
   }
   if (blend) {
-    await addContract(chain, items, 'Blend factory', blend.factory, true);
-    await addContract(chain, items, 'Blend backstop', blend.backstop, true);
-    await addContract(chain, items, 'Blend LP token', blend.cometLp, true);
+    await addContract(chain, items, 'Blend factory', blend.factory, false, code);
+    await addContract(chain, items, 'Blend backstop', blend.backstop, false, code);
+    await addContract(chain, items, 'Blend LP token', blend.cometLp, false, code);
   }
-  await addContract(chain, items, 'Reflector testnet feed', KNOWN.reflectorFeed, true);
-  await addContract(chain, items, 'passkey verifier', KNOWN.passkeyVerifier, true);
+  await addContract(chain, items, 'Reflector testnet feed', KNOWN.reflectorFeed, false, code);
+  await addContract(chain, items, 'passkey verifier', KNOWN.passkeyVerifier, false, code);
   items.add('smart account wasm', codeKey(Buffer.from(KNOWN.accountWasmHash, 'hex')), true);
-
-  if (contracts.observer && practice?.pool) {
-    for (const item of observerKeys(contracts.observer.id, practice.pool.id, practice.pool.reserves.map((reserve) => reserve.asset))) items.add(item.label, item.key);
+  if (stack2) {
+    for (const [name, id] of Object.entries(stack2.tokens)) items.add(`stack 2 ${name} asset contract`, instanceKey(id));
+    const ours: [string, string | undefined][] = [
+      ['stack 2 comet factory', stack2.blend.cometFactory],
+      ['stack 2 comet (backstop token)', stack2.blend.comet],
+      ['stack 2 emitter', stack2.blend.emitter],
+      ['stack 2 pool factory', stack2.blend.factory],
+      ['stack 2 backstop', stack2.blend.backstop],
+      ['stack 2 PCOL market', stack2.markets.collateral],
+      ['stack 2 PUSDC market', stack2.markets.stable],
+      ['stack 2 price adapter', stack2.adapter?.id],
+      ['stack 2 observer', stack2.observer?.id],
+      ['stack 2 exit policy', stack2.exitPolicy?.id],
+    ];
+    for (const [label, id] of ours) if (id) await addContract(chain, items, label, id, true, code);
   }
 
-  const policy = contracts.exitPolicy?.id;
-  if (policy) {
-    for (const { account, rule } of wallets) {
-      items.add(`armed record of ${account.slice(0, 6)} rule ${rule}`, persistentKey(policy, xdr.ScVal.scvVec([sym('Armed'), addr(account), u32(rule)])));
+  for (const view of stackViews(manifest)) {
+    for (const item of observerKeys(view.observer, view.pool, view.reserves)) items.add(`${view.name}: ${item.label}`, item.key);
+    if (view.name === 'stack 2') {
+      // the current pool and its records in our own backstop: what a read of the pool and of the backstop's data for it touches
+      await addContract(chain, items, 'stack 2 current pool', view.pool, true, code);
       const reads = [
-        ...(await footprintOf(chain, source, policy, 'alarm', [addr(account), u32(rule)])),
-        ...(await footprintOf(chain, source, account, 'get_context_rule', [u32(rule)])),
+        ...(await footprintOf(chain, source, view.backstop, 'pool_data', [addr(view.pool)])),
+        ...(await footprintOf(chain, source, view.pool, 'get_config', [])),
+        ...(await footprintOf(chain, source, view.pool, 'get_reserve_list', [])),
+        ...(await Promise.all(view.reserves.map((asset) => footprintOf(chain, source, view.pool, 'get_reserve', [addr(asset)])))).flat(),
       ];
-      const ids = ownIds(manifest, wallets);
-      const code = ownCode(manifest);
-      for (const key of reads) {
-        const type = key.type;
-        const persistent = type === 'contractCode' || (type === 'contractData' && key.contractData.durability.name === 'persistent');
-        if (persistent) items.add(`read by ${account.slice(0, 6)} rule ${rule}`, key, !isOwnKey(key, ids, code));
-      }
+      addReads(items, 'stack 2: read of the pool and its backstop data', reads, ids, code);
     }
+    await addWalletRecords(chain, items, view, source, view.name === 'stack 1' ? stack1Wallets : stack2Wallets, ids, code);
   }
   return items.all();
 }
@@ -209,8 +343,12 @@ export interface KeepAlive {
   minDays: number;
   extendDays: number;
   dry: boolean;
-  /** Also extend entries of contracts that are not ours (Blend, Reflector, shared wallet code). Off unless asked for. */
+  /** Also extend entries of contracts that are not ours (Blend, Reflector, shared wallet code). Off unless asked for, and only Midas asks. */
   includeThirdParty?: boolean;
+  /** Entries of others with fewer days than this left (or missing) make the run fail. Default 30. */
+  externalMinDays?: number;
+  /** The armed wallets of each stack. `wallets` is Stack 1's when this is not given. */
+  walletsByStack?: WalletsByStack;
 }
 
 export interface KeepAliveResult {
@@ -221,22 +359,40 @@ export interface KeepAliveResult {
   tooShort: boolean;
   /** Entries of contracts that are not ours that are due, and were left alone. */
   foreign: Item[];
+  /** Entries of others that our stacks depend on with fewer than the minimum days left, or missing. Non-empty means the run fails. */
+  externalLow: Item[];
+  /** Entries of ours that were not found (archived, or not written): the restore step has to deal with them. Non-empty fails the run. */
+  ownMissing: Item[];
+}
+
+/** The entries of others (not ours) with fewer than `minDays` left, or not found at all. Pure, so it is tested. */
+export function externalBelow(readings: { label: string; key: xdr.LedgerKey; external?: boolean; liveUntil: number | undefined }[], latest: number, minDays: number): Item[] {
+  return readings
+    .filter((reading) => reading.external === true && (reading.liveUntil === undefined || daysLeft(reading.liveUntil, latest) < minDays))
+    .map(({ label, key }) => ({ label, key, external: true }));
 }
 
 /** Extends what is due, over the contracts, the wallets' records and the observer's records. */
 export async function keepAlive(chain: Chain, manifest: Manifest, payer: Parameters<Chain['send']>[0], wallets: WalletRef[], options: KeepAlive): Promise<KeepAliveResult> {
-  const { minDays, extendDays, dry, includeThirdParty = false } = options;
+  const { minDays, extendDays, dry, includeThirdParty = false, externalMinDays = EXTERNAL_MIN_DAYS } = options;
   const max = await chain.maxEntryTtl();
   const extendTo = Math.min(extendDays * DAY, max - 1);
   step('Collecting entries');
-  const items = await collect(chain, manifest, payer.publicKey(), wallets);
+  const items = await collect(chain, manifest, payer.publicKey(), wallets, options.walletsByStack ?? {});
   let latest = await chain.latestLedger();
   const before = await readTtls(chain, items);
   say(`  ${items.length} entries, ledger ${latest}, minimum ${minDays} days, extending to ${(extendTo / DAY).toFixed(0)} days`);
   step('Before');
   for (const reading of before) {
-    say(`  ${reading.liveUntil === undefined ? 'missing (archived or never existed)'.padEnd(36) : `${daysLeft(reading.liveUntil, latest).toFixed(1).padStart(6)} days (until ${dateOf(daysLeft(reading.liveUntil, latest))})`.padEnd(36)} ${reading.label}`);
+    say(`  ${reading.liveUntil === undefined ? 'missing (archived or never existed)'.padEnd(36) : `${daysLeft(reading.liveUntil, latest).toFixed(1).padStart(6)} days (until ${dateOf(daysLeft(reading.liveUntil, latest))})`.padEnd(36)} ${reading.label}${reading.external ? ' (not ours)' : ''}`);
   }
+  const reportExternal = (readings: Reading[], at: number): Item[] => {
+    const low = externalBelow(readings, at, externalMinDays);
+    const count = readings.filter((reading) => reading.external).length;
+    say(`\n  ${count} entries that others own and our stacks depend on; ${low.length} with fewer than ${externalMinDays} days left or missing${low.length > 0 ? ' (this run will exit non-zero):' : '.'}`);
+    for (const item of low) say(`    ${item.label}: ${(() => { const found = readings.find((reading) => keyId(reading.key) === keyId(item.key)); return found?.liveUntil === undefined ? 'missing' : `${daysLeft(found.liveUntil, at).toFixed(1)} days left`; })()}`);
+    return low;
+  };
   const wanted = before.filter((reading) => reading.liveUntil !== undefined && (daysLeft(reading.liveUntil, latest) < minDays || dateOf(daysLeft(reading.liveUntil, latest)) < MUST_REACH));
   const foreign = includeThirdParty ? [] : wanted.filter((reading) => reading.external);
   const due = includeThirdParty ? wanted : wanted.filter((reading) => !reading.external);
@@ -245,14 +401,15 @@ export async function keepAlive(chain: Chain, manifest: Manifest, payer: Paramet
     for (const reading of foreign) say(`    ${reading.label}: ${daysLeft(reading.liveUntil as number, latest).toFixed(1)} days left`);
   }
   const missing = before.filter((reading) => reading.liveUntil === undefined);
+  const ownMissing = (list: Reading[]): Item[] => list.filter((reading) => reading.external !== true).map(({ label, key }) => ({ label, key }));
   if (missing.length > 0) say(`\n  ${missing.length} entries not found; they may be archived (the restore step handles those) or not written yet.`);
   if (due.length === 0) {
     say(`\nNothing to extend: every entry has at least ${minDays} days left.`);
-    return { entries: items.length, missing, extended: 0, tooShort: false, foreign };
+    return { entries: items.length, missing, extended: 0, tooShort: false, foreign, externalLow: reportExternal(before, latest), ownMissing: ownMissing(missing) };
   }
   if (dry) {
     say(`\nDry run: would extend ${due.length} entries to ${extendDays} days.`);
-    return { entries: items.length, missing, extended: 0, tooShort: false, foreign };
+    return { entries: items.length, missing, extended: 0, tooShort: false, foreign, externalLow: reportExternal(before, latest), ownMissing: ownMissing(missing) };
   }
   step(`Extending ${due.length} entries`);
   for (let at = 0; at < due.length; at += BATCH) {
@@ -276,7 +433,7 @@ export async function keepAlive(chain: Chain, manifest: Manifest, payer: Paramet
   // an entry that is gone after extending (or nothing extended at all) counts as too short: it is not alive
   const tooShort = !Number.isFinite(shortest) || dateOf(shortest) < MUST_REACH;
   if (tooShort) say(`\nWARNING: ${Number.isFinite(shortest) ? `the shortest extended entry now ends ${dateOf(shortest)}, before ${MUST_REACH}` : 'no extended entry could be read back'}.`);
-  return { entries: items.length, missing, extended: due.length, tooShort, foreign };
+  return { entries: items.length, missing, extended: due.length, tooShort, foreign, externalLow: reportExternal(includeThirdParty ? after : before, latest), ownMissing: ownMissing(missing) };
 }
 
 async function main(): Promise<void> {
@@ -291,13 +448,18 @@ async function main(): Promise<void> {
     await probeMax(chain, manifest, feePayer);
     return;
   }
-  const result = await keepAlive(chain, manifest, feePayer, storedWallets(chain, manifest), {
+  const views = stackViews(manifest);
+  const byStack: WalletsByStack = {};
+  for (const view of views) byStack[view.stateName] = storedWallets(chain, view);
+  const result = await keepAlive(chain, manifest, feePayer, byStack.stack1 ?? [], {
     dry: args.includes('--dry-run'),
     minDays: option(args, '--min-days', 40),
     extendDays: option(args, '--extend-days', 87),
+    externalMinDays: option(args, '--external-min-days', EXTERNAL_MIN_DAYS),
     includeThirdParty: args.includes('--include-third-party'),
+    walletsByStack: byStack,
   });
-  if (result.tooShort) process.exitCode = 1;
+  if (result.tooShort || result.externalLow.length > 0 || result.ownMissing.length > 0) process.exitCode = 1;
 }
 
 if (import.meta.main) run(main);

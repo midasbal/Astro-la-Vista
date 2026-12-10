@@ -52,15 +52,17 @@ export async function specOfContract(chain: Chain, id: string): Promise<contract
 export interface ReserveSettings {
   /** Collateral and liability factors, seven decimals. */
   factor: number;
+  /** Highest utilization, seven decimals. Default 95 percent. A reserve is never made to pay out above it. */
+  maxUtil?: number;
 }
 
-export const reserveMetadata = ({ factor }: ReserveSettings): Record<string, unknown> => ({
+export const reserveMetadata = ({ factor, maxUtil = 9_500_000 }: ReserveSettings): Record<string, unknown> => ({
   index: 0,
   decimals: 7,
   c_factor: factor,
   l_factor: factor,
   util: 7_500_000,
-  max_util: 9_500_000,
+  max_util: maxUtil,
   r_base: 100_000,
   r_one: 500_000,
   r_two: 5_000_000,

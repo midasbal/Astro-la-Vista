@@ -44,12 +44,51 @@ export interface PracticeRecord {
   checkWallet?: { id: string; armedRule: number; pool?: string; policy?: string };
 }
 
+/** One pool of Stack 2, made for one run: every attack leaves its pool with bad debt, so each run has its own. */
+export interface Stack2Pool {
+  run: number;
+  id: string;
+  wasmHash: string;
+  reserves: { asset: string; index: number; cFactor: number; lFactor: number }[];
+  /** The wallet that reads alarm 0 on this pool, and the rule it was armed with. */
+  checkWallet?: { id: string; armedRule: number };
+}
+
+/**
+ * Stack 2: our own instance of Blend's contracts (their published bytes), with practice tokens only. Stack 1 is the
+ * top level of the manifest and is not touched by anything recorded here.
+ */
+export interface Stack2Record {
+  /** The pool run that scripts use unless told otherwise. */
+  run: number;
+  accounts: { lender: string; borrower: string; attacker: string; filler: string };
+  /** Practice tokens (PBLND, PUSDC, PCOL, and QUSD from Stack 1 as the quote). */
+  tokens: Record<string, string>;
+  blend: {
+    cometFactory: string;
+    comet: string;
+    emitter: string;
+    /** False when the emitter's initialize failed in simulation: the real emitter code is deployed but never initialized, and says so in the notes. */
+    emitterInitialized: boolean;
+    factory: string;
+    backstop: string;
+    /** Wasm hashes of the Blend contracts as deployed, to be equal to Blend's published ones. */
+    wasmHashes: Record<string, string>;
+  };
+  markets: { collateral: string; stable: string };
+  adapter?: { id: string; wasmHash: string; sourceContract: string };
+  observer?: Deployed;
+  exitPolicy?: Deployed;
+  pools: Stack2Pool[];
+}
+
 export interface Manifest {
   network: string;
   passphrase: string;
   contracts: { exitPolicy?: Deployed; practiceMarket?: Deployed; observer?: Deployed; batchHelper?: Deployed };
   blend?: BlendRecord;
   practice?: PracticeRecord;
+  stack2?: Stack2Record;
 }
 
 export const emptyManifest = (passphrase: string): Manifest => ({ network: 'testnet', passphrase, contracts: {} });

@@ -14,6 +14,8 @@
     "test:scripts": "npm test -w @astro/scripts",
     "deploy-contracts": "node scripts/deploy-contracts.ts",
     "setup-practice": "node scripts/setup-practice.ts",
+    "setup-stack2": "node scripts/setup-stack2.ts",
+    "smoke-stack2": "node scripts/smoke-stack2.ts",
     "demo-practice": "node scripts/demo-practice.ts",
     "verify-wasm": "node scripts/verify-wasm.ts",
     "check-blend-deployment": "node scripts/check-blend-deployment.ts",

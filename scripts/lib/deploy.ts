@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Address, Asset, Keypair, Operation, StrKey, hash, xdr } from '@stellar/stellar-sdk';
 import type { Chain } from './chain.ts';
 import type { Tools } from './manifest.ts';
+import { BLEND_WASM } from './config.ts';
 import { wasmPath } from './paths.ts';
 import { UserError } from './log.ts';
 
@@ -55,6 +56,9 @@ export function contractSalt(label: string, wasmHash: Buffer, args: xdr.ScVal[])
   return sha256(Buffer.from(`astro-la-vista/${label}/${wasmHash.toString('hex')}/${fingerprint(args)}`));
 }
 
+/** A salt that depends on the label alone, for contracts whose address must be known before their arguments are. */
+export const fixedSalt = (label: string): Buffer => sha256(Buffer.from(`astro-la-vista/${label}/fixed`));
+
 export function contractIdFor(passphrase: string, deployer: string, salt: Buffer): string {
   const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
     new xdr.HashIdPreimageContractId({
@@ -80,8 +84,9 @@ export async function ensureContract(
   label: string,
   wasmHash: Buffer,
   constructorArgs: xdr.ScVal[],
+  fixed?: Buffer,
 ): Promise<EnsuredContract> {
-  const salt = contractSalt(label, wasmHash, constructorArgs);
+  const salt = fixed ?? contractSalt(label, wasmHash, constructorArgs);
   const id = contractIdFor(chain.network.passphrase, deployer.publicKey(), salt);
   if (await chain.contractExists(id)) return { id, deployed: false };
   const result = await chain.send(
@@ -98,4 +103,12 @@ export async function ensureAssetContract(chain: Chain, source: Keypair, asset: 
   if (await chain.contractExists(id)) return { id, deployed: false };
   await chain.send(source, Operation.createStellarAssetContract({ asset }), { label: `asset ${asset.getCode()}`, quiet: true });
   return { id, deployed: true };
+}
+
+/** Blend's published wasm by name: its bytes are read from the ledger (read only) and must hash to Blend's published value. */
+export async function blendWasm(chain: Chain, name: keyof typeof BLEND_WASM): Promise<Buffer> {
+  const published = BLEND_WASM[name];
+  const bytes = Buffer.from(await chain.server.getContractWasmByHash(Buffer.from(published, 'hex')));
+  if (sha256(bytes).toString('hex') !== published) throw new UserError(`The ledger's code for Blend's ${name} does not hash to Blend's published ${published}. Nothing was deployed.`);
+  return bytes;
 }

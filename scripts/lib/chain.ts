@@ -70,6 +70,8 @@ export interface SendOptions {
   maxFee?: number;
   /** Entries a TTL extension or restore applies to. Only for those two operations. */
   footprint?: xdr.LedgerKey[];
+  /** If given, an archived entry the transaction needs is restored only when this says it is ours; otherwise the call stops and names the problem. */
+  allowRestore?: (key: xdr.LedgerKey) => boolean;
   quiet?: boolean;
 }
 
@@ -146,6 +148,9 @@ export class Chain {
       const sim = await this.server.simulateTransaction(tx);
       if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error);
       if (rpc.Api.isSimulationRestore(sim)) {
+        const keys = sim.restorePreamble.transactionData.build().resources.footprint.readWrite;
+        const foreign = options.allowRestore ? keys.filter((key) => !options.allowRestore?.(key)).length : 0;
+        if (foreign > 0) throw new UserError(`${options.label ?? 'Transaction'} needs ${foreign} archived entries restored that are not ours; restoring them is someone else's to do. Nothing was sent.`);
         await this.restore(source, sim.restorePreamble);
         continue;
       }

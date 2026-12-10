@@ -4,7 +4,7 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { UserError } from './log.ts';
 
 /** Names of the key files in the secrets directory, outside the repository. */
-export type KeyName = 'operator' | 'pool-admin' | 'trader' | 'fee-payer';
+export type KeyName = 'operator' | 'pool-admin' | 'trader' | 'fee-payer' | 'lender' | 'borrower' | 'attacker' | 'filler';
 
 const file = (dir: string, name: KeyName): string => join(dir, `${name}.key`);
 

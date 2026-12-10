@@ -38,11 +38,13 @@ export function stateDir(env: NodeJS.ProcessEnv, secretsDir: string): string {
   return dir;
 }
 
-export const statePath = (dir: string): string => join(dir, 'keeper-wallets.json');
+/** One stored list per stack: Stack 1 keeps its file name from before, Stack 2 has its own file. */
+export type StackName = 'stack1' | 'stack2';
+export const statePath = (dir: string, stack: StackName = 'stack1'): string => join(dir, stack === 'stack1' ? 'keeper-wallets.json' : 'keeper-wallets-stack2.json');
 
 /** The stored list for this policy, or undefined when there is none, it is for another policy, or it is not a list. */
-export function loadState(dir: string, policy: string): KeeperState | undefined {
-  const path = statePath(dir);
+export function loadState(dir: string, policy: string, stack: StackName = 'stack1'): KeeperState | undefined {
+  const path = statePath(dir, stack);
   if (!existsSync(path)) return undefined;
   const mode = statSync(path).mode & 0o777;
   if ((mode & 0o022) !== 0) throw new UserError(`${path} has mode ${mode.toString(8)}; others can change it. Run: chmod 600 ${path}`);
@@ -59,10 +61,10 @@ export function loadState(dir: string, policy: string): KeeperState | undefined 
 }
 
 /** Writes the list to a temporary file and renames it over the old one, so a crash never leaves half a file. */
-export function saveState(dir: string, state: KeeperState): void {
+export function saveState(dir: string, state: KeeperState, stack: StackName = 'stack1'): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
-  const path = statePath(dir);
+  const path = statePath(dir, stack);
   const temporary = `${path}.${process.pid}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(state, null, 1)}\n`, { mode: 0o600 });
   chmodSync(temporary, 0o600);
