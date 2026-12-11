@@ -47,8 +47,42 @@ export interface ChildResult {
   signal: NodeJS.Signals | null;
   ms: number;
   timedOut: boolean;
-  /** How many lines the child printed (its words are not kept). */
+  /** How many lines the child printed (its words are not kept, except what `capture` asks for). */
   lines: number;
+  /** Only with `capture`: the last line that matched, and the last few lines, each cut and cleaned of anything that is not plain text. */
+  matched?: string;
+  tail?: string[];
+}
+
+/** What a caller may keep of a child's words: the last line that matches `match`, and the last `tail` lines. Nothing else is kept. */
+export interface Capture {
+  match?: RegExp;
+  tail?: number;
+}
+
+const MAX_LINE = 300;
+
+/** Splits a stream into lines (a line may arrive in pieces), cleans each to plain text and hands it on. */
+function lineReader(onLine: (line: string) => void): { push: (chunk: Buffer) => void; flush: () => void } {
+  let partial = '';
+  const note = (raw: string): void => {
+    const line = raw.replace(/[^\x20-\x7e]/g, ' ').trim().slice(0, MAX_LINE);
+    if (line !== '') onLine(line);
+  };
+  return {
+    push(chunk) {
+      partial += chunk.toString('utf8');
+      for (let at = partial.indexOf('\n'); at >= 0; at = partial.indexOf('\n')) {
+        note(partial.slice(0, at));
+        partial = partial.slice(at + 1);
+      }
+      if (partial.length > 4 * MAX_LINE) partial = partial.slice(-4 * MAX_LINE);
+    },
+    flush() {
+      note(partial);
+      partial = '';
+    },
+  };
 }
 
 /** Every child started here, so the parent can stop them all when it leaves. */
@@ -71,9 +105,9 @@ process.on('exit', () => killChildren('SIGKILL'));
 
 /**
  * Runs a program to the end and tells how it went. After `timeoutMs`, or when `signal` aborts, it is asked to stop (SIGTERM) and, ten
- * seconds later, stopped (SIGKILL). Its output is counted and dropped: only the service's own fixed log lines are ever written.
+ * seconds later, stopped (SIGKILL). Its output is counted and dropped, except what `capture` names (the last line that matches a shape, and a short tail of plain text lines): the caller decides what of that is ever written.
  */
-export function runChild(command: string, args: readonly string[], options: { env?: NodeJS.ProcessEnv; cwd?: string; timeoutMs: number; signal: AbortSignal; graceMs?: number }): Promise<ChildResult> {
+export function runChild(command: string, args: readonly string[], options: { env?: NodeJS.ProcessEnv; cwd?: string; timeoutMs: number; signal: AbortSignal; graceMs?: number; capture?: Capture }): Promise<ChildResult> {
   return new Promise((resolve, reject) => {
     const started = Date.now();
     let timedOut = false;
@@ -85,6 +119,22 @@ export function runChild(command: string, args: readonly string[], options: { en
     };
     child.stdout.on('data', count);
     child.stderr.on('data', count);
+    const capture = options.capture;
+    let matched: string | undefined;
+    const tail: string[] = [];
+    const reader = (): ReturnType<typeof lineReader> =>
+      lineReader((line) => {
+        if (capture?.match?.test(line)) matched = line;
+        if (capture?.tail) {
+          tail.push(line);
+          if (tail.length > capture.tail) tail.shift();
+        }
+      });
+    const readers = capture ? [reader(), reader()] : [];
+    if (readers[0] && readers[1]) {
+      child.stdout.on('data', readers[0].push);
+      child.stderr.on('data', readers[1].push);
+    }
     let hardKill: NodeJS.Timeout | undefined;
     const stop = (): void => {
       if (child.exitCode !== null || child.signalCode !== null) return;
@@ -113,7 +163,8 @@ export function runChild(command: string, args: readonly string[], options: { en
       children.delete(child);
       // whatever the child left running in its group is stopped too
       signalGroup(child, 'SIGKILL');
-      resolve({ code, signal, ms: Date.now() - started, timedOut, lines });
+      for (const r of readers) r.flush();
+      resolve({ code, signal, ms: Date.now() - started, timedOut, lines, ...(capture ? { ...(matched !== undefined ? { matched } : {}), tail: [...tail] } : {}) });
     };
     child.on('close', finish);
     // the pipes can stay open if a grandchild holds them; the child's own end is enough after a short grace

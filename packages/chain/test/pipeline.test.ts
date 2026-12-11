@@ -189,7 +189,7 @@ test('friendbot is not asked again for an account that already exists, and a fai
     assert.equal(fetches, 1);
     fetches = 0;
     const missing = new Chain(testnetNetwork(), { server: { getAccountEntry: async () => { throw new Error('Account not found'); } } as never, pause: async () => undefined });
-    await assert.rejects(missing.friendbot('GABC'), /did not fund/);
+    await assert.rejects(missing.friendbot('GABC'), /funding service said no/);
     assert.equal(fetches, 4);
   } finally {
     globalThis.fetch = real;

@@ -17,7 +17,7 @@ export async function GET(): Promise<Response> {
   if (cached === undefined || now - cached.at > FRESH_MS) {
     const chain = new Chain(testnetNetwork(rpcUrlsFrom(process.env)), { log: () => undefined });
     // readHealth turns every failed read into "unknown"; it does not throw
-    const report = await readHealth(chain, appConfig.stacks as unknown as StackConfig[]).catch((): HealthReport => ({ items: (['bot', 'keeper', 'market'] as const).map((name) => ({ name, status: 'unknown' as const, text: 'unknown: the network could not be read' })) }));
+    const report = await readHealth(chain, appConfig.stacks as unknown as StackConfig[]).catch((): HealthReport => ({ items: (['bot', 'keeper', 'market', 'deployer'] as const).map((name) => ({ name, status: 'unknown' as const, text: 'unknown: the network could not be read' })) }));
     cached = { at: now, report };
   }
   return new Response(JSON.stringify({ ...cached.report, readAt: new Date(cached.at).toISOString() }), {

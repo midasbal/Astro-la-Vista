@@ -215,3 +215,47 @@ test('the episode line names the run and counts only that run\'s wallets', async
     'alarm 3 on stack2 run 4 at ledger 1003: 0 wallets with a position, 1 with nothing to exit',
   ]);
 });
+
+test('when an alarm is read, positions are looked at at once and then every 4 ledgers, so a wallet that supplied after the last check is read within seconds', async () => {
+  const fake = backend();
+  const supplied = new Set<string>();
+  fake.value = (account) => (account === acct(1) || supplied.has(account) ? 100_000_000n : 0n);
+  const looked: string[] = [];
+  const original = fake.positionOf.bind(fake);
+  fake.positionOf = async (pool: string, wallet: string, asset: string) => {
+    looked.push(wallet);
+    return original(pool, wallet, asset);
+  };
+  const events = [1, 2].map((n) => armedEvent(acct(n), 1, 100 + n));
+  const { stackRun, logger } = run(fake, events);
+  await stackRun.discover(logger, 1000);
+  await stackRun.checkPositions(logger, 1000);
+  // wallet 2 holds nothing, so it is not read; it supplies now, while an alarm is on
+  const quietReads = stackRun.due(1001, logger).map((w) => w.account);
+  assert.deepEqual(quietReads, [acct(1)], 'a wallet with nothing in the pool is not read');
+  supplied.add(acct(2));
+  looked.length = 0;
+  stackRun.noteAlarm(3, 1002, logger, { account: acct(1), rule: 1, seenAtLedger: 0 });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(looked.includes(acct(2)), 'the position check ran at the alarm, not 12 ledgers later');
+  assert.deepEqual(stackRun.due(1003, logger).map((w) => w.account).sort(), [acct(1), acct(2)].sort(), 'and the new holder is read from the next ledger');
+  // while the alarm lasts the check repeats every 4 ledgers, not every 12
+  looked.length = 0;
+  stackRun.noteAlarm(3, 1005, logger, { account: acct(1), rule: 1, seenAtLedger: 0 });
+  stackRun.due(1005, logger);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(looked.length, 0, 'only 3 ledgers after the last check: not yet');
+  stackRun.noteAlarm(3, 1006, logger, { account: acct(1), rule: 1, seenAtLedger: 0 });
+  stackRun.due(1006, logger);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(looked.length > 0, '4 ledgers after the last check, during the alarm: checked again');
+  // with no alarm the old rhythm of 12 ledgers holds
+  looked.length = 0;
+  stackRun.due(1100, logger);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const idleLooks = looked.length;
+  looked.length = 0;
+  stackRun.due(1104, logger);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(idleLooks > 0 && looked.length === 0, true, 'quiet again: back to every 12 ledgers (a check at 1100, none at 1104)');
+});

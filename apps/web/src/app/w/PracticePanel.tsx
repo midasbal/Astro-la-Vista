@@ -4,7 +4,7 @@
 // and a practice market); a practice account of the site signs these calls, not the visitor's wallet, and the site's server judges every
 // limit from the chain. The state shown is read from the chain by this page, as everything else is.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PRACTICE_LIMITS, judgeJump, judgeRestore, readExits, readMoveFacts } from '@astro/chain';
+import { PRACTICE_LIMITS, judgeJump, ledgersText, judgeRestore, readExits, readMoveFacts } from '@astro/chain';
 import type { MoveFacts } from '@astro/chain';
 import { appConfig } from '../../lib/config.ts';
 import { makeChain, stack1, stackIds, txUrl } from '../../lib/client.ts';
@@ -129,7 +129,7 @@ export function PracticePanel({ address, stack, alarm, onWatch }: PracticePanelP
         <ul aria-label="What happened since the move">
           <li>Moved in ledger {facts.lastJumpLedger ?? 'unknown'}.</li>
           <li>Alarm: {alarm === undefined ? 'this wallet is not armed on Stack 1, so there is no alarm to watch' : alarm === 0 ? 'quiet so far' : `on (alarm ${alarm})${seenAlarm !== undefined ? `, first seen by this page at ledger ${seenAlarm}` : ''}`}.</li>
-          <li>Exit of this wallet: {exitAfterJump !== undefined ? `landed in ledger ${exitAfterJump.ledger}${facts.lastJumpLedger !== undefined ? ` (${exitAfterJump.ledger - facts.lastJumpLedger} ledgers after the move)` : ''}` : 'not yet'}.</li>
+          <li>Exit of this wallet: {exitAfterJump !== undefined ? `landed in ledger ${exitAfterJump.ledger}${facts.lastJumpLedger !== undefined ? ` (${ledgersText(exitAfterJump.ledger - facts.lastJumpLedger)} after the move)` : ''}` : 'not yet'}.</li>
         </ul>
       )}
       <p id="jump-warning">

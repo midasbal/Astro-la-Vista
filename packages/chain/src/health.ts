@@ -1,9 +1,11 @@
 // What the chain says about our own services: is the exit bot alive, is the keeper running, is the practice market stuck. The same code
 // answers scripts/check-live.ts (the alert) and the site's /api/health (what a visitor sees), so the two can never disagree about a rule.
 // Everything here is read-only and needs no key. A read that fails is "unknown", never "healthy".
-import { Asset } from '@stellar/stellar-sdk';
+import { Asset, Keypair, xdr as xdrTypes } from '@stellar/stellar-sdk';
 import type { xdr } from '@stellar/stellar-sdk';
 import type { Chain } from './chain.ts';
+import { DEPLOYER_ADDRESS } from './deployer.ts';
+import { ledgersText } from './format.ts';
 import { KNOWN } from './network.ts';
 import { addr, sym, u32, vec } from './scval.ts';
 import { servedRuns } from './stack.ts';
@@ -18,6 +20,8 @@ export const HEALTH_LIMITS = {
   /** The practice market is stuck when this many consecutive rounds are all this far from the reference price. */
   marketRounds: 16,
   marketPercent: 10,
+  /** The public deployer needs no balance to create wallets (the payer pays); under this many lumens is only worth a remark. */
+  deployerLowLumens: 100,
 } as const;
 
 /** The symbol of the reserve that the bot observes as its sign of life. Everything that reads the signal uses this one. */
@@ -40,8 +44,8 @@ export function judgeLiveness(latest: number, ledger: number | undefined, max: n
   const name = 'bot alive';
   if (ledger === undefined) return fail(name, 'the observer has no record of the practice reserve: the bot has never observed it');
   const age = latest - ledger;
-  if (!Number.isFinite(age) || age > max) return fail(name, `the bot's last observation of the practice reserve is ${age} ledgers old (more than ${max}): the bot is not running`);
-  return pass(name, `the last observation of the practice reserve is ${Math.max(0, age)} ledgers old (limit ${max})`);
+  if (!Number.isFinite(age) || age > max) return fail(name, `the bot's last observation of the practice reserve is ${ledgersText(age)} old (more than ${max}): the bot is not running`);
+  return pass(name, `the last observation of the practice reserve is ${ledgersText(Math.max(0, age))} old (limit ${max})`);
 }
 
 /** Check "keeper", pure. */
@@ -53,7 +57,7 @@ export function judgeKeeper(latest: number, readings: { label: string; ledger: n
   const old = readings.filter((r) => latest - (r.ledger as number) > max);
   if (old.length > 0) return fail(name, `${old.length} of ${readings.length} reserves were last observed more than ${max} ledgers ago (${old.slice(0, 3).map((r) => `${r.label} ${latest - (r.ledger as number)}`).join(', ')})`);
   const oldest = Math.max(...readings.map((r) => latest - (r.ledger as number)));
-  return pass(name, `all ${readings.length} reserves observed within ${oldest} ledgers (limit ${max})`);
+  return pass(name, `all ${readings.length} reserves observed within ${ledgersText(oldest)} (limit ${max})`);
 }
 
 /** Percent apart of two prices, of the second. */
@@ -108,6 +112,59 @@ export async function readKeeperReadings(chain: Chain, stacks: readonly StackCon
   return readings;
 }
 
+
+/**
+ * What the public deployer account looks like on the network. It signs every wallet deployment and nothing else, and its key is public
+ * (see deployer.ts), so anyone can change it. It must stay exactly as friendbot made it: master key weight 1, the other thresholds 0,
+ * no other signer, no flags. Anything else can make every new wallet creation fail, so it is the one thing about it that is checked.
+ */
+export interface DeployerFacts {
+  /** `undefined` when the account does not exist. */
+  account?: { balance: bigint; signers: number; thresholds: number[]; flags: number };
+}
+
+/** Check "deployer", pure. A low balance is a remark, never a failure: the payer pays the fees, not the deployer. */
+export function judgeDeployer(facts: DeployerFacts, lowLumens: number = HEALTH_LIMITS.deployerLowLumens): Check & { lumens?: number; low?: boolean } {
+  const name = 'deployer';
+  const a = facts.account;
+  if (a === undefined) return fail(name, 'the public deployer account does not exist: no new wallet can be created');
+  const lumens = Number(a.balance / 10_000_000n);
+  const found: string[] = [];
+  if (a.signers > 0) found.push(`${a.signers} extra signer(s)`);
+  if (a.thresholds.length !== 4) found.push('thresholds that could not be read');
+  else {
+    const [master, low, medium, high] = a.thresholds as [number, number, number, number];
+    if (master !== 1) found.push(`master key weight ${master} (must be 1)`);
+    if (low !== 0 || medium !== 0 || high !== 0) found.push(`thresholds ${low}/${medium}/${high} (must be 0/0/0)`);
+  }
+  if (a.flags !== 0) found.push(`account flags ${a.flags} (must be none)`);
+  if (found.length > 0) return { ...fail(name, `the public deployer account was changed: ${found.join('; ')}. New wallets may not be creatable`), lumens };
+  const low_ = lumens < lowLumens;
+  return { ...pass(name, `the public deployer account is as it was made (${lumens.toLocaleString('en-US')} lumens${low_ ? `, under ${lowLumens}: worth topping up, though creating a wallet does not spend it` : ''})`), lumens, low: low_ };
+}
+
+/** The deployer account's facts, from one ledger entry read. */
+export async function readDeployerFacts(chain: Chain, address: string = DEPLOYER_ADDRESS): Promise<DeployerFacts> {
+  const key = xdrTypes.LedgerKey.account(new xdrTypes.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() }));
+  const found = await chain.entry(key);
+  if (found === undefined) return {};
+  if (found.value.type !== 'account') throw new Error('The deployer address holds something that is not an account.');
+  const account = found.value.account;
+  return { account: { balance: BigInt(account.balance), signers: account.signers.length, thresholds: bytesOf(account.thresholds), flags: Number(account.flags) } };
+}
+
+/** The bytes of a value the SDK gives as a buffer, a byte array, a wrapper with a `value`, or a hex string. */
+function bytesOf(value: unknown): number[] {
+  if (typeof value === 'object' && value !== null && !(value instanceof Uint8Array) && !Array.isArray(value)) {
+    if ('value' in value) return bytesOf((value as { value: unknown }).value);
+    return bytesOf(String(value));
+  }
+  if (typeof value === 'string') return (value.match(/../g) ?? []).map((pair) => parseInt(pair, 16));
+  if (value instanceof Uint8Array) return Array.from(value);
+  if (Array.isArray(value)) return value.map(Number);
+  return [];
+}
+
 /** The practice market's latest rounds (newest first) and the reference price they are measured against. */
 export async function readMarketPrices(chain: Chain, market: string): Promise<{ prices: bigint[]; reference: bigint } | undefined> {
   const reference = await chain.read<{ price: bigint } | null>(KNOWN.reflectorDexFeed, 'lastprice', [stellarAsset(Asset.native().contractId(chain.network.passphrase))]);
@@ -118,7 +175,7 @@ export async function readMarketPrices(chain: Chain, market: string): Promise<{ 
 
 /** One line of the site's health: `status` is "unknown" whenever the chain could not be read. */
 export interface HealthItem {
-  name: 'bot' | 'keeper' | 'market';
+  name: 'bot' | 'keeper' | 'market' | 'deployer';
   status: 'ok' | 'bad' | 'unknown';
   /** A plain sentence. */
   text: string;
@@ -141,14 +198,14 @@ export async function readHealth(chain: Chain, stacks: readonly StackConfig[]): 
   try {
     latest = await chain.latestLedger();
   } catch (error) {
-    return { items: (['bot', 'keeper', 'market'] as const).map((name) => unknown(name, `the network could not be read (${firstLine(error)})`)) };
+    return { items: (['bot', 'keeper', 'market', 'deployer'] as const).map((name) => unknown(name, `the network could not be read (${firstLine(error)})`)) };
   }
   const items: HealthItem[] = [];
   const stack1 = stacks.find((s) => s.id === 'stack1');
   try {
     const ledger = await readLiveness(chain, stack1);
     const verdict = judgeLiveness(latest, ledger);
-    items.push({ name: 'bot', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Exit bot: last seen ${Math.max(0, latest - (ledger as number))} ledgers ago` : ledger === undefined ? 'Exit bot: never seen' : `Exit bot: last seen ${latest - ledger} ledgers ago, which is too long`, ...(ledger !== undefined ? { ledgersAgo: Math.max(0, latest - ledger) } : {}) });
+    items.push({ name: 'bot', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Exit bot: last seen ${ledgersText(Math.max(0, latest - (ledger as number)))} ago` : ledger === undefined ? 'Exit bot: never seen' : `Exit bot: last seen ${ledgersText(latest - ledger)} ago, which is too long`, ...(ledger !== undefined ? { ledgersAgo: Math.max(0, latest - ledger) } : {}) });
   } catch (error) {
     items.push(unknown('bot', firstLine(error)));
   }
@@ -157,7 +214,7 @@ export async function readHealth(chain: Chain, stacks: readonly StackConfig[]): 
     const verdict = judgeKeeper(latest, readings);
     const seen = readings.filter((r) => r.ledger !== undefined).map((r) => latest - (r.ledger as number));
     const oldest = seen.length > 0 ? Math.max(0, ...seen) : undefined;
-    items.push({ name: 'keeper', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Keeper: every reserve looked at within ${oldest} ledgers` : `Keeper: ${verdict.reason}`, ...(oldest !== undefined ? { ledgersAgo: oldest } : {}) });
+    items.push({ name: 'keeper', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Keeper: every reserve looked at within ${ledgersText(oldest as number)}` : `Keeper: ${verdict.reason}`, ...(oldest !== undefined ? { ledgersAgo: oldest } : {}) });
   } catch (error) {
     items.push(unknown('keeper', firstLine(error)));
   }
@@ -170,6 +227,12 @@ export async function readHealth(chain: Chain, stacks: readonly StackConfig[]): 
     items.push({ name: 'market', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? 'Practice price: following the reference price' : 'Practice price: stuck away from the reference price' });
   } catch (error) {
     items.push(unknown('market', firstLine(error)));
+  }
+  try {
+    const verdict = judgeDeployer(await readDeployerFacts(chain));
+    items.push({ name: 'deployer', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Wallet creation: deployer account intact${verdict.low ? ` (only ${verdict.lumens} lumens, worth topping up)` : ''}` : 'Wallet creation: the deployer account was changed, new wallets may not be created' });
+  } catch (error) {
+    items.push(unknown('deployer', firstLine(error)));
   }
   return { ledger: latest, items };
 }

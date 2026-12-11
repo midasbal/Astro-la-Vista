@@ -5,15 +5,17 @@
 //
 // The checks (thresholds are the constants in LIMITS):
 //   1. bot alive      the observer's record of one reserve of the practice pool, which the bot writes every 5 minutes (anyone can, so it is a
-//                     sign of life, and check 5 is the proof that it acts), is at most 120 ledgers old (about 10 minutes)
+//                     sign of life, and check 6 is the proof that it acts), is at most 120 ledgers old (about 10 minutes)
 //   2. keeper         every reserve of every pool we watch has been observed in the last 1,200 ledgers (about 100 minutes)
 //   3. practice market the practice market is not stuck away from the reference price (a jump that was never put back)
-//   4. entries        every entry our stacks depend on is there and has at least 30 days left
-//   5. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it);
+//   4. deployer       the public deployer account (it signs every new wallet) exists and is exactly as friendbot made it: master weight 1, no other
+//                     signer, thresholds 0, no flags (its balance is only reported; a payer pays the fees)
+//   5. entries        every entry our stacks depend on is there and has at least 30 days left
+//   6. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it);
 //                     every run of Stack 2 is looked at, and a wallet with a position on a run that is not served fails at once, named
 // Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URLS (comma separated, first is primary) or STELLAR_RPC_URL; default the public testnet endpoint
 import { Networks } from '@stellar/stellar-sdk';
-import { HEALTH_LIMITS, READER_ADDRESS, isTransportFailure, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
+import { HEALTH_LIMITS, READER_ADDRESS, isTransportFailure, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
 import type { Check, StackConfig } from '@astro/chain';
 import { DirectChain, mapLimit, scanArmed, withRetry } from '@astro/sender';
 import type { WalletRef } from '@astro/sender';
@@ -241,6 +243,7 @@ export async function runChecks(rpcUrls: string | readonly string[]): Promise<Ch
   checks.push(await attempt('bot alive', () => checkLiveness(ctx)));
   checks.push(await attempt('keeper', () => checkKeeper(ctx)));
   checks.push(await attempt('practice market', () => checkMarket(ctx)));
+  checks.push(await attempt('deployer', async () => judgeDeployer(await readDeployerFacts(chain))));
   let wallets: Map<string, WalletRef[]> | undefined;
   try {
     wallets = await armedWallets(ctx);

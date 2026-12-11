@@ -9,7 +9,7 @@ import { Asset, Keypair, StrKey, scValToNative, xdr } from '@stellar/stellar-sdk
 import type { rpc } from '@stellar/stellar-sdk';
 import type { Chain } from './chain.ts';
 import { UserError } from './errors.ts';
-import { UNIT } from './format.ts';
+import { UNIT, ledgersText } from './format.ts';
 import { KNOWN } from './network.ts';
 import { addr, sym, vec } from './scval.ts';
 import type { StackConfig } from './stack.ts';
@@ -35,7 +35,7 @@ export const PRACTICE_LIMITS = {
   /** A "day" for the site-wide ceilings: 17,280 ledgers. */
   dayLedgers: 17_280,
   /** Jumps per day, site-wide (a restore follows each). */
-  jumpsPerDay: 120,
+  jumpsPerDay: 300,
   /** The most the whole transaction of a jump, a restore or a drip may cost, in stroops: 0.2 lumens. Measured fees charged: a jump or a restore 14,320 to 14,321, a drip 252,389 to 253,728 (notes/37). */
   maxFee: 2_000_000,
   drip: {
@@ -87,7 +87,7 @@ export function judgeJump(f: MoveFacts): Verdict {
   if (f.moved) return refuse('already moved', 'The practice price is already moved. It can be put back from 30 ledgers after the move.', f.lastJumpLedger === undefined ? 0 : Math.max(0, f.lastJumpLedger + PRACTICE_LIMITS.restoreAfter - f.latest));
   if (f.lastRestoreLedger !== undefined && f.latest - f.lastRestoreLedger < PRACTICE_LIMITS.jumpAfter) {
     const wait = PRACTICE_LIMITS.jumpAfter - (f.latest - f.lastRestoreLedger);
-    return refuse('after a restore', `The price was put back ${f.latest - f.lastRestoreLedger} ledgers ago. A new move waits ${PRACTICE_LIMITS.jumpAfter} ledgers after a restore; it is free in ${waitText(wait)}.`, wait);
+    return refuse('after a restore', `The price was put back ${ledgersText(f.latest - f.lastRestoreLedger)} ago. A new move waits ${PRACTICE_LIMITS.jumpAfter} ledgers after a restore; it is free in ${waitText(wait)}.`, wait);
   }
   if (f.jumpsToday >= PRACTICE_LIMITS.jumpsPerDay) return refuse('daily ceiling', `The site-wide limit of ${PRACTICE_LIMITS.jumpsPerDay} price moves in one day is used up. It frees up as the oldest moves pass 24 hours.`);
   return ok;
@@ -98,7 +98,7 @@ export function judgeRestore(f: MoveFacts): Verdict {
   if (!f.moved) return refuse('not moved', 'The practice price is not moved, so there is nothing to put back.');
   if (f.lastJumpLedger !== undefined && f.latest - f.lastJumpLedger < PRACTICE_LIMITS.restoreAfter) {
     const wait = PRACTICE_LIMITS.restoreAfter - (f.latest - f.lastJumpLedger);
-    return refuse('after a move', `The price was moved ${f.latest - f.lastJumpLedger} ledgers ago. It can be put back ${PRACTICE_LIMITS.restoreAfter} ledgers after the move, in ${waitText(wait)}, so the alarm and the exit can be seen first.`, wait);
+    return refuse('after a move', `The price was moved ${ledgersText(f.latest - f.lastJumpLedger)} ago. It can be put back ${PRACTICE_LIMITS.restoreAfter} ledgers after the move, in ${waitText(wait)}, so the alarm and the exit can be seen first.`, wait);
   }
   return ok;
 }

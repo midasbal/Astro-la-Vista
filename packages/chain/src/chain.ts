@@ -208,7 +208,8 @@ export class Chain {
       if ((await this.xlmBalance(address).catch(() => undefined)) !== undefined) return;
       await this.pause(3000);
     }
-    throw new UserError(`Friendbot did not fund ${address}. Try again in a minute.`);
+    // one plain sentence for the visitor (the funding service may be down, or may have refused this network address for now); no address in it
+    throw new UserError("The test network's funding service said no. Wait a minute and try again.");
   }
 
   /** Lumens of a classic account, or undefined when the account does not exist. */

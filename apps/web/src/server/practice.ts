@@ -13,7 +13,9 @@ import type { xdr } from '@stellar/stellar-sdk';
 import {
   Chain,
   FailedOnChain,
+  GUARD_LIMITS,
   PRACTICE_LIMITS,
+  TtlCache,
   READER_ADDRESS,
   addr,
   bool,
@@ -24,6 +26,7 @@ import {
   judgeRestore,
   readDripFacts,
   readMoveFacts,
+  refusalGate,
   rpcUrlsFrom,
   testnetNetwork,
 } from '@astro/chain';
@@ -39,6 +42,17 @@ export interface PracticeReply {
 
 const allStacks = (): StackConfig[] => appConfig.stacks as unknown as StackConfig[];
 const txUrl = (hash: string): string => `https://stellar.expert/explorer/testnet/tx/${hash}`;
+
+// The guard (packages/chain/src/guard.ts). These tables live in the memory of one running instance: a new or another instance starts empty.
+// They are consulted only to REFUSE; whatever can lead to a send is judged from a fresh read in the same call (see `refusalGate`).
+const refusals = new TtlCache<PracticeReply>(GUARD_LIMITS.entries);
+const notOurs = new TtlCache<PracticeReply>(GUARD_LIMITS.entries);
+const now = (): number => Date.now();
+/** After a send the facts have changed: a refusal kept from before must not be given again for something the send just changed. */
+const forgetMoves = (): void => {
+  refusals.delete('jump');
+  refusals.delete('restore');
+};
 
 const reply = (status: number, body: PracticeReply['body']): PracticeReply => ({ status, body });
 const refusal = (verdict: Extract<Verdict, { ok: false }>): PracticeReply => reply(verdict.limit === 'daily ceiling' || verdict.limit === 'per wallet' ? 429 : 409, { ok: false, what: verdict.text, limit: verdict.limit, ...(verdict.freeInLedgers !== undefined ? { freeInLedgers: verdict.freeInLedgers } : {}) });
@@ -85,37 +99,38 @@ async function send(chain: Chain, source: Keypair, contract: string, fn: string,
   }
 }
 
-export async function jump(): Promise<PracticeReply> {
+/** The jump or the restore: the cheapest refusals first (switched off, then a refusal given a moment ago), then one fresh read, then the send. */
+async function move(route: 'jump' | 'restore'): Promise<PracticeReply> {
   const key = signer('JUMPER_SECRET');
   const stack1 = allStacks().find((s) => s.id === 'stack1');
   if (!key || !stack1?.practiceMarket) return off();
+  const market = stack1.practiceMarket;
   const chain = serverChain();
-  let facts;
+  let displaced = 0n;
+  const gate = await refusalGate(refusals, route, now, GUARD_LIMITS.refusalMs, async () => {
+    let facts;
+    try {
+      facts = await readMoveFacts(chain, stack1, key.publicKey());
+    } catch {
+      return { refusal: unreadable(), remember: false };
+    }
+    const verdict = route === 'jump' ? judgeJump(facts) : judgeRestore(facts);
+    if (!verdict.ok) return { refusal: refusal(verdict), remember: true };
+    displaced = facts.displaced;
+    return 'proceed';
+  });
+  if (gate !== 'proceed') return gate.refusal;
   try {
-    facts = await readMoveFacts(chain, stack1, key.publicKey());
-  } catch {
-    return unreadable();
+    return route === 'jump'
+      ? await send(chain, key, market, 'swap', [addr(key.publicKey()), bool(true), i128(PRACTICE_LIMITS.jumpQusd)], 'The practice price was moved up')
+      : await send(chain, key, market, 'swap', [addr(key.publicKey()), bool(false), i128(displaced)], 'The practice price was put back');
+  } finally {
+    forgetMoves();
   }
-  const verdict = judgeJump(facts);
-  if (!verdict.ok) return refusal(verdict);
-  return send(chain, key, stack1.practiceMarket, 'swap', [addr(key.publicKey()), bool(true), i128(PRACTICE_LIMITS.jumpQusd)], 'The practice price was moved up');
 }
 
-export async function restore(): Promise<PracticeReply> {
-  const key = signer('JUMPER_SECRET');
-  const stack1 = allStacks().find((s) => s.id === 'stack1');
-  if (!key || !stack1?.practiceMarket) return off();
-  const chain = serverChain();
-  let facts;
-  try {
-    facts = await readMoveFacts(chain, stack1, key.publicKey());
-  } catch {
-    return unreadable();
-  }
-  const verdict = judgeRestore(facts);
-  if (!verdict.ok) return refusal(verdict);
-  return send(chain, key, stack1.practiceMarket, 'swap', [addr(key.publicKey()), bool(false), i128(facts.displaced)], 'The practice price was put back');
-}
+export const jump = (): Promise<PracticeReply> => move('jump');
+export const restore = (): Promise<PracticeReply> => move('restore');
 
 export async function drip(input: unknown): Promise<PracticeReply> {
   const key = signer('DISPENSER_SECRET');
@@ -126,18 +141,37 @@ export async function drip(input: unknown): Promise<PracticeReply> {
   const kind: DripKind | undefined = body.stack === 'stack1' ? 'xlm' : body.stack === 'stack2' ? 'pusdc' : undefined;
   if (kind === undefined) return reply(400, { ok: false, what: 'Say which stack the funds are for: stack1 (lumens) or stack2 (practice USDC).', limit: 'input' });
   const chain = serverChain();
+  const cacheKey = `drip:${kind}:${wallet}`;
+  const gate = await refusalGate(refusals, cacheKey, now, GUARD_LIMITS.refusalMs, async () => {
+    // an address already found not to be one of ours is refused from memory (60 seconds; 10 when there was simply no wallet there yet)
+    const known = notOurs.get(wallet, now());
+    if (known !== undefined) return { refusal: known, remember: false };
+    try {
+      // rule 0 first: only a wallet made of our account code and our passkey verifier, with exactly one signer and no policy, gets anything
+      const rule = await readRuleZero(chain, READER_ADDRESS, wallet);
+      if (!rule.ok) {
+        const no = reply(422, { ok: false, what: `Practice funds go only to a wallet made by this site. ${rule.reason}`, limit: 'wallet' });
+        notOurs.set(wallet, no, now(), rule.reason === 'There is no wallet at this address.' ? GUARD_LIMITS.noWalletMs : GUARD_LIMITS.notOursMs);
+        return { refusal: no, remember: false };
+      }
+      const token = dripToken(kind, allStacks(), appConfig.network.passphrase);
+      const facts = await readDripFacts(chain, kind, token, key.publicKey(), wallet);
+      const verdict = judgeDrip(facts);
+      if (!verdict.ok) return { refusal: refusal(verdict), remember: true };
+      return 'proceed';
+    } catch {
+      return { refusal: unreadable(), remember: false };
+    }
+  });
+  if (gate !== 'proceed') return gate.refusal;
   try {
-    // rule 0 first: only a wallet made of our account code and our passkey verifier, with exactly one signer and no policy, gets anything
-    const rule = await readRuleZero(chain, READER_ADDRESS, wallet);
-    if (!rule.ok) return reply(422, { ok: false, what: `Practice funds go only to a wallet made by this site. ${rule.reason}`, limit: 'wallet' });
     const token = dripToken(kind, allStacks(), appConfig.network.passphrase);
-    const facts = await readDripFacts(chain, kind, token, key.publicKey(), wallet);
-    const verdict = judgeDrip(facts);
-    if (!verdict.ok) return refusal(verdict);
     const amount = kind === 'xlm' ? PRACTICE_LIMITS.drip.xlm : PRACTICE_LIMITS.drip.pusdc;
     const label = kind === 'xlm' ? 'Practice lumens were sent' : 'Practice USDC was sent';
     return await send(chain, key, token, 'transfer', [addr(key.publicKey()), addr(wallet), i128(amount)], label);
   } catch {
     return unreadable();
+  } finally {
+    refusals.delete(cacheKey);
   }
 }

@@ -18,7 +18,8 @@ import { accessSync, constants, lchownSync, lstatSync, mkdirSync, readFileSync, 
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, loadOrCreateKeys, loadStacks, makeLogger, reasonOf, runChild, runEvery, servable, startService } from '@astro/sender';
-import type { Logger, SenderConfig } from '@astro/sender';
+import type { ChildResult, Logger, SenderConfig } from '@astro/sender';
+import { describeSummary, parseSummary } from './lib/keeper-summary.ts';
 import { ensureKey } from './lib/keys.ts';
 import { repoRoot } from './lib/paths.ts';
 
@@ -131,6 +132,23 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/** What is kept of the keeper's words: its last line of the fixed summary shape, and its last five lines to show after a failure. */
+export const KEEPER_CAPTURE = { match: /^summary reserves=/, tail: 5 } as const;
+
+/**
+ * Writes what a keeper pass leaves in the service log, and nothing else of its words. The summary line is read by its strict shape
+ * (numbers only) and written as a sentence of ours; a line that does not fit the shape is ignored. After a non-zero exit or a timeout the
+ * last five lines are written too, each through the logger's own scrubber (a secret key shaped text is replaced, a line is cut).
+ */
+export function logKeeperPass(logger: Logger, result: ChildResult): void {
+  const failed = result.timedOut || result.code !== 0;
+  logger.log('keeper', { reason: result.timedOut ? 'pass stopped: too long' : `pass ended with exit code ${result.code ?? result.signal ?? 'none'}`, ms: result.ms, count: result.lines });
+  const summary = result.matched === undefined ? undefined : parseSummary(result.matched);
+  if (summary !== undefined) logger.log('keeper', { reason: `summary: ${describeSummary(summary)}` });
+  else if (!failed) logger.log('keeper', { reason: 'summary: the pass printed no summary line' });
+  if (failed) for (const line of result.tail ?? []) logger.log('keeper', { reason: `output: ${line}` });
+}
+
 /** The environment the keeper child gets: where to find its directories and the network, and nothing else. */
 export function keeperEnv(config: SenderConfig, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { HOME: resolve(config.keeper.stateDir), SECRETS_DIR: resolve(config.secretsDir), KEEPER_STATE_DIR: resolve(config.keeper.stateDir), STELLAR_RPC_URLS: config.rpcUrls.join(','), FRIENDBOT_URL: config.friendbotUrl };
@@ -201,8 +219,8 @@ async function main(): Promise<void> {
   const keeper = runEvery(
     async () => {
       logger.log('keeper', { reason: 'pass starting' });
-      const result = await runChild(process.execPath, [keeperScript], { env: keeperEnv(config), cwd: repoRoot, timeoutMs: config.keeper.timeoutSec * 1000, signal: controller.signal });
-      logger.log('keeper', { reason: result.timedOut ? 'pass stopped: too long' : `pass ended with exit code ${result.code ?? result.signal ?? 'none'}`, ms: result.ms, count: result.lines });
+      const result = await runChild(process.execPath, [keeperScript], { env: keeperEnv(config), cwd: repoRoot, timeoutMs: config.keeper.timeoutSec * 1000, signal: controller.signal, capture: KEEPER_CAPTURE });
+      logKeeperPass(logger, result);
     },
     { firstMs: config.keeper.firstSec * 1000, everyMs: config.keeper.everySec * 1000, signal: controller.signal, onError: (error) => logger.log('error', { reason: `keeper: ${reasonOf(error)}` }) },
   );

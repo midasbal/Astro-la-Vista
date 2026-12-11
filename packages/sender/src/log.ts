@@ -42,12 +42,22 @@ const lumens = (stroops: string | number | bigint | boolean | undefined): string
 
 type Clean = Record<string, string | number | boolean>;
 
+/** "1 ledger" or "7 ledgers". */
+const ledgers = (n: string | number | boolean | undefined): string => `${String(n ?? 0)} ${Number(n) === 1 ? 'ledger' : 'ledgers'}`;
+
 const plural = (n: string | number | boolean | undefined, noun: string): string => `${String(n ?? 0)} ${noun}${Number(n) === 1 ? '' : 's'}`;
 
+/** The reasons for dropping a wallet that are the normal course of things. */
+const NORMAL_DROP = /^no longer armed/;
+
 /** The level Railway shows: errors are errors, things the bot declined or retried are warnings, the rest is information (an exit already in flight is normal, so it is information). */
-export function levelOf(event: EventName): 'info' | 'warn' | 'error' {
+export function levelOf(event: EventName, reason?: string | number | boolean): 'info' | 'warn' | 'error' {
   if (event === 'error') return 'error';
-  if (event === 'refused' || event === 'retry' || event === 'budget' || event === 'no-source' || event === 'overflow' || event === 'dropped') return 'warn';
+  // a wallet that is no longer armed (its owner disarmed it) is a normal end; any other reason for dropping a wallet is worth a look
+  // a keeper pass that failed, or the last lines of its output after a failure, is worth a look; a pass that ended well is information
+  if (event === 'keeper') return typeof reason === 'string' && (/^output: /.test(reason) || /^pass stopped/.test(reason) || /^pass ended with exit code (?!0$)/.test(reason)) ? 'warn' : 'info';
+  if (event === 'dropped') return typeof reason === 'string' && NORMAL_DROP.test(reason) ? 'info' : 'warn';
+  if (event === 'refused' || event === 'retry' || event === 'budget' || event === 'no-source' || event === 'overflow') return 'warn';
   return 'info';
 }
 
@@ -98,7 +108,7 @@ export function describe(event: EventName, f: Clean): string {
     case 'sent':
       return `exit sent for ${who}${on}, transaction ${short(f.hash)}`;
     case 'landed':
-      return `exit landed for ${who}${on}${f.delta !== undefined ? `, ${String(f.delta)} ledgers after the alarm was read` : ''}, transaction ${short(f.hash)}, fee ${lumens(f.fee)}`;
+      return `exit landed for ${who}${on}${f.delta !== undefined ? `, ${ledgers(f.delta)} after the alarm was read` : ''}, transaction ${short(f.hash)}, fee ${lumens(f.fee)}`;
     case 'refused':
       return `exit refused for ${who}${on}${why}`;
     case 'retry':
@@ -135,7 +145,7 @@ export function makeLogger(sink: Sink = (line) => console.log(line), now: () => 
         kept[name] = clean(value);
       }
       // `level` and `message` are the two names Railway reads; the rest of the line is unchanged
-      const line: Record<string, string | number | boolean> = { t: now().toISOString(), level: levelOf(event), event, message: String(clean(describe(event, kept))), ...kept };
+      const line: Record<string, string | number | boolean> = { t: now().toISOString(), level: levelOf(event, kept.reason), event, message: String(clean(describe(event, kept))), ...kept };
       sink(JSON.stringify(line));
     },
   };

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { Address, Keypair, StrKey } from '@stellar/stellar-sdk';
 import type { xdr } from '@stellar/stellar-sdk';
 import { observePools } from '../keeper.ts';
+import { newTally } from '../lib/keeper-summary.ts';
 import { readManifest, servedRunsIn, servedRunsOf } from '../lib/manifest.ts';
 import type { Stack2Record } from '../lib/manifest.ts';
 import { buildAppConfig } from '../make-app-config.ts';
@@ -71,4 +72,12 @@ test('the keeper observes every reserve of every served pool, skips what was obs
   sent.length = 0;
   assert.equal(await observePools(chain as never, view as never, payer, lists, { ...options, dry: true }), 0);
   assert.equal(sent.length, 0);
+  // the pass keeps count for its summary line: reserves looked at, fresh now, sent, and the fees charged
+  const tally = newTally();
+  recent.add(`${ids(5)}/${ids(7)}`);
+  assert.equal(await observePools(chain as never, view as never, payer, lists, { ...options, tally }), 5);
+  assert.deepEqual([tally.reserves, tally.fresh, tally.sent, tally.feeStroops], [6, 6, 5, 500_000]);
+  const dry = newTally();
+  await observePools(chain as never, view as never, payer, lists, { ...options, dry: true, tally: dry });
+  assert.deepEqual([dry.reserves, dry.fresh, dry.sent], [6, 1, 0], 'a dry run sends nothing and only the one recent reserve is fresh');
 });

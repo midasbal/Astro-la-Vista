@@ -39,6 +39,8 @@ export function parseWallet(text: string): { account: string; rule: number } {
 /** New armed wallets are looked for this often (ledgers): a wallet armed a moment before a jump is served before the alarm turns on. One request per policy. */
 export const EVENT_EVERY = 2;
 const POSITION_EVERY = 12;
+/** While an alarm is on, positions are looked at this often (ledgers), so that a wallet that supplies into an alarm is read within seconds. */
+const POSITION_EVERY_IN_ALARM = 4;
 const RESCAN_EVERY = 4320;
 /** The most wallets checked and held per stack (more than the cap: the rest of the list is the bot's memory of who is armed). */
 const ADMIT_MAX = 600;
@@ -78,6 +80,8 @@ export class StackRun {
   private fromLedger = 0;
   private lastEvents = -Infinity;
   private lastPositions = -Infinity;
+  /** The ledger at which some wallet of this stack was last read in an alarm. */
+  private lastAlarmSeen = -Infinity;
   private lastRescan = -Infinity;
   private busy = new Set<string>();
   overflow = 0;
@@ -185,8 +189,11 @@ export class StackRun {
       this.episodes.set(key, episode);
     }
     episode.last = ledger;
+    this.lastAlarmSeen = ledger;
     if (episode.seen.has(alarm)) return;
     episode.seen.add(alarm);
+    // an alarm is on: look at who holds a position now, not at the next 12 ledger check, so that no funded wallet waits out the rest of that
+    this.single('positions', () => this.checkPositions(logger, ledger), logger);
     const admitted = [...this.admitted.values()].filter((ref) => run === undefined || this.runOf(ref) === run);
     const empty = admitted.filter((ref) => this.position.get(keyOf(this.policy, ref)) === false).length;
     logger.log('episode', { stack: this.stack.id, alarm, ledger, held: admitted.length - empty, empty, ...(run !== undefined ? { run } : {}) });
@@ -230,7 +237,7 @@ export class StackRun {
     this.lastDueAt = Date.now();
     const rescan = ledger - this.lastRescan >= RESCAN_EVERY;
     if (rescan || ledger - this.lastEvents >= EVENT_EVERY) this.single('discover', () => this.discover(logger, ledger, rescan), logger);
-    if (ledger - this.lastPositions >= POSITION_EVERY) this.single('positions', () => this.checkPositions(logger, ledger), logger);
+    if (ledger - this.lastPositions >= (ledger - this.lastAlarmSeen <= EPISODE_GAP ? POSITION_EVERY_IN_ALARM : POSITION_EVERY)) this.single('positions', () => this.checkPositions(logger, ledger), logger);
     const fast = this.served.filter((ref) => this.position.get(keyOf(this.policy, ref)) !== false);
     return this.o.engine.due(fast, this.policy, ledger);
   }

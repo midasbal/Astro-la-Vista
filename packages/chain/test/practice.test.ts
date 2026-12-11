@@ -163,3 +163,12 @@ test('the node looks through a limited run of ledgers per request: an empty page
   assert.equal(calls, 2, 'the second page was asked for');
   assert.equal(facts.toWalletToday, 1);
 });
+
+test('the daily ceiling of price moves is 300, said in the refusal, and a count of ledgers is singular for one', () => {
+  assert.equal(L.jumpsPerDay, 300);
+  assert.match((judgeJump(facts({ jumpsToday: 300 })) as { text: string }).text, /limit of 300 price moves/);
+  assert.deepEqual(judgeJump(facts({ jumpsToday: 299 })), { ok: true });
+  assert.match((judgeJump(facts({ lastRestoreLedger: 9_999 })) as { text: string }).text, /was put back 1 ledger ago/);
+  assert.match((judgeJump(facts({ lastRestoreLedger: 9_998 })) as { text: string }).text, /was put back 2 ledgers ago/);
+  assert.match((judgeRestore(facts({ moved: true, lastJumpLedger: 9_999 })) as { text: string }).text, /was moved 1 ledger ago/);
+});

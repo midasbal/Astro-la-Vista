@@ -24,6 +24,8 @@ import type { KeeperState, StackName } from './lib/keeper-state.ts';
 import { UserError, run, say, step } from './lib/log.ts';
 import { readManifest } from './lib/manifest.ts';
 import type { Manifest } from './lib/manifest.ts';
+import { newTally, summaryLine } from './lib/keeper-summary.ts';
+import type { Tally } from './lib/keeper-summary.ts';
 import { isOwnKey, keepAlive, option, ownCode, ownIds, ownWallets, stackViews } from './ttl-keeper.ts';
 import type { StackView, WalletRef, WalletsByStack } from './ttl-keeper.ts';
 
@@ -88,7 +90,7 @@ export async function observePools(
   view: Pick<StackView, 'name' | 'observer' | 'pools'>,
   payer: Keypair,
   reserveLists: ReadonlyMap<string, string[]>,
-  options: { dry: boolean; force: boolean; minGap: number; allowRestore: (key: xdr.LedgerKey) => boolean },
+  options: { dry: boolean; force: boolean; minGap: number; allowRestore: (key: xdr.LedgerKey) => boolean; tally?: Tally },
 ): Promise<number> {
   const viewer = payer.publicKey();
   const latest = await chain.latestLedger();
@@ -98,8 +100,10 @@ export async function observePools(
     let skipped = 0;
     for (const asset of reserveLists.get(pool.id) ?? []) {
       const reading = await chain.view<{ ledger: number } | null>(viewer, view.observer, 'reading', [addr(pool.id), addr(asset)]);
+      if (options.tally) options.tally.reserves += 1;
       if (!observationDue(reading?.ledger, latest, options.minGap, options.force)) {
         skipped += 1;
+        if (options.tally) options.tally.fresh += 1;
         continue;
       }
       if (options.dry) {
@@ -113,6 +117,11 @@ export async function observePools(
         allowRestore: options.allowRestore,
       });
       observed += 1;
+      if (options.tally) {
+        options.tally.fresh += 1;
+        options.tally.sent += 1;
+        options.tally.feeStroops += Number(tx.feeCharged);
+      }
       say(`  observed ${asset}: tx ${tx.hash}, ${tx.instructions} instructions, fee charged ${tx.feeCharged}`);
     }
     if (skipped > 0) say(`  ${skipped} reserves observed within the last ${options.minGap} ledgers were left alone (use --force to observe them anyway)`);
@@ -120,7 +129,13 @@ export async function observePools(
   return observed;
 }
 
-async function serveStack(chain: Chain, manifest: Manifest, view: StackView, payer: Keypair, options: { dry: boolean; force: boolean; minGap: number; noObserve: boolean }): Promise<Served> {
+/** A thing that makes this pass exit non-zero: counted for the summary line. */
+function problem(tally: Tally): void {
+  tally.failures += 1;
+  process.exitCode = 1;
+}
+
+async function serveStack(chain: Chain, manifest: Manifest, view: StackView, payer: Keypair, options: { dry: boolean; force: boolean; minGap: number; noObserve: boolean; tally: Tally }): Promise<Served> {
   const { dry, force, minGap } = options;
   const { policy, observer } = view;
   const pools = view.pools;
@@ -168,7 +183,7 @@ async function serveStack(chain: Chain, manifest: Manifest, view: StackView, pay
     if (restored.length === 0 && skipped.length === 0) say(`  ${reads.length} reads checked, nothing archived`);
     for (const item of restored) say(`  restored for ${item.label}: tx ${item.hash}`);
     for (const item of skipped) say(`  NOT restored (not ours; restoring it is someone else's to do): ${item}`);
-    if (skipped.length > 0) process.exitCode = 1;
+    if (skipped.length > 0) problem(options.tally);
   }
 
   step(`${view.name}. 3. Forget wallets whose rule is gone`);
@@ -197,6 +212,7 @@ async function serveStack(chain: Chain, manifest: Manifest, view: StackView, pay
       dry,
       force,
       minGap,
+      tally: options.tally,
       allowRestore: (key) => isOwnKey(key, ownIds(manifest, ownWallets(manifest, wallets)), ownCode(manifest)),
     });
   }
@@ -220,16 +236,17 @@ async function main(): Promise<void> {
   await ensureFunded(chain, payer, 'fee payer', 20);
 
   const byStack: WalletsByStack = {};
+  const tally = newTally();
   let observed = 0;
   for (const view of views) {
     // one stack failing must not stop the other's keep-alive: the failure is shown, the exit code says so
     try {
-      const served = await serveStack(chain, manifest, view, payer, { dry, force, minGap, noObserve: args.includes('--no-observe') });
+      const served = await serveStack(chain, manifest, view, payer, { dry, force, minGap, noObserve: args.includes('--no-observe'), tally });
       byStack[view.stateName] = served.wallets;
       observed += served.observed;
     } catch (error) {
       say(`  ${view.name} could not be served: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
-      process.exitCode = 1;
+      problem(tally);
       byStack[view.stateName] = [];
     }
   }
@@ -237,11 +254,17 @@ async function main(): Promise<void> {
   if (!args.includes('--no-keepalive')) {
     step('5. Keep everything alive (both stacks)');
     const result = await keepAlive(chain, manifest, payer, byStack.stack1 ?? [], { dry, minDays: 40, extendDays: 87, walletsByStack: byStack });
-    if (result.tooShort || result.externalLow.length > 0 || result.ownMissing.length > 0) process.exitCode = 1;
+    tally.entries = result.entries;
+    tally.extended = result.extended;
+    tally.shortestDays = result.shortestDays ?? 0;
+    tally.feeStroops += result.feeStroops ?? 0;
+    if (result.tooShort || result.externalLow.length > 0 || result.ownMissing.length > 0) problem(tally);
   }
 
   step('Result');
   say(views.map((view) => `${view.name}: ${(byStack[view.stateName] ?? []).length} wallets listed`).join('; ') + `; ${observed} reserves observed.`);
+  // the last line of the pass, of a fixed shape: the service that runs this program as a child logs it (see lib/keeper-summary.ts)
+  say(summaryLine(tally));
 }
 
 if (import.meta.main) run(main);

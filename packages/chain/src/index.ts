@@ -14,3 +14,4 @@ export * from './blend.ts';
 export * from './readers.ts';
 export * from './stack.ts';
 export * from './exit.ts';
+export * from './guard.ts';

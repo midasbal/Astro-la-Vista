@@ -1,10 +1,17 @@
-// Turns a practice reply into an HTTP response and guards what comes in: JSON only, a small body, nothing cached.
+// Turns a practice reply into an HTTP response and guards what comes in: a request budget first (no network read, no body read), then
+// JSON only and a small body, nothing cached. The budget lives in the memory of one running instance; see packages/chain/src/guard.ts.
+import { Limiter, clientOf } from '@astro/chain';
 import type { PracticeReply } from './practice';
 
 const headers = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8', 'X-Content-Type-Options': 'nosniff' };
 const MAX_BODY = 1024;
+const limiter = new Limiter(Date.now());
 
 export async function handle(request: Request, run: (body: unknown) => Promise<PracticeReply>, wantsBody = false): Promise<Response> {
+  const taken = limiter.take(clientOf(request.headers), Date.now());
+  if (!taken.ok) {
+    return json(429, { ok: false, what: `Too many requests just now. Try again in ${taken.retryAfter} ${taken.retryAfter === 1 ? 'second' : 'seconds'}. Nothing was sent.`, limit: 'rate' }, { 'Retry-After': String(taken.retryAfter) });
+  }
   let body: unknown;
   if (wantsBody) {
     if (!(request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return json(415, { ok: false, what: 'Send the request as JSON.', limit: 'input' });

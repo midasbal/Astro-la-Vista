@@ -410,6 +410,9 @@ export interface KeepAliveResult {
   ownMissing: Item[];
   /** What was sent for extension. Empty when nothing was due, or on a dry run. */
   extendedItems?: Item[];
+  /** The fewest days left among all the entries read, after any extension, and the fees charged for extending. */
+  shortestDays?: number;
+  feeStroops?: number;
 }
 
 /** The entries of others (not ours) with fewer than `minDays` left, or not found at all. Pure, so it is tested. */
@@ -459,20 +462,26 @@ export async function keepAlive(chain: Chain, manifest: Manifest, payer: Paramet
     for (const reading of foreign) say(`    ${reading.label}: ${daysLeft(reading.liveUntil as number, latest).toFixed(1)} days left`);
   }
   const missing = before.filter((reading) => reading.liveUntil === undefined);
+  const shortestOf = (readings: Reading[], at: number): number => {
+    const days = readings.filter((reading) => reading.liveUntil !== undefined).map((reading) => daysLeft(reading.liveUntil as number, at));
+    return days.length > 0 ? Math.min(...days) : 0;
+  };
   const ownMissing = (list: Reading[]): Item[] => list.filter((reading) => reading.external !== true).map(({ label, key }) => ({ label, key }));
   if (missing.length > 0) say(`\n  ${missing.length} entries not found; they may be archived (the restore step handles those) or not written yet.`);
   if (due.length === 0) {
     say(`\nNothing to extend: every entry has at least ${minDays} days left.`);
-    return { entries: items.length, missing, extended: 0, tooShort: false, foreign, externalLow: reportExternal(before, latest), ownMissing: ownMissing(missing) };
+    return { entries: items.length, missing, extended: 0, tooShort: false, foreign, externalLow: reportExternal(before, latest), ownMissing: ownMissing(missing), shortestDays: shortestOf(before, latest), feeStroops: 0 };
   }
   if (dry) {
     say(`\nDry run: would extend ${due.length} entries to ${extendDays} days.`);
-    return { entries: items.length, missing, extended: 0, tooShort: false, foreign, externalLow: reportExternal(before, latest), ownMissing: ownMissing(missing) };
+    return { entries: items.length, missing, extended: 0, tooShort: false, foreign, externalLow: reportExternal(before, latest), ownMissing: ownMissing(missing), shortestDays: shortestOf(before, latest), feeStroops: 0 };
   }
   step(`Extending ${due.length} entries`);
+  let fee = 0;
   for (let at = 0; at < due.length; at += BATCH) {
     const batch = due.slice(at, at + BATCH);
-    await chain.send(payer, Operation.extendFootprintTtl({ extendTo }), { footprint: batch.map((reading) => reading.key), label: `extend ${batch.length} entries`, maxFee: BATCH_FEE_CAP });
+    const sent = await chain.send(payer, Operation.extendFootprintTtl({ extendTo }), { footprint: batch.map((reading) => reading.key), label: `extend ${batch.length} entries`, maxFee: BATCH_FEE_CAP });
+    fee += Number(sent.feeCharged ?? 0);
   }
   latest = await chain.latestLedger();
   const after = await readTtls(chain, items);
@@ -491,7 +500,7 @@ export async function keepAlive(chain: Chain, manifest: Manifest, payer: Paramet
   // an entry that is gone after extending (or nothing extended at all) counts as too short: it is not alive
   const tooShort = !Number.isFinite(shortest) || dateOf(shortest) < MUST_REACH;
   if (tooShort) say(`\nWARNING: ${Number.isFinite(shortest) ? `the shortest extended entry now ends ${dateOf(shortest)}, before ${MUST_REACH}` : 'no extended entry could be read back'}.`);
-  return { entries: items.length, missing, extended: due.length, tooShort, foreign, externalLow: reportExternal(includeThirdParty || scoped ? after : before, latest), ownMissing: ownMissing(missing), extendedItems: due.map(({ label, key }) => ({ label, key })) };
+  return { entries: items.length, missing, extended: due.length, tooShort, foreign, externalLow: reportExternal(includeThirdParty || scoped ? after : before, latest), ownMissing: ownMissing(missing), shortestDays: shortestOf(after, latest), feeStroops: fee, extendedItems: due.map(({ label, key }) => ({ label, key })) };
 }
 
 /** A ledger key in words: the code hash, or the contract the data belongs to. */

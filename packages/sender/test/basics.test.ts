@@ -140,3 +140,36 @@ test('every line carries a plain sentence in `message` and the level Railway rea
     assert.ok(!/[\u2013\u2014]/.test(sentence));
   }
 });
+
+test('a wallet that is no longer armed is dropped at information level; any other reason for dropping one is a warning', () => {
+  assert.equal(levelOf('dropped', 'no longer armed on this policy'), 'info');
+  assert.equal(levelOf('dropped', 'no longer armed'), 'info');
+  assert.equal(levelOf('dropped', 'reads kept failing'), 'warn');
+  assert.equal(levelOf('dropped', 'the policy guards no asset for this wallet'), 'warn');
+  assert.equal(levelOf('dropped'), 'warn', 'no reason given: look at it');
+  const lines: string[] = [];
+  const logger = makeLogger((line) => lines.push(line), () => new Date(0));
+  logger.log('dropped', { stack: 'stack1', wallet: 'CBJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ2VR2', rule: 1, reason: 'no longer armed on this policy' });
+  logger.log('dropped', { stack: 'stack1', wallet: 'CBJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ2VR2', rule: 1, reason: 'reads kept failing' });
+  assert.deepEqual(lines.map((l) => (JSON.parse(l) as { level: string }).level), ['info', 'warn']);
+  // the other levels did not move
+  for (const event of ['refused', 'retry', 'budget', 'no-source', 'overflow'] as const) assert.equal(levelOf(event), 'warn', event);
+  assert.equal(levelOf('error'), 'error');
+});
+
+test('a keeper pass that failed, and the lines it left, are warnings; one that ended well is information', () => {
+  assert.equal(levelOf('keeper', 'pass starting'), 'info');
+  assert.equal(levelOf('keeper', 'pass ended with exit code 0'), 'info');
+  assert.equal(levelOf('keeper', 'pass ended with exit code 1'), 'warn');
+  assert.equal(levelOf('keeper', 'pass ended with exit code SIGTERM'), 'warn');
+  assert.equal(levelOf('keeper', 'pass stopped: too long'), 'warn');
+  assert.equal(levelOf('keeper', 'output: stack 2 could not be served'), 'warn');
+  assert.equal(levelOf('keeper', 'summary: 14 of 14 reserves fresh'), 'info');
+});
+
+test('a count of ledgers in a line is "1 ledger" for one', () => {
+  const wallet = 'CBJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ2VR2';
+  assert.match(describe('landed', { stack: 'stack1', wallet, rule: 1, delta: 1, hash: 'b'.repeat(64), fee: 179_000 }), /, 1 ledger after the alarm was read,/);
+  assert.match(describe('landed', { stack: 'stack1', wallet, rule: 1, delta: 0, hash: 'b'.repeat(64), fee: 179_000 }), /, 0 ledgers after the alarm was read,/);
+  assert.match(describe('landed', { stack: 'stack1', wallet, rule: 1, delta: 12, hash: 'b'.repeat(64), fee: 179_000 }), /, 12 ledgers after the alarm was read,/);
+});

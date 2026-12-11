@@ -144,3 +144,26 @@ test('the proof of life is withheld while the alarm loop is stuck, and the budge
   assert.equal(r.backend.observed.length, 4, 'nothing was sent while unhealthy');
   assert.match(r.lines.at(-1) as string, /liveness withheld/);
 });
+
+test('a child that is asked to be captured keeps only its last matching line and its last few lines, as plain text', async () => {
+  const none = new AbortController();
+  const script = [
+    "process.stdout.write('first\\n');",
+    "process.stdout.write('summary reserves=1/2 sent=0 entr');",
+    "process.stdout.write('ies=3 shortest_days=4.0 extended=0 fee_stroops=5 failures=0\\n');",
+    "process.stderr.write('\\u001b[31mred \\u0007 text\\u001b[0m\\n');",
+    "process.stdout.write('x'.repeat(1000) + '\\n');",
+    "process.stdout.write('last line without a newline');",
+  ].join('');
+  const result = await runChild(node, ['-e', script], { timeoutMs: 20_000, signal: none.signal, capture: { match: /^summary reserves=/, tail: 4 } });
+  assert.equal(result.code, 0);
+  assert.equal(result.matched, 'summary reserves=1/2 sent=0 entries=3 shortest_days=4.0 extended=0 fee_stroops=5 failures=0', 'a line that arrived in two pieces is one line');
+  assert.equal(result.tail?.length, 4, 'the first lines fell off the tail');
+  assert.ok(result.tail?.includes('last line without a newline'), 'the last line is kept even without a newline');
+  assert.ok(result.tail?.some((line) => line.length === 300), 'a long line is cut');
+  assert.ok(result.tail?.some((line) => /red {2,}text/.test(line)), 'control characters become spaces');
+  assert.ok(result.tail?.every((line) => /^[\x20-\x7e]*$/.test(line)), 'no control characters survive');
+  // without capture nothing of the child's words is returned
+  const plain = await runChild(node, ['-e', "console.log('summary reserves=1/1')"], { timeoutMs: 5000, signal: none.signal });
+  assert.equal('matched' in plain || 'tail' in plain, false);
+});
