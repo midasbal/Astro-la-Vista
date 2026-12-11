@@ -23,9 +23,9 @@ test('the directories must be outside the repository, apart from the keys, and w
 });
 
 test('the keeper child gets its directories and the network, and no other setting', () => {
-  const config = loadConfig({ BOT_STATE_DIR: '/data/state', BOT_SECRETS_DIR: '/data/keys', STELLAR_RPC_URL: 'https://rpc.example' });
+  const config = loadConfig({ BOT_STATE_DIR: '/data/state', BOT_SECRETS_DIR: '/data/keys', STELLAR_RPC_URLS: 'https://rpc.example,https://rpc2.example' });
   const env = keeperEnv(config, { PATH: '/bin', HOME: '/h', BOT_HOUR_XLM: '5', SOME_SECRET: 'x', RAILWAY_TOKEN: 'y' });
-  assert.deepEqual(env, { HOME: '/data/state/keeper', SECRETS_DIR: '/data/keys', KEEPER_STATE_DIR: '/data/state/keeper', STELLAR_RPC_URL: 'https://rpc.example', FRIENDBOT_URL: 'https://friendbot.stellar.org', PATH: '/bin' });
+  assert.deepEqual(env, { HOME: '/data/state/keeper', SECRETS_DIR: '/data/keys', KEEPER_STATE_DIR: '/data/state/keeper', STELLAR_RPC_URLS: 'https://rpc.example,https://rpc2.example', FRIENDBOT_URL: 'https://friendbot.stellar.org', PATH: '/bin' });
 });
 
 test('--help prints the usage and exits 0; an unknown option exits 1 with one line; --check makes the keys and prints only public keys', () => {

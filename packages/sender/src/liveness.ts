@@ -1,7 +1,7 @@
 // The bot's on-chain proof of life: every few minutes it observes one reserve of the practice pool. The observer's record of that
 // reserve then carries a recent ledger, which anyone can read (scripts/check-live.ts does). It is a sign of life, not a proof: `observe` is
 // open to anyone (and the hourly keeper writes it too), so check-live's rescue check is what proves the bot acts when it must.
-import type { StackConfig } from '@astro/chain';
+import { LIVENESS_SYMBOL, livenessAssetOf } from '@astro/chain';
 import type { Budget } from './budget.ts';
 import type { Backend } from './engine.ts';
 import type { Logger } from './log.ts';
@@ -11,11 +11,11 @@ import type { SourcePool } from './sources.ts';
 
 /** What one observation counts for in the budget, in stroops (the ceiling per observation is 2,000,000; they cost about a tenth of that). */
 export const LIVENESS_COUNTED = 1_000_000;
-/** The symbol of the reserve that is observed for liveness. Everything that reads the signal uses this one. */
-export const LIVENESS_SYMBOL = 'XLM';
+/** The symbol of the reserve that is observed for liveness: one definition, in the chain library, shared with the site's health reading. */
+export { LIVENESS_SYMBOL };
 
 /** The asset the liveness observation is about, or undefined when the stack does not list it. */
-export const livenessAsset = (stack: Pick<StackConfig, 'assets'>): string | undefined => stack.assets[LIVENESS_SYMBOL];
+export const livenessAsset = livenessAssetOf;
 
 export interface LivenessOptions {
   backend: Backend;

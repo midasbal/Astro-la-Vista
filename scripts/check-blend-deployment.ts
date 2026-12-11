@@ -69,7 +69,7 @@ async function main(): Promise<void> {
   };
   const hashes: Record<string, string | undefined> = {};
   for (const [name, id] of Object.entries(ids)) hashes[name] = await chain.wasmHashOf(id);
-  const mainnet = new Chain({ ...chain.network, rpcUrl: chain.network.mainnetRpcUrl });
+  const mainnet = new Chain({ ...chain.network, rpcUrl: chain.network.mainnetRpcUrl, rpcUrls: [chain.network.mainnetRpcUrl] });
   const mainnetHash = await mainnet.wasmHashOf(manifest.practice.adapter.sourceContract);
   const config = await chain.view<{ oracle: string; status: number }>(viewer, pool, 'get_config');
   const observed: Observed = {

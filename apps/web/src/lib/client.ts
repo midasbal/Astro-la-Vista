@@ -7,7 +7,7 @@ import { appConfig } from './config.ts';
 /** Throws unless the generated configuration is for the network this code is written for. */
 export function makeChain(): Chain {
   if (appConfig.network.passphrase !== TESTNET_PASSPHRASE) throw new Error('This build is not configured for the test network.');
-  return new Chain(testnetNetwork(appConfig.network.rpc));
+  return new Chain(testnetNetwork(appConfig.network.rpcs));
 }
 
 /** Every stack of this build. */

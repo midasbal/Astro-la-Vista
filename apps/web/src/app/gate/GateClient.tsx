@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { rpc } from '@stellar/stellar-sdk';
+import { makeServer } from '@astro/chain';
 import { walletAddress } from '@astro/chain/deployer';
 import { hostMode, rpIdFor, type HostMode } from '@astro/chain/host';
 import { derToCompactLowS, spkiToRawKey, toBase64Url, toHex } from '@astro/wallet/conversions';
@@ -115,7 +115,7 @@ export function GateClient() {
   const probe = () =>
     run(async () => {
       try {
-        const server = new rpc.Server(appConfig.network.rpc);
+        const server = makeServer(appConfig.network.rpcs);
         const latest = await server.getLatestLedger();
         setLedger({ ok: true, text: `ledger ${latest.sequence}` });
       } catch (error) {

@@ -57,7 +57,7 @@ export interface ServiceOptions {
 export async function startService(config: SenderConfig, options: ServiceOptions = {}): Promise<Service> {
   const logger = makeLogger(options.sink);
   const app = loadStacks(config.stacksFile);
-  const network = { name: app.network.name as 'testnet', passphrase: app.network.passphrase, rpcUrl: config.rpcUrl, friendbotUrl: config.friendbotUrl };
+  const network = { name: app.network.name as 'testnet', passphrase: app.network.passphrase, rpcUrl: config.rpcUrl, rpcUrls: config.rpcUrls, friendbotUrl: config.friendbotUrl };
   const chain = directChain(network as never, { log: () => undefined });
   const stacks = servable(app.stacks).filter((s) => options.only === undefined || options.only.includes(s.id));
   if (stacks.length === 0) throw new Error('There is no stack to serve.');

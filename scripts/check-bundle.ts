@@ -50,10 +50,13 @@ export function hostRuleVerdict(chunks: ReadonlyArray<{ name: string; text: stri
   return { problems, withHost };
 }
 
+/** A Stellar secret key is an S followed by 55 base32 characters. One in any built file (a client chunk above all) fails the check. */
+export const SECRET_KEY_SHAPE = /(^|[^A-Z2-7])S[A-Z2-7]{55}($|[^A-Z2-7])/;
+
 /** Problems in one built client or server file. */
 export function bundleProblems(text: string): string[] {
   const problems: string[] = [];
-  if (/\bS[A-Z2-7]{55}\b/.test(text)) problems.push('a stellar secret key shape');
+  if (SECRET_KEY_SHAPE.test(text)) problems.push('a stellar secret key shape');
   // the software passkey (Node only) leaves these behind if it was bundled
   if (/example\.test|prime256v1|createPrivateKey/.test(text)) problems.push('the software passkey signer is in the bundle');
   return problems;
@@ -67,7 +70,7 @@ export function clientProblems(text: string): string[] {
   const problems: string[] = [];
   if (/(^|[^.\w])Buffer\.(from|alloc|allocUnsafe|concat|isBuffer|byteLength)\b/.test(text)) problems.push('uses Buffer, which the browser does not have');
   for (const m of text.matchAll(/process\.env\.([A-Za-z0-9_]+)/g)) if (m[1] !== 'NODE_ENV') problems.push(`reads the environment variable ${m[1]}`);
-  for (const name of ['astro-secrets', 'astro-state', 'SECRETS_DIR', '-passkey.json', 'fee-payer.key', 'operator.key', 'pool-admin.key']) if (text.includes(name)) problems.push(`names a secret or state location (${name})`);
+  for (const name of ['astro-secrets', 'astro-state', 'SECRETS_DIR', 'JUMPER_SECRET', 'DISPENSER_SECRET', '-passkey.json', 'fee-payer.key', 'operator.key', 'pool-admin.key']) if (text.includes(name)) problems.push(`names a secret or state location (${name})`);
   if (/\/root\/[a-z]/.test(text)) problems.push('contains a path under /root');
   return problems;
 }

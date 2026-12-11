@@ -133,7 +133,7 @@ function isAlive(pid: number): boolean {
 
 /** The environment the keeper child gets: where to find its directories and the network, and nothing else. */
 export function keeperEnv(config: SenderConfig, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { HOME: resolve(config.keeper.stateDir), SECRETS_DIR: resolve(config.secretsDir), KEEPER_STATE_DIR: resolve(config.keeper.stateDir), STELLAR_RPC_URL: config.rpcUrl, FRIENDBOT_URL: config.friendbotUrl };
+  const env: NodeJS.ProcessEnv = { HOME: resolve(config.keeper.stateDir), SECRETS_DIR: resolve(config.secretsDir), KEEPER_STATE_DIR: resolve(config.keeper.stateDir), STELLAR_RPC_URLS: config.rpcUrls.join(','), FRIENDBOT_URL: config.friendbotUrl };
   for (const name of ['PATH', 'TMPDIR', 'NODE_OPTIONS', 'TZ']) if (base[name] !== undefined) env[name] = base[name];
   return env;
 }

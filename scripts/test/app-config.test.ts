@@ -86,3 +86,41 @@ test('a malformed address in any field of a stack stops the build, not only in t
   (bad.practice as { pool: { id: string } }).pool.id = 'not an address';
   assert.throws(() => buildAppConfig(bad, build), /not a contract address/);
 });
+
+test('the commit id comes from the files of .git first, then Vercel, then Railway, then a plain statement, and no git program is run', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { commitFromGit, pickCommit } = await import('../make-app-config.ts');
+  const A = 'a'.repeat(40);
+  const B = 'b'.repeat(40);
+  const C = 'c'.repeat(40);
+  const make = (): string => mkdtempSync(join(tmpdir(), 'commit-'));
+  // a loose ref
+  const loose = make();
+  mkdirSync(join(loose, '.git', 'refs', 'heads'), { recursive: true });
+  writeFileSync(join(loose, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  writeFileSync(join(loose, '.git', 'refs', 'heads', 'main'), `${A}\n`);
+  assert.equal(commitFromGit(loose), A);
+  assert.equal(pickCommit(loose, { VERCEL_GIT_COMMIT_SHA: B, RAILWAY_GIT_COMMIT_SHA: C }), A.slice(0, 12), 'the checkout wins');
+  // a packed ref, and a detached head
+  const packed = make();
+  mkdirSync(join(packed, '.git'), { recursive: true });
+  writeFileSync(join(packed, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  writeFileSync(join(packed, '.git', 'packed-refs'), `# pack-refs\n${B} refs/heads/main\n${C} refs/heads/other\n`);
+  assert.equal(commitFromGit(packed), B);
+  const detached = make();
+  mkdirSync(join(detached, '.git'), { recursive: true });
+  writeFileSync(join(detached, '.git', 'HEAD'), `${C}\n`);
+  assert.equal(commitFromGit(detached), C);
+  // no .git: Vercel, then Railway, then the placeholder; a value that is not a hash is ignored
+  const none = make();
+  assert.equal(pickCommit(none, { VERCEL_GIT_COMMIT_SHA: B, RAILWAY_GIT_COMMIT_SHA: C }), B.slice(0, 12));
+  assert.equal(pickCommit(none, { RAILWAY_GIT_COMMIT_SHA: C }), C.slice(0, 12));
+  assert.equal(pickCommit(none, { VERCEL_GIT_COMMIT_SHA: '', RAILWAY_GIT_COMMIT_SHA: 'not a hash' }), 'local build (no commit id)');
+  // a damaged .git is not a commit
+  const broken = make();
+  mkdirSync(join(broken, '.git'), { recursive: true });
+  writeFileSync(join(broken, '.git', 'HEAD'), 'ref: refs/heads/gone\n');
+  assert.equal(commitFromGit(broken), undefined);
+});

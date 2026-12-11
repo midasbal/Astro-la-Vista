@@ -14,6 +14,7 @@ import { explorerUrl, makeChain, readContext, stack1, txUrl, VIEWER } from '../.
 import type { StackId } from '../../lib/client.ts';
 import { UNIT, lumens } from '../../lib/format.ts';
 import { PoolPanel } from './PoolPanel.tsx';
+import { PracticePanel } from './PracticePanel.tsx';
 
 interface Session {
   address: string;
@@ -337,6 +338,7 @@ export function WalletClient() {
             </p>
           )}
           <PoolPanel address={session.address} wallet={session.wallet} chain={chain} payer={throwaway} stack={stack} onStack={setStack} onChanged={onChanged} />
+          <PracticePanel address={session.address} stack={stack} />
         </>
       )}
       <p>Deployer (public, holds nothing of value): {DEPLOYER_ADDRESS}</p>

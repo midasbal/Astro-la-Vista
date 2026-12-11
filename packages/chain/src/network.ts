@@ -2,18 +2,19 @@
 export interface ChainNetwork {
   name: string;
   passphrase: string;
+  /** The primary endpoint. */
   rpcUrl: string;
+  /** Every endpoint, primary first; when absent, `rpcUrl` alone. A read that fails in transit goes to the next. */
+  rpcUrls?: readonly string[];
   friendbotUrl: string;
 }
 
 export const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 
-export const testnetNetwork = (rpcUrl = 'https://soroban-testnet.stellar.org', friendbotUrl = 'https://friendbot.stellar.org'): ChainNetwork => ({
-  name: 'testnet',
-  passphrase: TESTNET_PASSPHRASE,
-  rpcUrl,
-  friendbotUrl,
-});
+export const testnetNetwork = (rpcUrl: string | readonly string[] = 'https://soroban-testnet.stellar.org', friendbotUrl = 'https://friendbot.stellar.org'): ChainNetwork => {
+  const urls = typeof rpcUrl === 'string' ? [rpcUrl] : [...rpcUrl];
+  return { name: 'testnet', passphrase: TESTNET_PASSPHRASE, rpcUrl: urls[0] as string, ...(urls.length > 1 ? { rpcUrls: urls } : {}), friendbotUrl };
+};
 
 /** Contracts that belong to others, as published by their owners. Recorded values live in the manifest. */
 export const KNOWN = {

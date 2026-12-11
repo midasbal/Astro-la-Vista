@@ -1,0 +1,169 @@
+// What the chain says about our own services: is the exit bot alive, is the keeper running, is the practice market stuck. The same code
+// answers scripts/check-live.ts (the alert) and the site's /api/health (what a visitor sees), so the two can never disagree about a rule.
+// Everything here is read-only and needs no key. A read that fails is "unknown", never "healthy".
+import { Asset } from '@stellar/stellar-sdk';
+import type { xdr } from '@stellar/stellar-sdk';
+import type { Chain } from './chain.ts';
+import { KNOWN } from './network.ts';
+import { addr, sym, u32, vec } from './scval.ts';
+import type { StackConfig } from './stack.ts';
+
+/** The thresholds. Changing one is a decision, so they are here and nowhere else. */
+export const HEALTH_LIMITS = {
+  /** The bot's own observation is every 5 minutes (60 ledgers); twice that is the most a live bot can show. */
+  livenessLedgers: 120,
+  /** The keeper observes a reserve again after 600 ledgers and runs hourly (720 ledgers); this allows one missed run. */
+  keeperLedgers: 1200,
+  /** The practice market is stuck when this many consecutive rounds are all this far from the reference price. */
+  marketRounds: 16,
+  marketPercent: 10,
+} as const;
+
+/** The symbol of the reserve that the bot observes as its sign of life. Everything that reads the signal uses this one. */
+export const LIVENESS_SYMBOL = 'XLM';
+
+export interface Check {
+  name: string;
+  ok: boolean;
+  reason: string;
+}
+
+const pass = (name: string, reason: string): Check => ({ name, ok: true, reason });
+const fail = (name: string, reason: string): Check => ({ name, ok: false, reason });
+
+/** The asset the liveness observation is about, or undefined when the stack does not list it. */
+export const livenessAssetOf = (stack: Pick<StackConfig, 'assets'>): string | undefined => stack.assets[LIVENESS_SYMBOL];
+
+/** Check "bot alive", pure. `ledger` is the observer record's ledger, or undefined when there is none. */
+export function judgeLiveness(latest: number, ledger: number | undefined, max: number = HEALTH_LIMITS.livenessLedgers): Check {
+  const name = 'bot alive';
+  if (ledger === undefined) return fail(name, 'the observer has no record of the practice reserve: the bot has never observed it');
+  const age = latest - ledger;
+  if (!Number.isFinite(age) || age > max) return fail(name, `the bot's last observation of the practice reserve is ${age} ledgers old (more than ${max}): the bot is not running`);
+  return pass(name, `the last observation of the practice reserve is ${Math.max(0, age)} ledgers old (limit ${max})`);
+}
+
+/** Check "keeper", pure. */
+export function judgeKeeper(latest: number, readings: { label: string; ledger: number | undefined }[], max: number = HEALTH_LIMITS.keeperLedgers): Check {
+  const name = 'keeper';
+  if (readings.length === 0) return fail(name, 'no reserve to look at');
+  const never = readings.filter((r) => r.ledger === undefined);
+  if (never.length > 0) return fail(name, `${never.length} reserve(s) were never observed (${never.slice(0, 3).map((r) => r.label).join(', ')})`);
+  const old = readings.filter((r) => latest - (r.ledger as number) > max);
+  if (old.length > 0) return fail(name, `${old.length} of ${readings.length} reserves were last observed more than ${max} ledgers ago (${old.slice(0, 3).map((r) => `${r.label} ${latest - (r.ledger as number)}`).join(', ')})`);
+  const oldest = Math.max(...readings.map((r) => latest - (r.ledger as number)));
+  return pass(name, `all ${readings.length} reserves observed within ${oldest} ledgers (limit ${max})`);
+}
+
+/** Percent apart of two prices, of the second. */
+export const percentApart = (a: bigint, b: bigint): number => Number(((a > b ? a - b : b - a) * 10_000n) / b) / 100;
+
+/** Check "practice market", pure. `prices` are the latest rounds, newest first. */
+export function judgeMarket(prices: bigint[], reference: bigint, rounds: number = HEALTH_LIMITS.marketRounds, percent: number = HEALTH_LIMITS.marketPercent): Check {
+  const name = 'practice market';
+  if (reference <= 0n) return fail(name, 'the reference price could not be read');
+  if (prices.length < rounds) return fail(name, `only ${prices.length} rounds of prices could be read, ${rounds} are needed to judge`);
+  const apart = prices.slice(0, rounds).map((price) => percentApart(price, reference));
+  if (apart.every((p) => p > percent)) return fail(name, `the last ${rounds} rounds are all more than ${percent}% from the reference price (now ${apart[0]}%): a jump was not put back`);
+  return pass(name, `the latest round is ${apart[0]}% from the reference price (stuck means more than ${percent}% for ${rounds} rounds)`);
+}
+
+const otherAsset = (symbol: string): xdr.ScVal => vec([sym('Other'), sym(symbol)]);
+const stellarAsset = (id: string): xdr.ScVal => vec([sym('Stellar'), addr(id)]);
+
+/** Runs `work` over `items`, `limit` at a time, results in order. */
+async function inBatches<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += limit) out.push(...(await Promise.all(items.slice(i, i + limit).map(work))));
+  return out;
+}
+
+/** The ledger of the observer's record of one reserve, or undefined when it has none. */
+export async function readObservation(chain: Chain, observer: string, pool: string, asset: string): Promise<number | undefined> {
+  const reading = await chain.read<{ ledger: number } | null>(observer, 'reading', [addr(pool), addr(asset)]);
+  return reading?.ledger;
+}
+
+/** The bot's sign of life: when the observer last recorded the practice pool's XLM reserve (Stack 1). */
+export async function readLiveness(chain: Chain, stack: StackConfig | undefined): Promise<number | undefined> {
+  const asset = stack ? livenessAssetOf(stack) : undefined;
+  if (!stack || stack.observer === undefined || stack.pool === undefined || asset === undefined) throw new Error('Stack 1 has no XLM reserve recorded');
+  return readObservation(chain, stack.observer, stack.pool, asset);
+}
+
+/** When every reserve of every stack's pool was last observed (the keeper's work). */
+export async function readKeeperReadings(chain: Chain, stacks: readonly StackConfig[]): Promise<{ label: string; ledger: number | undefined }[]> {
+  const readings: { label: string; ledger: number | undefined }[] = [];
+  for (const stack of stacks) {
+    if (stack.observer === undefined || stack.pool === undefined) continue;
+    const { observer, pool } = stack;
+    readings.push(...(await inBatches(stack.reserves, 8, async (reserve) => ({ label: `${stack.id} ${reserve.asset.slice(0, 6)}`, ledger: await readObservation(chain, observer, pool, reserve.asset) }))));
+  }
+  return readings;
+}
+
+/** The practice market's latest rounds (newest first) and the reference price they are measured against. */
+export async function readMarketPrices(chain: Chain, market: string): Promise<{ prices: bigint[]; reference: bigint } | undefined> {
+  const reference = await chain.read<{ price: bigint } | null>(KNOWN.reflectorDexFeed, 'lastprice', [stellarAsset(Asset.native().contractId(chain.network.passphrase))]);
+  const prices = await chain.read<{ price: bigint }[] | null>(market, 'prices', [otherAsset('PRAC'), u32(HEALTH_LIMITS.marketRounds - 1)]);
+  if (!reference || !prices) return undefined;
+  return { prices: prices.map((p) => BigInt(p.price)), reference: BigInt(reference.price) };
+}
+
+/** One line of the site's health: `status` is "unknown" whenever the chain could not be read. */
+export interface HealthItem {
+  name: 'bot' | 'keeper' | 'market';
+  status: 'ok' | 'bad' | 'unknown';
+  /** A plain sentence. */
+  text: string;
+  /** Ledgers since the last sign of life (bot, keeper), when read. */
+  ledgersAgo?: number;
+}
+
+export interface HealthReport {
+  /** The ledger the facts were read at; absent when the network could not be read at all. */
+  ledger?: number;
+  items: HealthItem[];
+}
+
+const firstLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split('\n')[0]?.replace(/S[A-Z2-7]{55}/g, '[removed]').slice(0, 160) ?? 'unknown error';
+
+/** Reads the bot, keeper and market facts. Each failure is that item's "unknown"; nothing is guessed. */
+export async function readHealth(chain: Chain, stacks: readonly StackConfig[]): Promise<HealthReport> {
+  const unknown = (name: HealthItem['name'], why: string): HealthItem => ({ name, status: 'unknown', text: `unknown: ${why}` });
+  let latest: number;
+  try {
+    latest = await chain.latestLedger();
+  } catch (error) {
+    return { items: (['bot', 'keeper', 'market'] as const).map((name) => unknown(name, `the network could not be read (${firstLine(error)})`)) };
+  }
+  const items: HealthItem[] = [];
+  const stack1 = stacks.find((s) => s.id === 'stack1');
+  try {
+    const ledger = await readLiveness(chain, stack1);
+    const verdict = judgeLiveness(latest, ledger);
+    items.push({ name: 'bot', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Exit bot: last seen ${Math.max(0, latest - (ledger as number))} ledgers ago` : ledger === undefined ? 'Exit bot: never seen' : `Exit bot: last seen ${latest - ledger} ledgers ago, which is too long`, ...(ledger !== undefined ? { ledgersAgo: Math.max(0, latest - ledger) } : {}) });
+  } catch (error) {
+    items.push(unknown('bot', firstLine(error)));
+  }
+  try {
+    const readings = await readKeeperReadings(chain, stacks);
+    const verdict = judgeKeeper(latest, readings);
+    const seen = readings.filter((r) => r.ledger !== undefined).map((r) => latest - (r.ledger as number));
+    const oldest = seen.length > 0 ? Math.max(0, ...seen) : undefined;
+    items.push({ name: 'keeper', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Keeper: every reserve looked at within ${oldest} ledgers` : `Keeper: ${verdict.reason}`, ...(oldest !== undefined ? { ledgersAgo: oldest } : {}) });
+  } catch (error) {
+    items.push(unknown('keeper', firstLine(error)));
+  }
+  try {
+    const market = stack1?.practiceMarket;
+    if (market === undefined) throw new Error('the practice market is not in the site configuration');
+    const facts = await readMarketPrices(chain, market);
+    if (facts === undefined) throw new Error('the market or the reference feed returned no price');
+    const verdict = judgeMarket(facts.prices, facts.reference);
+    items.push({ name: 'market', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? 'Practice price: following the reference price' : 'Practice price: stuck away from the reference price' });
+  } catch (error) {
+    items.push(unknown('market', firstLine(error)));
+  }
+  return { ledger: latest, items };
+}

@@ -89,6 +89,8 @@ export interface Manifest {
   blend?: BlendRecord;
   practice?: PracticeRecord;
   stack2?: Stack2Record;
+  /** The two practice accounts the site's server signs with (public keys only; their secrets live in the hosting service's variables). */
+  practiceControls?: { jumper: string; dispenser: string };
 }
 
 export const emptyManifest = (passphrase: string): Manifest => ({ network: 'testnet', passphrase, contracts: {} });

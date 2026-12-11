@@ -8,7 +8,7 @@ import { urgencyOf } from '../src/alarms.ts';
 import { Budget } from '../src/budget.ts';
 import { fileJournal, inflightOf, memoryJournal } from '../src/journal.ts';
 import { loadOrCreateKeys, sourceOf } from '../src/keys.ts';
-import { makeLogger } from '../src/log.ts';
+import { EVENTS, describe, makeLogger } from '../src/log.ts';
 import { SourcePool } from '../src/sources.ts';
 
 test('the decision table: 3 and 4 urgent, 6 observe first, 2 and 7 normal, 0 quiet, any other number normal', () => {
@@ -78,7 +78,9 @@ test('the logger knows only its words and fields, and a secret key never reaches
   const secret = Keypair.random().secret();
   logger.log('error', { reason: `failed with ${secret} in the text`, wallet: 'CABC', hash: 'abcd', amount: 12n, secretKey: secret } as never);
   const line = JSON.parse(lines[0] as string) as Record<string, unknown>;
-  assert.deepEqual(Object.keys(line).sort(), ['amount', 'event', 'hash', 'reason', 't', 'wallet']);
+  assert.deepEqual(Object.keys(line).sort(), ['amount', 'event', 'hash', 'level', 'message', 'reason', 't', 'wallet']);
+  assert.equal(line.level, 'error');
+  assert.ok(!String(line.message).includes(secret));
   assert.equal(line.amount, '12');
   assert.ok(!lines[0]?.includes(secret));
   assert.match(String(line.reason), /\[removed\]/);
@@ -114,4 +116,25 @@ test('source keys are made once with mode 600 and read back unchanged; a loose m
   chmodSync(join(dir, 'bot-source-2.key'), 0o644);
   assert.throws(() => loadOrCreateKeys(dir, 3), /others can read it/);
   assert.throws(() => loadOrCreateKeys(dir, 0), /from 1 to 32/);
+});
+
+test('every line carries a plain sentence in `message` and the level Railway reads, and every event has a sentence', () => {
+  const lines: string[] = [];
+  const logger = makeLogger((line) => lines.push(line), () => new Date(0));
+  const wallet = 'CBJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ5VR2';
+  logger.log('sent', { stack: 'stack2', wallet, rule: 3, hash: 'a'.repeat(64) });
+  logger.log('heartbeat', { count: 54, fee: 1_449_517, delta: 16 });
+  logger.log('landed', { stack: 'stack1', wallet, rule: 1, delta: 2, hash: 'b'.repeat(64), fee: 179_000 });
+  logger.log('budget', { reason: 'the hourly budget is used up' });
+  const parsed = lines.map((l) => JSON.parse(l) as { message: string; level: string; wallet?: string });
+  assert.equal(parsed[0]?.message, 'exit sent for wallet CBJK...VR2 rule 3 on stack2, transaction aaaa...aaa');
+  assert.equal(parsed[0]?.wallet, wallet, 'the full address stays in its own field');
+  assert.equal(parsed[1]?.message, 'heartbeat, 54 wallets watched, 16 paying accounts free, 0.145 lumens spent in the last day');
+  assert.match(parsed[2]?.message ?? '', /^exit landed for wallet CBJK\.\.\.VR2 rule 1 on stack1, 2 ledgers after the alarm was read, transaction bbbb\.\.\.bbb, fee 0\.0179 lumens$/);
+  assert.deepEqual(parsed.map((p) => p.level), ['info', 'info', 'info', 'warn']);
+  for (const event of EVENTS) {
+    const sentence = describe(event, { stack: 'stack1', wallet, rule: 1, ledger: 5, alarm: 3, count: 1, reason: 'why' });
+    assert.ok(sentence.length > 3 && !/undefined|\[object/.test(sentence), `${event}: ${sentence}`);
+    assert.ok(!/[\u2013\u2014]/.test(sentence));
+  }
 });

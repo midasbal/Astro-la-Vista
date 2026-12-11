@@ -74,6 +74,9 @@ test('live bundle: passes with the host rule present and no localhost beside it'
 test('live bundle: fails when no chunk holds the host rule, when localhost sits beside it, and when a chunk cannot be fetched', async () => {
   assert.ok((await liveBundleReport(['https://x.test/a.js'], served({ '/a.js': 'var a=1' }))).problems.some((p) => p.includes('cannot see the host rule')));
   assert.ok((await liveBundleReport([], served({}))).problems.some((p) => p.includes('cannot see the host rule')));
+  // a secret key in a live client chunk fails the live check
+  const leaked = await liveBundleReport(['https://x.test/a.js'], served({ '/a.js': `let h="astro-la-vista.vercel.app";let k="S${'C'.repeat(55)}";` }));
+  assert.ok(leaked.problems.some((p) => p.includes('a stellar secret key shape')));
   const tampered = 'function h(l){return"astro-la-vista.vercel.app"===l.hostname?"canonical":"localhost"===l.hostname?"development":"other"}';
   assert.ok((await liveBundleReport(['https://x.test/a.js'], served({ '/a.js': tampered }))).problems.some((p) => p.includes('development rule')));
   assert.ok((await liveBundleReport(['https://x.test/missing.js'], served({}))).problems.some((p) => p.includes('status 404')));

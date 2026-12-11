@@ -16,6 +16,8 @@ export interface StackConfig {
   helper?: string;
   /** The price adapter (Stack 2 has its own; Stack 1's practice pool has the one recorded for it). */
   adapter?: string;
+  /** Stack 1 only: our practice price market (the practice controls of the site move and restore its price). */
+  practiceMarket?: string;
   /** Stack 2 only: the backstop's comet pool and the two practice markets. */
   comet?: string;
   markets?: { collateral: string; stable: string };
@@ -45,7 +47,7 @@ export function selectStack(stacks: readonly StackConfig[], id: string): StackCo
 
 /** Every address a stack names, once. The batch helper and the shared quote token appear in both stacks on purpose. */
 export function addressesOf(stack: StackConfig): string[] {
-  return [...new Set([stack.pool, stack.backstop, stack.policy, stack.observer, stack.helper, stack.adapter, stack.comet, stack.markets?.collateral, stack.markets?.stable, ...Object.values(stack.assets), ...stack.reserves.map((r) => r.asset)].filter((a): a is string => a !== undefined))];
+  return [...new Set([stack.pool, stack.backstop, stack.policy, stack.observer, stack.helper, stack.adapter, stack.practiceMarket, stack.comet, stack.markets?.collateral, stack.markets?.stable, ...Object.values(stack.assets), ...stack.reserves.map((r) => r.asset)].filter((a): a is string => a !== undefined))];
 }
 
 /** Which stacks name this address. */

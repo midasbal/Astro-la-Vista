@@ -1,11 +1,15 @@
 // Settings from the environment (or arguments): the same code runs on a hosting service, a server or a laptop. Nothing here is a secret
 // except where the key files live; the keys themselves are read from, or made in, `secretsDir`.
+import { rpcUrlsFrom } from '@astro/chain';
 import { DEFAULT_CAP, HARD_CAP } from './discover.ts';
 import { DEFAULT_LIMITS } from './budget.ts';
 import type { BudgetLimits } from './budget.ts';
 
 export interface SenderConfig {
+  /** The primary endpoint (the first of `rpcUrls`). */
   rpcUrl: string;
+  /** Every endpoint, primary first (STELLAR_RPC_URLS, else STELLAR_RPC_URL, else the two public testnet endpoints). */
+  rpcUrls: string[];
   friendbotUrl: string;
   /** Where the bot's wallet lists and journal live (a volume on a hosting service). */
   stateDir: string;
@@ -38,8 +42,10 @@ const list = (value: string | undefined): string[] => (value ?? '').split(',').m
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): SenderConfig {
   const xlm = 10_000_000;
+  const rpcUrls = rpcUrlsFrom(env);
   return {
-    rpcUrl: env.STELLAR_RPC_URL ?? 'https://soroban-testnet.stellar.org',
+    rpcUrl: rpcUrls[0] as string,
+    rpcUrls,
     friendbotUrl: env.FRIENDBOT_URL ?? 'https://friendbot.stellar.org',
     stateDir: env.BOT_STATE_DIR ?? './state',
     secretsDir: env.BOT_SECRETS_DIR ?? `${env.BOT_STATE_DIR ?? './state'}/keys`,

@@ -24,7 +24,9 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund --workspace @astro/s
 COPY packages ./packages
 COPY scripts ./scripts
 COPY deployments ./deployments
-# the stacks the bot serves, made from the deployment record
+# the stacks the bot serves, made from the deployment record. The image has no .git (the build context leaves it out), so the commit comes from Railway's
+# variable, which a Dockerfile build sees only when it is declared here.
+ARG RAILWAY_GIT_COMMIT_SHA
 RUN mkdir -p apps/web/src/generated && node scripts/make-app-config.ts
 
 # The data directory is a volume on the host. This image runs as the node user (uid 1000). A hosting volume is owned by root, and the

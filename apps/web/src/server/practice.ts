@@ -1,0 +1,143 @@
+// The server side of the practice controls. Only the route files under app/api/practice import this file, and nothing else in the app
+// does, so the two practice keys (JUMPER_SECRET, DISPENSER_SECRET: environment variables of the hosting service, testnet practice
+// accounts that hold practice money only) cannot reach any page or client file. check-bundle fails the build if a client chunk
+// ever holds anything shaped like a secret key.
+//
+// Every limit comes from the chain (see packages/chain/src/practice.ts), never from memory of this process: an instance that has just
+// started, or a second one, reaches the same answer. One transaction per source account per ledger: each practice account is one source,
+// so two requests that arrive together cannot both send. The second is told "busy" at once (a signed transaction the node does not take
+// is never sent again), instead of a pool of source accounts, which would need more keys on the server and would let two requests
+// pass the same limit check.
+import { Keypair, StrKey } from '@stellar/stellar-sdk';
+import type { xdr } from '@stellar/stellar-sdk';
+import {
+  Chain,
+  FailedOnChain,
+  PRACTICE_LIMITS,
+  READER_ADDRESS,
+  addr,
+  bool,
+  dripToken,
+  i128,
+  judgeDrip,
+  judgeJump,
+  judgeRestore,
+  readDripFacts,
+  readMoveFacts,
+  rpcUrlsFrom,
+  testnetNetwork,
+} from '@astro/chain';
+import type { DripKind, StackConfig, Verdict } from '@astro/chain';
+import { readRuleZero } from '@astro/wallet';
+import { appConfig } from '../lib/config';
+
+export interface PracticeReply {
+  /** HTTP status. */
+  status: number;
+  body: { ok: boolean; what: string; hash?: string; ledger?: number; link?: string; limit?: string; freeInLedgers?: number; pending?: boolean };
+}
+
+const allStacks = (): StackConfig[] => appConfig.stacks as unknown as StackConfig[];
+const txUrl = (hash: string): string => `https://stellar.expert/explorer/testnet/tx/${hash}`;
+
+const reply = (status: number, body: PracticeReply['body']): PracticeReply => ({ status, body });
+const refusal = (verdict: Extract<Verdict, { ok: false }>): PracticeReply => reply(verdict.limit === 'daily ceiling' || verdict.limit === 'per wallet' ? 429 : 409, { ok: false, what: verdict.text, limit: verdict.limit, ...(verdict.freeInLedgers !== undefined ? { freeInLedgers: verdict.freeInLedgers } : {}) });
+
+class Busy extends Error {}
+
+const serverChain = (): Chain => new Chain(testnetNetwork(rpcUrlsFrom(process.env)), { log: () => undefined });
+
+/** The practice key named by `variable`, only if it is the account the deployment record names. A missing or wrong key means the controls are off. */
+function signer(variable: 'JUMPER_SECRET' | 'DISPENSER_SECRET'): Keypair | undefined {
+  const text = process.env[variable]?.trim();
+  const expected = appConfig.practiceControls?.[variable === 'JUMPER_SECRET' ? 'jumper' : 'dispenser'];
+  if (!text || !expected || !StrKey.isValidEd25519SecretSeed(text)) return undefined;
+  const key = Keypair.fromSecret(text);
+  return key.publicKey() === expected ? key : undefined;
+}
+
+const off = (): PracticeReply => reply(503, { ok: false, what: 'The practice controls are switched off on this deployment.', limit: 'off' });
+const unreadable = (): PracticeReply =>
+  reply(503, { ok: false, what: 'The network could not be read just now, so nothing was done. Try again in a few seconds.', limit: 'network' });
+
+/** Sends one contract call from a practice account. Never sends the same signed transaction twice: a transaction the node did not take is a "busy". */
+async function send(chain: Chain, source: Keypair, contract: string, fn: string, args: xdr.ScVal[], label: string): Promise<PracticeReply> {
+  let signed: string | undefined;
+  try {
+    const done = await chain.invoke(source, contract, fn, args, {
+      label,
+      quiet: true,
+      maxFee: PRACTICE_LIMITS.maxFee,
+      retryOnChainFailure: false,
+      onSigned: (hash) => {
+        signed = hash;
+      },
+      onUnsent: () => {
+        throw new Busy();
+      },
+    });
+    return reply(200, { ok: true, what: `${label}: done in ledger ${done.ledger}.`, hash: done.hash, ledger: done.ledger, link: txUrl(done.hash) });
+  } catch (error) {
+    if (error instanceof Busy) return reply(503, { ok: false, what: 'The practice account is busy with another request. Try again in a few seconds. Nothing was sent.', limit: 'busy' });
+    if (error instanceof FailedOnChain) return reply(502, { ok: false, what: `${label}: the transaction failed on the network (${error.hash}). Nothing changed. Try again.`, hash: error.hash, limit: 'failed' });
+    if (signed !== undefined) return reply(202, { ok: false, pending: true, what: `${label}: sent, but not confirmed yet. Look for the transaction below; it may still land.`, hash: signed, link: txUrl(signed) });
+    return unreadable();
+  }
+}
+
+export async function jump(): Promise<PracticeReply> {
+  const key = signer('JUMPER_SECRET');
+  const stack1 = allStacks().find((s) => s.id === 'stack1');
+  if (!key || !stack1?.practiceMarket) return off();
+  const chain = serverChain();
+  let facts;
+  try {
+    facts = await readMoveFacts(chain, stack1, key.publicKey());
+  } catch {
+    return unreadable();
+  }
+  const verdict = judgeJump(facts);
+  if (!verdict.ok) return refusal(verdict);
+  return send(chain, key, stack1.practiceMarket, 'swap', [addr(key.publicKey()), bool(true), i128(PRACTICE_LIMITS.jumpQusd)], 'The practice price was moved up');
+}
+
+export async function restore(): Promise<PracticeReply> {
+  const key = signer('JUMPER_SECRET');
+  const stack1 = allStacks().find((s) => s.id === 'stack1');
+  if (!key || !stack1?.practiceMarket) return off();
+  const chain = serverChain();
+  let facts;
+  try {
+    facts = await readMoveFacts(chain, stack1, key.publicKey());
+  } catch {
+    return unreadable();
+  }
+  const verdict = judgeRestore(facts);
+  if (!verdict.ok) return refusal(verdict);
+  return send(chain, key, stack1.practiceMarket, 'swap', [addr(key.publicKey()), bool(false), i128(facts.displaced)], 'The practice price was put back');
+}
+
+export async function drip(input: unknown): Promise<PracticeReply> {
+  const key = signer('DISPENSER_SECRET');
+  if (!key) return off();
+  const body = (typeof input === 'object' && input !== null ? input : {}) as { wallet?: unknown; stack?: unknown };
+  const wallet = typeof body.wallet === 'string' ? body.wallet.trim() : '';
+  if (!StrKey.isValidContract(wallet)) return reply(400, { ok: false, what: 'That is not a wallet address (it starts with C and is 56 characters).', limit: 'input' });
+  const kind: DripKind | undefined = body.stack === 'stack1' ? 'xlm' : body.stack === 'stack2' ? 'pusdc' : undefined;
+  if (kind === undefined) return reply(400, { ok: false, what: 'Say which stack the funds are for: stack1 (lumens) or stack2 (practice USDC).', limit: 'input' });
+  const chain = serverChain();
+  try {
+    // rule 0 first: only a wallet made of our account code and our passkey verifier, with exactly one signer and no policy, gets anything
+    const rule = await readRuleZero(chain, READER_ADDRESS, wallet);
+    if (!rule.ok) return reply(422, { ok: false, what: `Practice funds go only to a wallet made by this site. ${rule.reason}`, limit: 'wallet' });
+    const token = dripToken(kind, allStacks(), appConfig.network.passphrase);
+    const facts = await readDripFacts(chain, kind, token, key.publicKey(), wallet);
+    const verdict = judgeDrip(facts);
+    if (!verdict.ok) return refusal(verdict);
+    const amount = kind === 'xlm' ? PRACTICE_LIMITS.drip.xlm : PRACTICE_LIMITS.drip.pusdc;
+    const label = kind === 'xlm' ? 'Practice lumens were sent' : 'Practice USDC was sent';
+    return await send(chain, key, token, 'transfer', [addr(key.publicKey()), addr(wallet), i128(amount)], label);
+  } catch {
+    return unreadable();
+  }
+}

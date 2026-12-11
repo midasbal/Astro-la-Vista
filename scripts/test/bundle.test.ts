@@ -19,6 +19,16 @@ test('a secret key shape is flagged anywhere', () => {
   assert.deepEqual(bundleProblems('var a=1'), []);
 });
 
+test('a secret key in a client chunk, in any spelling around it, and the names of the practice key variables, fail the check', () => {
+  const key = 'S' + 'B'.repeat(55);
+  for (const text of [`var k="${key}"`, `k=\`${key}\``, `{key:'${key}'}`, key, `x${key}y`]) assert.equal(bundleProblems(text).length, 1, text);
+  assert.deepEqual(bundleProblems('var k="S' + 'B'.repeat(54) + '"'), [], 'too short is not a key');
+  assert.deepEqual(bundleProblems('var k="S' + 'B'.repeat(57) + '"'), [], 'a longer run of base32 is not a key');
+  assert.ok(clientProblems('const n="JUMPER_SECRET"').length > 0);
+  assert.ok(clientProblems('const n="DISPENSER_SECRET"').length > 0);
+  assert.ok(clientProblems('process.env.JUMPER_SECRET').length > 0);
+});
+
 test('the software passkey is flagged in a bundle', () => {
   assert.equal(bundleProblems('const RELYING_PARTY="example.test"').length, 1);
   assert.equal(bundleProblems('generateKeyPairSync("ec",{namedCurve:"prime256v1"})').length, 1);

@@ -10,12 +10,11 @@
 //   3. practice market the practice market is not stuck away from the reference price (a jump that was never put back)
 //   4. entries        every entry our stacks depend on is there and has at least 30 days left
 //   5. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it)
-// Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URL (default the public testnet node)
-import { Asset, Networks } from '@stellar/stellar-sdk';
-import type { xdr } from '@stellar/stellar-sdk';
-import { KNOWN, READER_ADDRESS, addr, positionOf, readContextFor, sym, u32, vec } from '@astro/chain';
-import type { StackConfig } from '@astro/chain';
-import { DirectChain, livenessAsset, mapLimit, scanArmed, withRetry } from '@astro/sender';
+// Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URLS (comma separated, first is primary) or STELLAR_RPC_URL; default the two public testnet endpoints
+import { Networks } from '@stellar/stellar-sdk';
+import { HEALTH_LIMITS, READER_ADDRESS, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, u32 } from '@astro/chain';
+import type { Check, StackConfig } from '@astro/chain';
+import { DirectChain, mapLimit, scanArmed, withRetry } from '@astro/sender';
 import type { WalletRef } from '@astro/sender';
 
 import { readManifest } from './lib/manifest.ts';
@@ -23,62 +22,21 @@ import { buildAppConfig } from './make-app-config.ts';
 import { collect, daysLeft, readTtls, stackViews } from './ttl-keeper.ts';
 import type { StackView } from './ttl-keeper.ts';
 
-/** The thresholds. Changing one is a decision, so they are here and nowhere else. */
+/** The thresholds. The three about the bot, the keeper and the market are shared with the site (packages/chain/src/health.ts); the others are here. */
 export const LIMITS = {
-  /** The bot's own observation is every 5 minutes (60 ledgers); twice that is the most a live bot can show. */
-  livenessLedgers: 120,
-  /** The keeper observes a reserve again after 600 ledgers and runs hourly (720 ledgers); this allows one missed run. */
-  keeperLedgers: 1200,
-  /** The practice market is stuck when this many consecutive rounds are all this far from the reference price. */
-  marketRounds: 16,
-  marketPercent: 10,
+  ...HEALTH_LIMITS,
   minDays: 30,
   /** A wallet in alarm 3 or 4 with something to take out gets this long before it counts as not rescued. */
   graceSeconds: 90,
 } as const;
 
-export interface Check {
-  name: string;
-  ok: boolean;
-  reason: string;
-}
+// the judges of the three shared checks are the site's too
+export { judgeKeeper, judgeLiveness, judgeMarket };
+
+export type { Check };
 
 const pass = (name: string, reason: string): Check => ({ name, ok: true, reason });
 const fail = (name: string, reason: string): Check => ({ name, ok: false, reason });
-
-/** Check 1, pure. `ledger` is the observer record's ledger, or undefined when there is none. */
-export function judgeLiveness(latest: number, ledger: number | undefined, max: number = LIMITS.livenessLedgers): Check {
-  const name = 'bot alive';
-  if (ledger === undefined) return fail(name, 'the observer has no record of the practice reserve: the bot has never observed it');
-  const age = latest - ledger;
-  if (!Number.isFinite(age) || age > max) return fail(name, `the bot's last observation of the practice reserve is ${age} ledgers old (more than ${max}): the bot is not running`);
-  return pass(name, `the last observation of the practice reserve is ${Math.max(0, age)} ledgers old (limit ${max})`);
-}
-
-/** Check 2, pure. */
-export function judgeKeeper(latest: number, readings: { label: string; ledger: number | undefined }[], max: number = LIMITS.keeperLedgers): Check {
-  const name = 'keeper';
-  if (readings.length === 0) return fail(name, 'no reserve to look at');
-  const never = readings.filter((r) => r.ledger === undefined);
-  if (never.length > 0) return fail(name, `${never.length} reserve(s) were never observed (${never.slice(0, 3).map((r) => r.label).join(', ')})`);
-  const old = readings.filter((r) => latest - (r.ledger as number) > max);
-  if (old.length > 0) return fail(name, `${old.length} of ${readings.length} reserves were last observed more than ${max} ledgers ago (${old.slice(0, 3).map((r) => `${r.label} ${latest - (r.ledger as number)}`).join(', ')}): the keeper is not running`);
-  const oldest = Math.max(...readings.map((r) => latest - (r.ledger as number)));
-  return pass(name, `all ${readings.length} reserves observed within ${oldest} ledgers (limit ${max})`);
-}
-
-/** Percent apart of two prices, of the second. */
-const percentApart = (a: bigint, b: bigint): number => Number(((a > b ? a - b : b - a) * 10_000n) / b) / 100;
-
-/** Check 3, pure. `prices` are the latest rounds, newest first. */
-export function judgeMarket(prices: bigint[], reference: bigint, rounds: number = LIMITS.marketRounds, percent: number = LIMITS.marketPercent): Check {
-  const name = 'practice market';
-  if (reference <= 0n) return fail(name, 'the reference price could not be read');
-  if (prices.length < rounds) return fail(name, `only ${prices.length} rounds of prices could be read, ${rounds} are needed to judge`);
-  const apart = prices.slice(0, rounds).map((price) => percentApart(price, reference));
-  if (apart.every((p) => p > percent)) return fail(name, `the last ${rounds} rounds are all more than ${percent}% from the reference price (now ${apart[0]}%): a jump was not put back`);
-  return pass(name, `the latest round is ${apart[0]}% from the reference price (stuck means more than ${percent}% for ${rounds} rounds)`);
-}
 
 /** A wallet that was disarmed (or whose armed record was removed) leaves no record, so a missing one says nothing about our health. Every other entry must exist. */
 const isArmedRecord = (label: string): boolean => / armed record of /.test(label);
@@ -106,9 +64,6 @@ export function judgeRescues(still: string[], looked: number, unreadable = 0, ex
   return pass(name, `${looked} armed wallets looked at, none in alarm 3 or 4 with something to take out`);
 }
 
-const otherAsset = (symbol: string): xdr.ScVal => vec([sym('Other'), sym(symbol)]);
-const stellarAsset = (id: string): xdr.ScVal => vec([sym('Stellar'), addr(id)]);
-
 interface Context {
   chain: DirectChain;
   manifest: NonNullable<ReturnType<typeof readManifest>>;
@@ -117,33 +72,20 @@ interface Context {
   latest: number;
 }
 
-const stackOf = (ctx: Context, view: StackView): StackConfig | undefined => ctx.stacks.find((s) => s.id === view.stateName);
-
 async function checkLiveness(ctx: Context): Promise<Check> {
-  const view = ctx.views.find((v) => v.stateName === 'stack1');
-  const stack = view ? stackOf(ctx, view) : undefined;
-  const asset = stack ? livenessAsset(stack) : undefined;
-  if (!view || !asset) return fail('bot alive', 'Stack 1 has no XLM reserve recorded');
-  const reading = await ctx.chain.read<{ ledger: number } | null>(view.observer, 'reading', [addr(view.pool), addr(asset)]);
-  return judgeLiveness(ctx.latest, reading?.ledger);
+  return judgeLiveness(ctx.latest, await readLiveness(ctx.chain, ctx.stacks.find((stack) => stack.id === 'stack1')));
 }
 
 async function checkKeeper(ctx: Context): Promise<Check> {
-  const readings: { label: string; ledger: number | undefined }[] = [];
-  for (const view of ctx.views) {
-    const found = await mapLimit(view.reserves, 8, async (asset) => ({ label: `${view.stateName} ${asset.slice(0, 6)}`, ledger: (await ctx.chain.read<{ ledger: number } | null>(view.observer, 'reading', [addr(view.pool), addr(asset)]))?.ledger }));
-    readings.push(...found);
-  }
-  return judgeKeeper(ctx.latest, readings);
+  return judgeKeeper(ctx.latest, await readKeeperReadings(ctx.chain, ctx.stacks));
 }
 
 async function checkMarket(ctx: Context): Promise<Check> {
   const market = ctx.manifest.contracts.practiceMarket?.id;
   if (!market) return fail('practice market', 'the manifest has no practice market');
-  const reference = await ctx.chain.read<{ price: bigint } | null>(KNOWN.reflectorDexFeed, 'lastprice', [stellarAsset(Asset.native().contractId(Networks.TESTNET))]);
-  const prices = await ctx.chain.read<{ price: bigint }[] | null>(market, 'prices', [otherAsset('PRAC'), u32(LIMITS.marketRounds - 1)]);
-  if (!reference || !prices) return fail('practice market', 'the market or the reference feed returned no price');
-  return judgeMarket(prices.map((p) => BigInt(p.price)), BigInt(reference.price));
+  const facts = await readMarketPrices(ctx.chain, market);
+  if (!facts) return fail('practice market', 'the market or the reference feed returned no price');
+  return judgeMarket(facts.prices, facts.reference);
 }
 
 async function armedWallets(ctx: Context): Promise<Map<string, WalletRef[]>> {
@@ -220,8 +162,9 @@ async function attempt(name: string, run: () => Promise<Check>): Promise<Check> 
   }
 }
 
-export async function runChecks(rpcUrl: string): Promise<Check[]> {
-  const chain = new DirectChain({ name: 'testnet', passphrase: Networks.TESTNET, rpcUrl, friendbotUrl: '' });
+export async function runChecks(rpcUrls: string | readonly string[]): Promise<Check[]> {
+  const urls = typeof rpcUrls === 'string' ? [rpcUrls] : [...rpcUrls];
+  const chain = new DirectChain({ name: 'testnet', passphrase: Networks.TESTNET, rpcUrl: urls[0] as string, rpcUrls: urls, friendbotUrl: '' });
   const manifest = readManifest(undefined, Networks.TESTNET);
   if (!manifest) return [fail('setup', 'the deployment record deployments/testnet.json is missing')];
   const config = buildAppConfig(manifest, { commit: 'check-live', builtAt: new Date().toISOString() });
@@ -253,8 +196,7 @@ export const render = (checks: Check[]): string[] => [
 ];
 
 if (import.meta.main) {
-  const rpcUrl = process.env.STELLAR_RPC_URL ?? 'https://soroban-testnet.stellar.org';
-  runChecks(rpcUrl).then(
+  runChecks(rpcUrlsFrom(process.env)).then(
     (checks) => {
       for (const line of render(checks)) console.log(line);
       process.exit(checks.every((c) => c.ok) ? 0 : 1);

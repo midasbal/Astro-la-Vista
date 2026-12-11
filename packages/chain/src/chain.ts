@@ -4,6 +4,7 @@ import { Account, Address, Operation, SorobanDataBuilder, TransactionBuilder, ha
 import type { Transaction } from '@stellar/stellar-sdk';
 import { FailedOnChain, UserError } from './errors.ts';
 import { KNOWN } from './network.ts';
+import { makeServer } from './rpc.ts';
 import type { ChainNetwork } from './network.ts';
 
 /** The account reads simulate as: the all-zero key, which nobody holds and which need not exist (a simulation takes any valid address). */
@@ -188,7 +189,7 @@ export class Chain {
   /** `log` is silent by default; scripts pass `console.log`. `server` and `pause` are for tests. */
   constructor(network: ChainNetwork, options: { server?: rpc.Server; log?: (message: string) => void; pause?: (ms: number) => Promise<void> } = {}) {
     this.network = network;
-    this.server = options.server ?? new rpc.Server(network.rpcUrl);
+    this.server = options.server ?? makeServer(network.rpcUrls !== undefined && network.rpcUrls.length > 0 ? network.rpcUrls : [network.rpcUrl]);
     this.log = options.log ?? (() => {});
     this.pause = options.pause ?? sleep;
   }

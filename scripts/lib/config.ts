@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Networks } from '@stellar/stellar-sdk';
+import { rpcUrlsFrom } from '@astro/chain';
 import { UserError } from './log.ts';
 import { repoRoot } from './paths.ts';
 
@@ -8,7 +9,10 @@ import { repoRoot } from './paths.ts';
 export interface Network {
   name: 'testnet';
   passphrase: string;
+  /** The primary endpoint (the first of `rpcUrls`). */
   rpcUrl: string;
+  /** Every endpoint, primary first (STELLAR_RPC_URLS, else STELLAR_RPC_URL, else the two public testnet endpoints). */
+  rpcUrls: string[];
   /** Read-only, for Blend's published oracle adapter bytecode. */
   mainnetRpcUrl: string;
   friendbotUrl: string;
@@ -28,10 +32,12 @@ function secretsDirOutsideRepo(env: NodeJS.ProcessEnv): string {
 }
 
 export function loadNetwork(env: NodeJS.ProcessEnv = process.env): Network {
+  const rpcUrls = rpcUrlsFrom(env);
   return {
     name: 'testnet',
     passphrase: Networks.TESTNET,
-    rpcUrl: env.STELLAR_RPC_URL ?? 'https://soroban-testnet.stellar.org',
+    rpcUrl: rpcUrls[0] as string,
+    rpcUrls,
     mainnetRpcUrl: env.MAINNET_RPC_URL ?? 'https://rpc.lightsail.network/',
     friendbotUrl: env.FRIENDBOT_URL ?? 'https://friendbot.stellar.org',
     faucetUrl: env.FAUCET_URL ?? 'https://ewqw4hx7oa.execute-api.us-east-1.amazonaws.com',

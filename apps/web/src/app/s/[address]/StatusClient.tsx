@@ -7,6 +7,7 @@ import type { PoolStatus } from '@astro/wallet';
 import { explorerUrl, makeChain, poolRead, stackIds } from '../../../lib/client.ts';
 import type { StackId } from '../../../lib/client.ts';
 import { priceText } from '../../../lib/format.ts';
+import { PracticePanel } from '../../w/PracticePanel.tsx';
 import { StackSwitch } from '../../w/StackSwitch.tsx';
 import { messageOf } from '../../w/useAction.ts';
 
@@ -157,6 +158,7 @@ export function StatusClient({ address, initialStack }: { address: string; initi
           </p>
         </>
       )}
+      <PracticePanel address={address} stack={stack} {...(stack === 'stack1' && alarm !== undefined ? { alarm } : {})} onWatch={() => void load()} />
     </section>
   );
 }

@@ -28,17 +28,108 @@ export interface Logger {
   log(event: EventName, fields?: Fields): void;
 }
 
+/** `CBJKLM...XYZ`: the start and the end of an address, for a sentence. The full address stays in its own field. */
+export const short = (value: string | number | bigint | boolean | undefined): string => {
+  const text = String(value ?? '?');
+  return text.length > 12 ? `${text.slice(0, 4)}...${text.slice(-3)}` : text;
+};
+
+const lumens = (stroops: string | number | bigint | boolean | undefined): string => {
+  if (stroops === undefined) return '? lumens';
+  const n = Number(stroops);
+  return Number.isFinite(n) ? `${(n / 1e7).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')} lumens` : String(stroops);
+};
+
+type Clean = Record<string, string | number | boolean>;
+
+/** The level Railway shows: errors are errors, things the bot declined or retried are warnings, the rest is information. */
+export function levelOf(event: EventName): 'info' | 'warn' | 'error' {
+  if (event === 'error') return 'error';
+  if (event === 'refused' || event === 'retry' || event === 'budget' || event === 'no-source' || event === 'overflow' || event === 'dropped' || event === 'skip-busy') return 'warn';
+  return 'info';
+}
+
+/**
+ * One plain sentence for a line, built only from what the fields mean. Railway shows this as the line's text (its field named `message`);
+ * every other field stays as it is.
+ */
+export function describe(event: EventName, f: Clean): string {
+  const on = f.stack !== undefined ? ` on ${String(f.stack)}` : '';
+  const who = f.wallet !== undefined ? `wallet ${short(f.wallet)}${f.rule !== undefined ? ` rule ${String(f.rule)}` : ''}` : 'a wallet';
+  const at = f.ledger !== undefined ? ` at ledger ${String(f.ledger)}` : '';
+  const why = f.reason !== undefined ? `: ${String(f.reason)}` : '';
+  switch (event) {
+    case 'start':
+      return `service started, ${String(f.count ?? 0)} wallets served${f.reason !== undefined ? ` (${String(f.reason)})` : ''}`;
+    case 'stop':
+      return 'service stopped';
+    case 'shutdown':
+      return `shutting down${why}`;
+    case 'heartbeat':
+      return `heartbeat, ${String(f.count ?? 0)} wallets watched, ${String(f.delta ?? '?')} paying accounts free, ${lumens(f.fee)} spent in the last day`;
+    case 'keys':
+      return f.source !== undefined ? `paying account ${short(f.source)}` : `paying accounts: ${String(f.count ?? 0)}${why}`;
+    case 'alarm':
+      return `alarm ${String(f.alarm)} read for ${who}${on}${at}`;
+    case 'skip-busy':
+      return `${who} is still being handled, skipped${at}`;
+    case 'no-source':
+      return `no free paying account for ${who}${on}${why}`;
+    case 'budget':
+      return `budget stopped a send for ${who}${on}${why}`;
+    case 'observe':
+      return `observing reserve ${short(f.asset)} before exiting ${who}${on}`;
+    case 'cleared':
+      return `alarm gone after observing, nothing to exit for ${who}${on}`;
+    case 'nothing':
+      return `nothing to exit for ${who}${on}${why}`;
+    case 'sized':
+      return `exit sized for ${who}${on}: ${f.amount !== undefined ? `${lumens(f.amount)} of ` : ''}reserve ${short(f.asset)}`;
+    case 'prepared':
+      return `exit prepared for ${who}${on}, fee about ${lumens(f.fee)}`;
+    case 'ticket':
+      return `exit for ${who}${on} needs the policy's ticket, asked for it`;
+    case 'sent':
+      return `exit sent for ${who}${on}, transaction ${short(f.hash)}`;
+    case 'landed':
+      return `exit landed for ${who}${on}${f.delta !== undefined ? `, ${String(f.delta)} ledgers after the alarm was read` : ''}, transaction ${short(f.hash)}, fee ${lumens(f.fee)}`;
+    case 'refused':
+      return `exit refused for ${who}${on}${why}`;
+    case 'retry':
+      return `exit for ${who}${on} will be tried again${why}`;
+    case 'recovered':
+      return `${who} had an exit in the air before the restart (transaction ${short(f.hash)}), waiting for it`;
+    case 'admitted':
+      return `${who} admitted${on}${at}`;
+    case 'dropped':
+      return `${who} dropped${on}${why}`;
+    case 'overflow':
+      return `${String(f.count ?? 0)} armed wallets beyond the cap are not served${on}`;
+    case 'liveness':
+      return `proof of life written${on}${at}, reserve ${short(f.asset)}`;
+    case 'keeper':
+      return `keeper ${String(f.reason ?? '')}${f.ms !== undefined ? ` (${Math.round(Number(f.ms) / 1000)} s)` : ''}`;
+    case 'error':
+      return `error${f.wallet !== undefined ? ` for ${who}` : ''}${on}${at}${why}`;
+    case 'tick':
+    case 'idle':
+      return `${event}${on}${at}`;
+  }
+}
+
 export function makeLogger(sink: Sink = (line) => console.log(line), now: () => Date = () => new Date()): Logger {
   const allowed = new Set<string>(FIELDS);
   const events = new Set<string>(EVENTS);
   return {
     log(event, fields = {}) {
       if (!events.has(event)) throw new Error(`Unknown log event ${String(event)}.`);
-      const line: Record<string, string | number | boolean> = { t: now().toISOString(), event };
+      const kept: Clean = {};
       for (const [name, value] of Object.entries(fields)) {
         if (value === undefined || !allowed.has(name)) continue;
-        line[name] = clean(value);
+        kept[name] = clean(value);
       }
+      // `level` and `message` are the two names Railway reads; the rest of the line is unchanged
+      const line: Record<string, string | number | boolean> = { t: now().toISOString(), level: levelOf(event), event, message: String(clean(describe(event, kept))), ...kept };
       sink(JSON.stringify(line));
     },
   };

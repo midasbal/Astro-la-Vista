@@ -3,9 +3,11 @@
 // environment file. The output is gitignored and made again by every build and every dev start.
 //
 // Usage: node scripts/make-app-config.ts [--out path]
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { UserError } from './lib/log.ts';
+import { StrKey } from '@stellar/stellar-sdk';
+import { DEFAULT_RPC_URLS } from '@astro/chain';
 import type { StackConfig } from '@astro/chain';
 import { readManifest, type Manifest } from './lib/manifest.ts';
 import { repoRoot } from './lib/paths.ts';
@@ -20,9 +22,11 @@ export interface BuildInfo {
 export type { StackConfig };
 
 export interface AppConfig {
-  network: { name: string; passphrase: string; rpc: string };
+  network: { name: string; passphrase: string; rpc: string; rpcs: string[] };
   build: BuildInfo;
   stacks: StackConfig[];
+  /** The two practice accounts the site's server signs with: public keys only, so the page can read their state from the chain. */
+  practiceControls?: { jumper: string; dispenser: string };
 }
 
 /** Token symbol to contract address, copied entry by entry; anything that is not a contract address stops the build. */
@@ -43,7 +47,54 @@ export function contractAssets(source: Record<string, string>): Record<string, s
   return out;
 }
 
-export const RPC_URL = 'https://soroban-testnet.stellar.org';
+export const RPC_URL = DEFAULT_RPC_URLS[0] as string;
+
+const SHA = /^[0-9a-f]{40}$/;
+
+/**
+ * The commit a checkout is at, read from the files of `.git` (HEAD, the branch's ref, packed refs); no git program is run. Undefined when
+ * there is no `.git`, or it is not readable as a commit. A `.git` file that points elsewhere (a worktree) is followed.
+ */
+export function commitFromGit(root: string): string | undefined {
+  try {
+    let gitDir = join(root, '.git');
+    if (!existsSync(gitDir)) return undefined;
+    if (statSync(gitDir).isFile()) {
+      const pointer = /^gitdir:\s*(.+)$/m.exec(readFileSync(gitDir, 'utf8'))?.[1]?.trim();
+      if (pointer === undefined) return undefined;
+      gitDir = isAbsolute(pointer) ? pointer : resolve(root, pointer);
+    }
+    const head = readFileSync(join(gitDir, 'HEAD'), 'utf8').trim();
+    if (SHA.test(head)) return head;
+    const ref = /^ref:\s*(.+)$/.exec(head)?.[1]?.trim();
+    if (ref === undefined || ref.includes('..')) return undefined;
+    const loose = join(gitDir, ref);
+    if (existsSync(loose)) {
+      const value = readFileSync(loose, 'utf8').trim();
+      if (SHA.test(value)) return value;
+    }
+    const packed = join(gitDir, 'packed-refs');
+    if (existsSync(packed)) {
+      for (const line of readFileSync(packed, 'utf8').split('\n')) {
+        const [sha, name] = line.trim().split(' ');
+        if (name === ref && sha !== undefined && SHA.test(sha)) return sha;
+      }
+    }
+  } catch {
+    // an unreadable .git says nothing; the next source is tried
+  }
+  return undefined;
+}
+
+/** The commit shown on the site, first of: the checkout's own, Vercel's variable, Railway's variable, a plain statement. */
+export function pickCommit(root: string, env: NodeJS.ProcessEnv = process.env): string {
+  const fromEnv = (name: string): string | undefined => {
+    const value = env[name]?.trim();
+    return value !== undefined && /^[0-9a-f]{7,40}$/i.test(value) ? value : undefined;
+  };
+  const found = commitFromGit(root) ?? fromEnv('VERCEL_GIT_COMMIT_SHA') ?? fromEnv('RAILWAY_GIT_COMMIT_SHA');
+  return found !== undefined ? found.slice(0, 12) : 'local build (no commit id)';
+}
 
 /** Picks the public fields. Every field is named here; nothing is copied wholesale. */
 export function buildAppConfig(manifest: Manifest, build: BuildInfo): AppConfig {
@@ -62,6 +113,7 @@ export function buildAppConfig(manifest: Manifest, build: BuildInfo): AppConfig 
       ...(manifest.contracts['observer'] !== undefined ? { observer: manifest.contracts['observer'].id } : {}),
       ...(helper !== undefined ? { helper } : {}),
       ...(practice.adapter !== undefined ? { adapter: practice.adapter.id } : {}),
+      ...(manifest.contracts['practiceMarket'] !== undefined ? { practiceMarket: manifest.contracts['practiceMarket'].id } : {}),
       assets: contractAssets(practice.assets),
       reserves: pick(practice.pool?.reserves),
     });
@@ -89,10 +141,14 @@ export function buildAppConfig(manifest: Manifest, build: BuildInfo): AppConfig 
   }
   // every address a stack carries is a contract address, whichever field it is in
   for (const stack of stacks) {
-    contractAddresses({ backstop: stack.backstop, ...(stack.pool ? { pool: stack.pool } : {}), ...(stack.policy ? { policy: stack.policy } : {}), ...(stack.observer ? { observer: stack.observer } : {}), ...(stack.helper ? { helper: stack.helper } : {}), ...(stack.adapter ? { adapter: stack.adapter } : {}), ...(stack.comet ? { comet: stack.comet } : {}) });
+    contractAddresses({ backstop: stack.backstop, ...(stack.pool ? { pool: stack.pool } : {}), ...(stack.policy ? { policy: stack.policy } : {}), ...(stack.observer ? { observer: stack.observer } : {}), ...(stack.helper ? { helper: stack.helper } : {}), ...(stack.adapter ? { adapter: stack.adapter } : {}), ...(stack.practiceMarket ? { practiceMarket: stack.practiceMarket } : {}), ...(stack.comet ? { comet: stack.comet } : {}) });
     contractAddresses(Object.fromEntries(stack.reserves.map((reserve, i) => [`reserve ${i}`, reserve.asset])));
   }
-  return { network: { name: manifest.network, passphrase: manifest.passphrase, rpc: RPC_URL }, build, stacks };
+  const controls = manifest.practiceControls;
+  if (controls !== undefined) {
+    for (const [name, key] of Object.entries(controls)) if (!StrKey.isValidEd25519PublicKey(key)) throw new UserError(`The practice account ${name} in the deployment record is not a public account key.`);
+  }
+  return { network: { name: manifest.network, passphrase: manifest.passphrase, rpc: RPC_URL, rpcs: [...DEFAULT_RPC_URLS] }, ...(controls !== undefined ? { practiceControls: { jumper: controls.jumper, dispenser: controls.dispenser } } : {}), build, stacks };
 }
 
 export function main(argv: string[]): void {
@@ -101,8 +157,9 @@ export function main(argv: string[]): void {
   if (out === undefined) throw new UserError('--out needs a path');
   const manifest = readManifest();
   if (manifest === undefined) throw new UserError('deployments/testnet.json is missing');
-  // Vercel sets this for every build; a local build says so plainly instead of guessing.
-  const commit = process.env['VERCEL_GIT_COMMIT_SHA']?.slice(0, 12) ?? 'local build (no commit id)';
+  // the checkout's own commit (read from the files of .git, never by running git), then Vercel's variable, then Railway's (a Dockerfile build
+  // sees it only through an ARG line), then a plain statement
+  const commit = pickCommit(repoRoot);
   const config = buildAppConfig(manifest, { commit, builtAt: new Date().toISOString() });
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, `${JSON.stringify(config, null, 2)}\n`);
