@@ -195,3 +195,26 @@ test('friendbot is not asked again for an account that already exists, and a fai
     globalThis.fetch = real;
   }
 });
+
+test('read is one simulation with no account lookup, and matches view on the same answer', async () => {
+  const { chain, calls } = fakeChain({});
+  let lookups = 0;
+  const server = chain.server as unknown as { getAccount: (a: string) => Promise<unknown> };
+  const original = server.getAccount;
+  server.getAccount = async (address: string) => {
+    lookups += 1;
+    return original(address);
+  };
+  const viaRead = await chain.read('CDPZYS4SK6IWPSVKSYKYCONFSOOOFRJOLSFUEYDNE5BBBDWDDYBDYCQU', 'alarm');
+  assert.deepEqual([calls.simulations, lookups], [1, 0]);
+  const viaView = await chain.view('GDHAIQG7NOPEWMNFGE3JG3WISL5LI5LBUOQHMJV3FDVLFUKJ5QSEMN27', 'CDPZYS4SK6IWPSVKSYKYCONFSOOOFRJOLSFUEYDNE5BBBDWDDYBDYCQU', 'alarm');
+  assert.deepEqual(viaRead, viaView);
+  assert.deepEqual([calls.simulations, lookups], [2, 1]);
+});
+
+test('onSent is told the hash once the network has accepted the transaction, before it is waited for', async () => {
+  const { chain, calls } = fakeChain({});
+  const seen: Array<[string, number]> = [];
+  await chain.send(countingSource(calls), op(), { onSent: (hash) => seen.push([hash, calls.polls]) });
+  assert.deepEqual(seen, [['h1', 0]]);
+});

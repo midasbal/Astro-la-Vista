@@ -1,0 +1,17 @@
+{
+  "name": "@astro/sender",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@astro/chain": "0.1.0",
+    "@astro/wallet": "0.1.0",
+    "@stellar/stellar-sdk": "17.5.0"
+  }
+}

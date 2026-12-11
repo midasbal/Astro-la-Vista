@@ -12,7 +12,7 @@
     "node": "26.x"
   },
   "scripts": {
-    "typecheck": "npm run make-app-config && tsc --noEmit -p scripts && tsc --noEmit -p packages/chain && tsc --noEmit -p packages/wallet && npm run typecheck -w @astro/web",
+    "typecheck": "npm run make-app-config && tsc --noEmit -p scripts && tsc --noEmit -p packages/chain && tsc --noEmit -p packages/wallet && tsc --noEmit -p packages/sender && npm run typecheck -w @astro/web",
     "test:scripts": "npm test -w @astro/scripts",
     "deploy-contracts": "node scripts/deploy-contracts.ts",
     "setup-practice": "node scripts/setup-practice.ts",
@@ -23,7 +23,7 @@
     "check-blend-deployment": "node scripts/check-blend-deployment.ts",
     "ttl-keeper": "node scripts/ttl-keeper.ts",
     "keeper": "node scripts/keeper.ts",
-    "test:packages": "npm test -w @astro/chain -w @astro/wallet",
+    "test:packages": "npm test -w @astro/chain -w @astro/wallet -w @astro/sender",
     "make-app-config": "node scripts/make-app-config.ts",
     "check-site": "node scripts/check-site.ts",
     "build:web": "npm run build -w @astro/web"

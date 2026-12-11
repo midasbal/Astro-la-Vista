@@ -9,3 +9,4 @@ export * from './pool.ts';
 export * from './settle.ts';
 export * from './createflow.ts';
 export * from './messages.ts';
+export * from './stranger.ts';

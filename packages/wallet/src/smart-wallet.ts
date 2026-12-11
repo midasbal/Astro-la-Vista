@@ -14,7 +14,7 @@ const hexToBytes = (hex: string): Uint8Array => Uint8Array.from(hex.match(/../g)
  * The address an authorization entry is for, or undefined for the transaction's own account. Any kind of credentials this code does not
  * understand is refused: an entry left unsigned by mistake would fail later and say nothing useful now.
  */
-function holderOf(entry: xdr.SorobanAuthorizationEntry): string | undefined {
+export function holderOf(entry: xdr.SorobanAuthorizationEntry): string | undefined {
   const credentials = entry.credentials;
   if (credentials.type === 'sorobanCredentialsAddress') return Address.fromScAddress(credentials.address.address).toString();
   if (credentials.type === 'sorobanCredentialsAddressV2') return Address.fromScAddress(credentials.addressV2.address).toString();
@@ -22,9 +22,9 @@ function holderOf(entry: xdr.SorobanAuthorizationEntry): string | undefined {
   throw new UserError('This call needs a kind of authorization this wallet does not handle. Nothing was signed.');
 }
 
-const countInvocations = (invocation: xdr.SorobanAuthorizedInvocation): number => 1 + invocation.subInvocations.reduce((sum, sub) => sum + countInvocations(sub), 0);
+export const countInvocations = (invocation: xdr.SorobanAuthorizedInvocation): number => 1 + invocation.subInvocations.reduce((sum, sub) => sum + countInvocations(sub), 0);
 
-const hostFunction = (contractId: string, fn: string, args: xdr.ScVal[]): xdr.HostFunction =>
+export const hostFunction = (contractId: string, fn: string, args: xdr.ScVal[]): xdr.HostFunction =>
   xdr.HostFunction.hostFunctionTypeInvokeContract(new xdr.InvokeContractArgs({ contractAddress: new Address(contractId).toScAddress(), functionName: fn, args }));
 
 /** The account's signer record for a passkey: the verifier contract and the key (the raw public key followed by the credential id). */
@@ -42,9 +42,9 @@ export interface WalletTx extends TxResult {
 
 /** Tries a call at most this many times when it fails on chain after a clean simulation; each try signs again. */
 /** The bid the pipeline adds to the resource fee. */
-const INCLUSION_BID = 100_000;
+export const INCLUSION_BID = 100_000;
 /** How many ledgers (about five seconds each, so about two minutes) a passkey signature on an authorization entry stays valid. */
-const SIGNATURE_LEDGERS = 24;
+export const SIGNATURE_LEDGERS = 24;
 /**
  * When the caller names a stack, the helper, pool, asset and policy must all be that stack's own: a pool of one stack with the policy
  * of the other is refused before anything is signed. (The browser flows always pass the stack.)

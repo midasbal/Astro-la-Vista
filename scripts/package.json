@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@astro/chain": "0.1.0",
+    "@astro/sender": "0.1.0",
     "@stellar/stellar-sdk": "17.5.0"
   }
 }

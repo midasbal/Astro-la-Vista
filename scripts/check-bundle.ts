@@ -86,6 +86,9 @@ export function isNodeModule(specifier: string): boolean {
   return builtinModules.includes(base) && !specifier.startsWith('.');
 }
 
+/** The bot library: it reads files and keys, so it must never be imported by the site or by another package. */
+const NODE_ONLY = 'packages/sender/';
+
 /** Sources outside the host file that spell the canonical host or pin a relying party id. */
 export function sourceProblems(root: string): string[] {
   const problems: string[] = [];
@@ -100,7 +103,11 @@ export function sourceProblems(root: string): string[] {
     if (rel !== 'packages/chain/src/host.ts' && text.includes(host)) problems.push(`${rel}: spells the canonical host`);
     if (rel !== 'packages/chain/src/host.ts' && /\brpId\s*:\s*['"`]/.test(text)) problems.push(`${rel}: pins an rpId literal`);
     if (rel !== SOFT_SIGNER) for (const specifier of importsOf(text)) {
-      if (isNodeModule(specifier)) problems.push(`${rel}: imports a Node module (${specifier}); the file may reach the browser`);
+      // the bot library runs on a server only; what keeps it out of the browser is that nothing but scripts imports it (checked below)
+      if (specifier === '@astro/sender' && !rel.startsWith(NODE_ONLY)) problems.push(`${rel}: imports the bot library, which is for servers only`);
+      else if (isNodeModule(specifier)) {
+        if (!rel.startsWith(NODE_ONLY)) problems.push(`${rel}: imports a Node module (${specifier}); the file may reach the browser`);
+      }
       else if (/(^|\/)soft(\.[cm]?[jt]s)?$|@astro\/wallet\/soft/.test(specifier) && !rel.endsWith('.test.ts')) problems.push(`${rel}: imports the software passkey signer`);
       else if (/(^|\/)scripts\/|^@astro\/scripts(\/|$)/.test(specifier) || (rel.startsWith('apps/') || rel.startsWith('packages/')) && /(^|\/)scripts\//.test(specifier)) problems.push(`${rel}: imports code from scripts/ (it uses Node modules and reads secrets)`);
     }

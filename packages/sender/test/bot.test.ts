@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Keypair, StrKey, nativeToScVal, xdr } from '@stellar/stellar-sdk';
+import { KNOWN } from '@astro/chain';
+import type { StackConfig } from '@astro/chain';
+import { StackRun } from '../src/bot.ts';
+import { Budget } from '../src/budget.ts';
+import { Engine } from '../src/engine.ts';
+import type { Backend } from '../src/engine.ts';
+import { memoryJournal } from '../src/journal.ts';
+import { makeLogger } from '../src/log.ts';
+import { sourceOf } from '../src/keys.ts';
+import { SourcePool } from '../src/sources.ts';
+
+const acct = (n: number): string => StrKey.encodeContract(Buffer.from(n.toString(16).padStart(64, '0'), 'hex'));
+const POOL = acct(900);
+const ASSET = acct(901);
+const POLICY = acct(902);
+const stack = { id: 'stack1', label: 'x', pool: POOL, backstop: acct(903), policy: POLICY, observer: acct(904), assets: { A: ASSET }, reserves: [] } as unknown as StackConfig;
+
+interface Fake extends Backend {
+  codeCalls: number;
+  code: (account: string) => string;
+  armed: (account: string) => 'not-installed' | { pool: string; guarded: string[] } | Error;
+  value: (account: string) => bigint;
+}
+
+function backend(): Fake {
+  const fake = {
+    codeCalls: 0,
+    code: () => KNOWN.accountWasmHash,
+    armed: () => ({ pool: POOL, guarded: [ASSET] }),
+    value: () => 100_000_000n,
+    async latestLedger() {
+      return 1000;
+    },
+    async codeOf(account: string) {
+      fake.codeCalls += 1;
+      return fake.code(account);
+    },
+    async armedOf(ref: { account: string }) {
+      const result = fake.armed(ref.account);
+      if (result instanceof Error) throw result;
+      return result;
+    },
+    async alarmOf() {
+      return 0;
+    },
+    async positionOf(_pool: string, wallet: string) {
+      return { value: fake.value(wallet), withdrawable: 1_000_000_000n };
+    },
+    async ticketFor() {
+      return undefined;
+    },
+    async prepareExit() {
+      throw new Error('not used');
+    },
+    async observe() {},
+    async txStatus() {
+      return 'unknown' as const;
+    },
+  } as Fake;
+  return fake;
+}
+
+const armedEvent = (account: string, rule: number, ledger: number) => ({ ledger, topic: [xdr.ScVal.scvSymbol('armed'), nativeToScVal(account, { type: 'address' }), nativeToScVal(rule, { type: 'u32' })] });
+
+function run(fake: Fake, events: Array<ReturnType<typeof armedEvent>>, cap = 100) {
+  const dir = mkdtempSync(join(tmpdir(), 'bot-'));
+  const lines: string[] = [];
+  const logger = makeLogger((line) => lines.push(line), () => new Date(0));
+  const engine = new Engine({ backend: fake, sources: new SourcePool([sourceOf(Keypair.random())], 1), budget: new Budget({ hour: 1e9, day: 1e9, perWalletPerHour: 99 }), journal: memoryJournal(), logger, stack: 'stack1', pause: async () => undefined });
+  const source = {
+    latestLedger: async () => 1000,
+    server: { getHealth: async () => ({ oldestLedger: 1 }), getEvents: async () => ({ events, cursor: `${(BigInt(1000) << 32n).toString()}-1`, latestLedger: 1000 }) },
+  } as never;
+  const listPath = join(dir, 'w.json');
+  const stackRun = new StackRun({ stack, backend: fake, engine, listPath, events: source, cap });
+  return { stackRun, logger, lines, listPath };
+}
+
+test('hundreds of junk wallets (wrong code) are checked once, never served, never written to the list, and do not hide a real one', async () => {
+  const fake = backend();
+  const junk = new Set<string>();
+  const events = [] as Array<ReturnType<typeof armedEvent>>;
+  for (let i = 1; i <= 700; i++) {
+    events.push(armedEvent(acct(i), 1, 100 + i));
+    junk.add(acct(i));
+  }
+  events.push(armedEvent(acct(5000), 1, 900));
+  fake.code = (account) => (junk.has(account) ? 'aa'.repeat(32) : KNOWN.accountWasmHash);
+  const { stackRun, logger, listPath } = run(fake, events);
+  await stackRun.discover(logger, 1000);
+  assert.deepEqual(stackRun.served.map((w) => w.account), [acct(5000)]);
+  const calls = fake.codeCalls;
+  await stackRun.discover(logger, 1010);
+  assert.equal(fake.codeCalls - calls, 0, 'wallets already refused are not checked again until a full rescan');
+  assert.ok(!readFileSync(listPath, 'utf8').includes(acct(1)));
+});
+
+test('a wallet whose reads keep failing is set aside after five tries and not kept for ever', async () => {
+  const fake = backend();
+  fake.armed = () => new Error('503 Service Unavailable');
+  const { stackRun, logger } = run(fake, [armedEvent(acct(1), 1, 100)]);
+  for (let i = 0; i < 5; i++) await stackRun.discover(logger, 1000 + i);
+  const calls = fake.codeCalls;
+  await stackRun.discover(logger, 1010);
+  assert.equal(fake.codeCalls, calls, 'set aside: no more reads');
+  assert.equal(stackRun.served.length, 0);
+});
+
+test('a disarmed wallet gives up its slot, and dust positions do not rank above a real one when the cap is small', async () => {
+  const fake = backend();
+  const events = [] as Array<ReturnType<typeof armedEvent>>;
+  for (let i = 1; i <= 4; i++) events.push(armedEvent(acct(i), 1, 100 + i));
+  events.push(armedEvent(acct(10), 1, 900));
+  fake.value = (account) => (account === acct(10) ? 500_000_000n : 1n);
+  const { stackRun, logger } = run(fake, events, 2);
+  await stackRun.discover(logger, 1000);
+  await stackRun.checkPositions(logger, 1000);
+  assert.ok(stackRun.served.some((w) => w.account === acct(10)), 'the real wallet is served although it was seen last');
+  assert.equal(stackRun.served.length, 2);
+  fake.armed = (account) => (account === acct(10) ? 'not-installed' : { pool: POOL, guarded: [ASSET] });
+  await stackRun.checkPositions(logger, 1012);
+  assert.ok(!stackRun.served.some((w) => w.account === acct(10)), 'disarmed: dropped');
+});

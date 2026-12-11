@@ -81,3 +81,19 @@ test('client check: Buffer use, other environment variables and secret location 
   assert.equal(clientProblems('const p="/root/astro-secrets/fee-payer.key"').length >= 3, true);
   assert.equal(clientProblems('{node:d,offset:b}').length, 0);
 });
+
+test('the bot library may use Node modules, but nothing in the site or another package may import it', () => {
+  const root = mkdtempSync(join(tmpdir(), 'bundle-sender-'));
+  const write = (rel: string, text: string): void => {
+    mkdirSync(join(root, rel, '..'), { recursive: true });
+    writeFileSync(join(root, rel), text);
+  };
+  write('packages/sender/src/keys.ts', "import { readFileSync } from 'node:fs';\nimport { x } from '@astro/chain';\n");
+  write('apps/web/src/ok.ts', "import { x } from '@astro/chain';\n");
+  assert.deepEqual(sourceProblems(root), []);
+  write('apps/web/src/bad.ts', "import { StackRun } from '@astro/sender';\n");
+  write('packages/wallet/src/bad2.ts', "import { Engine } from '@astro/sender';\n");
+  const found = sourceProblems(root).join('\n');
+  assert.match(found, /apps\/web\/src\/bad.ts: imports the bot library/);
+  assert.match(found, /packages\/wallet\/src\/bad2.ts: imports the bot library/);
+});

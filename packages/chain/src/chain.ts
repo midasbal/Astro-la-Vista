@@ -6,6 +6,9 @@ import { FailedOnChain, UserError } from './errors.ts';
 import { KNOWN } from './network.ts';
 import type { ChainNetwork } from './network.ts';
 
+/** The account reads simulate as: the all-zero key, which nobody holds and which need not exist (a simulation takes any valid address). */
+const READER_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Whoever pays for and signs a transaction as its source: a `Keypair` satisfies this, so does a throwaway key in a browser. */
@@ -157,6 +160,8 @@ export interface SendOptions {
   /** If given, an archived entry the transaction needs is restored only when this says it is ours; otherwise the call stops and names the problem. */
   allowRestore?: (key: xdr.LedgerKey) => boolean;
   quiet?: boolean;
+  /** Called with the transaction hash as soon as the network has accepted the transaction, before it is waited for (a journal records it). */
+  onSent?: (hash: string) => void;
 }
 
 const DEFAULT_MAX_FEE = 50_000_000;
@@ -227,6 +232,23 @@ export class Chain {
     return sim;
   }
 
+  /**
+   * Simulates one operation with one request: sequence 0 and no account lookup, as `source` (default: the all-zero key, which need not
+   * exist). The network simulates as any valid address, so a read or a recording needs no account of ours. `simulate` is the general form.
+   */
+  async simulateDirect(op: xdr.Operation, source: string = READER_ADDRESS): Promise<rpc.Api.SimulateTransactionSuccessResponse | rpc.Api.SimulateTransactionRestoreResponse> {
+    const sim = await this.server.simulateTransaction(this.build(source, '0', op, '100'));
+    if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error, sim);
+    return sim;
+  }
+
+  /** Reads a contract function with one request (see `simulateDirect`). For loops that read many times a ledger; `view` is the general form. */
+  async read<T = unknown>(contract: string, fn: string, args: xdr.ScVal[] = []): Promise<T> {
+    const sim = await this.simulateDirect(Operation.invokeContractFunction({ contract, function: fn, args }));
+    if (!('result' in sim) || !sim.result) throw new UserError(`${fn} on ${contract} returned nothing`);
+    return scValToNative(sim.result.retval) as T;
+  }
+
   /** Reads a contract function without sending anything. */
   async view<T = unknown>(source: string, contract: string, fn: string, args: xdr.ScVal[] = []): Promise<T> {
     const sim = await this.simulate(source, Operation.invokeContractFunction({ contract, function: fn, args }));
@@ -276,6 +298,7 @@ export class Chain {
         continue;
       }
       if (sent.status === 'ERROR') throw new UserError(`${options.label ?? 'Transaction'} was rejected: ${rejection}`);
+      options.onSent?.(sent.hash);
       const done = await this.server.pollTransaction(sent.hash, { attempts: 60 });
       if (done.status === rpc.Api.GetTransactionStatus.FAILED && options.retryOnChainFailure === false) throw new FailedOnChain(options.label ?? 'Transaction', sent.hash);
       if (done.status === rpc.Api.GetTransactionStatus.FAILED && attempt < 2) {
