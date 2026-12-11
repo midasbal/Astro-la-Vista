@@ -25,3 +25,10 @@ evidence/
 *~
 .DS_Store
 Thumbs.db
+
+# web app: build output, Vercel link, generated config, type cache
+.next/
+.vercel/
+apps/web/src/generated/
+*.tsbuildinfo
+next-env.d.ts

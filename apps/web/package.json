@@ -1,0 +1,25 @@
+{
+  "name": "@astro/web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "config": "node ../../scripts/make-app-config.ts",
+    "dev": "npm run config && next dev",
+    "build": "npm run config && next build && node ../../scripts/check-bundle.ts",
+    "start": "next start",
+    "typecheck": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "@astro/chain": "0.1.0",
+    "@astro/wallet": "0.1.0",
+    "@stellar/stellar-sdk": "17.5.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0"
+  }
+}

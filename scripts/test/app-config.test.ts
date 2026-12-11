@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { readManifest } from '../lib/manifest.ts';
+import { buildAppConfig, contractAssets } from '../make-app-config.ts';
+
+const build = { commit: 'abc123', builtAt: '2026-12-11T00:00:00.000Z' };
+
+test('the generated config has public fields only: no secret-shaped string anywhere', () => {
+  const manifest = readManifest();
+  assert.ok(manifest);
+  const text = JSON.stringify(buildAppConfig(manifest, build));
+  assert.ok(!/\bS[A-Z2-7]{55}\b/.test(text), 'stellar secret key shape');
+  assert.ok(!/-----BEGIN/.test(text));
+});
+
+test('the config names the fields it carries and no account of ours that holds keys', () => {
+  const manifest = readManifest();
+  assert.ok(manifest);
+  const config = buildAppConfig(manifest, build);
+  assert.deepEqual(config.stacks.map((s) => s.id), ['stack1', 'stack2']);
+  const text = JSON.stringify(config);
+  // operator, pool admin, trader, fee payer and the Stack 2 accounts are server-side roles; none belongs in the page
+  for (const address of [manifest.practice?.operator, manifest.practice?.poolAdmin, manifest.practice?.trader, manifest.practice?.feePayer, ...Object.values(manifest.stack2?.accounts ?? {})]) {
+    assert.ok(address !== undefined && !text.includes(address), `a role account is in the config: ${address?.slice(0, 6)}`);
+  }
+  assert.equal(config.stacks[1]?.run, manifest.stack2?.run);
+  assert.equal(config.stacks[0]?.pool, manifest.practice?.pool?.id);
+  assert.equal(config.network.passphrase, manifest.passphrase);
+});
+
+test('the generator reads the manifest only: it never mentions the secrets directory or the environment file', () => {
+  const source = readFileSync(new URL('../make-app-config.ts', import.meta.url), 'utf8');
+  assert.ok(!/astro-secrets|SECRETS_DIR|keys\.ts|['"/]\.env['"]|loadSecret|readSecret/.test(source.replace(/^\/\/.*$/gm, '')));
+});
+
+test('asset lists must be symbols and contract addresses: a key, a role account or a stray value stops the build', () => {
+  const contract = 'C' + 'A'.repeat(55);
+  assert.deepEqual(contractAssets({ PUSDC: contract }), { PUSDC: contract });
+  assert.throws(() => contractAssets({ X: 'G' + 'A'.repeat(55) }));
+  assert.throws(() => contractAssets({ X: 'S' + 'A'.repeat(55) }));
+  assert.throws(() => contractAssets({ 'bad symbol': contract }));
+  assert.throws(() => contractAssets({ X: 'note' }));
+});

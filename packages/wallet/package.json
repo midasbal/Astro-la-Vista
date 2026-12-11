@@ -1,0 +1,15 @@
+{
+  "name": "@astro/wallet",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@astro/chain": "0.1.0"
+  }
+}

@@ -1,0 +1,6 @@
+body { font-family: system-ui, sans-serif; max-width: 720px; margin: 1rem auto; padding: 0 1rem; line-height: 1.5; }
+nav { margin-bottom: 1rem; }
+.alert { border: 2px solid #a00; padding: 0.5rem; }
+textarea { width: 100%; }
+button { margin: 0.25rem 0.5rem 0.25rem 0; padding: 0.5rem 0.75rem; font-size: 1rem; }
+li { overflow-wrap: anywhere; }

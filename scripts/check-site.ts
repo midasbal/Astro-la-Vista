@@ -1,0 +1,106 @@
+// Fetches pages of a running site with plain HTTP requests and checks every security header against the expected values
+// (the same text the site serves, from @astro/chain). Works on localhost and on the live host. Sends GET requests to the
+// site you name and nothing else.
+//
+// Usage: node scripts/check-site.ts <url> [--development]
+//   --development  expect the policy a `next dev` server serves (eval allowed, no upgrade of insecure requests)
+import { cspProblems, nonceOf, STATIC_HEADERS } from '@astro/chain';
+
+export interface HeaderReport {
+  path: string;
+  status: number;
+  problems: string[];
+}
+
+/** Problems with one response's headers; empty when all are as expected. */
+export function headerProblems(headers: Headers, development: boolean): string[] {
+  const problems: string[] = [];
+  for (const { key, value } of STATIC_HEADERS) {
+    // a local plain http server must not send HSTS meaningfully, but the value is still ours to set; check it everywhere
+    const got = headers.get(key);
+    if (got !== value) problems.push(`${key}: expected "${value}", got ${got === null ? 'nothing' : `"${got}"`}`);
+  }
+  const csp = headers.get('content-security-policy');
+  if (csp === null) problems.push('Content-Security-Policy: missing');
+  else problems.push(...cspProblems(csp, development).map((p) => `Content-Security-Policy: ${p}`));
+  if (headers.get('x-powered-by') !== null) problems.push('X-Powered-By: should not be sent');
+  return problems;
+}
+
+/** Problems with the markup of one HTML response: every script and stylesheet is ours and carries the request's nonce; no inline style. */
+export function markupProblems(body: string, nonce: string, base: string): string[] {
+  const problems: string[] = [];
+  const origin = new URL(base).origin;
+  const attrOf = (tag: string, name: string): string | undefined => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag)?.slice(1).find((v) => v !== undefined);
+  for (const [tag] of body.matchAll(/<script\b[^>]*>/gi)) {
+    if (attrOf(tag, 'nonce') !== nonce) problems.push(`a script has no nonce, or not this request's nonce: ${tag.slice(0, 80)}`);
+    const src = attrOf(tag, 'src');
+    if (src !== undefined && new URL(src, base).origin !== origin) problems.push(`a script is loaded from another origin: ${src}`);
+  }
+  for (const [tag] of body.matchAll(/<link\b[^>]*>/gi)) {
+    const rel = (attrOf(tag, 'rel') ?? '').toLowerCase();
+    const href = attrOf(tag, 'href');
+    if (href !== undefined && new URL(href, base).origin !== origin) problems.push(`a link points to another origin: ${href}`);
+    if ((rel === 'stylesheet' || rel === 'preload') && attrOf(tag, 'nonce') !== nonce) problems.push(`a ${rel} link has no nonce: ${tag.slice(0, 80)}`);
+  }
+  if (/<style\b(?![^>]*\bnonce=)/i.test(body)) problems.push('a style element has no nonce');
+  if (/<[a-z][^>]*\sstyle\s*=/i.test(body)) problems.push('an inline style attribute (the policy blocks it)');
+  return problems;
+}
+
+/**
+ * Requests, and what each must show: the two pages (twice, to see a fresh nonce), a page that does not exist, and a prefetch
+ * request, which once slipped past the proxy. Every one must carry the full set of headers.
+ */
+const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string> }> = [
+  { path: '/', status: 200 },
+  { path: '/gate', status: 200 },
+  { path: '/gate', status: 200 },
+  { path: '/gate', status: 200, headers: { Purpose: 'prefetch' } },
+  { path: '/gate', status: 200, headers: { 'next-router-prefetch': '1' } },
+  { path: '/no-such-page', status: 404 },
+];
+
+export async function checkSite(base: string, development: boolean, fetcher: typeof fetch = fetch): Promise<HeaderReport[]> {
+  const reports: HeaderReport[] = [];
+  const nonces = new Set<string>();
+  for (const request of REQUESTS) {
+    const label = request.headers === undefined ? request.path : `${request.path} (${Object.keys(request.headers).join(', ')})`;
+    const response = await fetcher(new URL(request.path, base), { redirect: 'manual', ...(request.headers !== undefined ? { headers: request.headers } : {}) });
+    const problems = headerProblems(response.headers, development);
+    const body = await response.text();
+    if (response.status !== request.status) problems.push(`status ${response.status}, expected ${request.status}`);
+    const nonce = nonceOf(response.headers.get('content-security-policy') ?? '');
+    if (nonce !== undefined) {
+      if (nonces.has(nonce)) problems.push('the nonce was used before: it must be fresh for every request');
+      nonces.add(nonce);
+      problems.push(...markupProblems(body, nonce, base));
+    }
+    reports.push({ path: label, status: response.status, problems });
+  }
+  return reports;
+}
+
+async function main(): Promise<void> {
+  const args = process.argv.slice(2);
+  const url = args.find((a) => !a.startsWith('--'));
+  if (url === undefined) {
+    console.error('usage: node scripts/check-site.ts <url> [--development]');
+    process.exit(2);
+  }
+  const reports = await checkSite(url, args.includes('--development'));
+  let count = 0;
+  for (const report of reports) {
+    for (const problem of report.problems) {
+      console.error(`${report.path}: ${problem}`);
+      count++;
+    }
+  }
+  if (count > 0) {
+    console.error(`check-site: ${count} problem(s) at ${url}`);
+    process.exit(1);
+  }
+  console.log(`check-site: ${url} is as expected (${reports.length} requests including a 404 and two prefetches, ${STATIC_HEADERS.length + 1} headers each)`);
+}
+
+if (import.meta.main) await main();
