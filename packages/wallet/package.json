@@ -4,12 +4,14 @@
   "version": "0.1.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./soft": "./src/soft.ts"
   },
   "scripts": {
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
-    "@astro/chain": "0.1.0"
+    "@astro/chain": "0.1.0",
+    "@stellar/stellar-sdk": "17.5.0"
   }
 }

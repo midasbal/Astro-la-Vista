@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { requireOwn } from '@astro/chain';
 import { readManifest } from '../lib/manifest.ts';
 import { buildAppConfig, contractAssets } from '../make-app-config.ts';
 
@@ -41,4 +42,21 @@ test('asset lists must be symbols and contract addresses: a key, a role account 
   assert.throws(() => contractAssets({ X: 'S' + 'A'.repeat(55) }));
   assert.throws(() => contractAssets({ 'bad symbol': contract }));
   assert.throws(() => contractAssets({ X: 'note' }));
+});
+
+test('the two stacks of the real config share no pool, backstop, policy or observer, and every address passes only for its own stack', () => {
+  const manifest = readManifest();
+  assert.ok(manifest);
+  const config = buildAppConfig(manifest, build);
+  const [one, two] = config.stacks;
+  assert.ok(one && two);
+  for (const field of ['pool', 'backstop', 'policy', 'observer'] as const) {
+    assert.ok(one[field] !== undefined && two[field] !== undefined && one[field] !== two[field], field);
+  }
+  // the batch helper is one contract for both; the quote token QUSD is shared on purpose
+  assert.equal(one.helper, two.helper);
+  assert.equal(one.assets['QUSD'], two.assets['QUSD']);
+  assert.throws(() => requireOwn(config.stacks, one, two.pool as string, 'The pool'), /belongs to stack2/);
+  assert.throws(() => requireOwn(config.stacks, two, one.policy as string, 'The policy'), /belongs to stack1/);
+  assert.equal(requireOwn(config.stacks, one, one.pool as string, 'The pool'), one.pool);
 });

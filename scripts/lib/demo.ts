@@ -4,9 +4,10 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Asset, Keypair, Operation, xdr } from '@stellar/stellar-sdk';
-import { positions, request, submitArgs, tokenBalance } from './blend.ts';
-import type { Positions } from './blend.ts';
-import { Chain, SimulationError, addr, bool, i128, sleep } from './chain.ts';
+import { REQ, RATE_SCALE, UNIT, adapterPrice, alarmOf, borrowRate, describeReserve, exitCandidates, fmt, positions, request, reserveStats, statusOf, submitArgs, supplyValue, tokenBalance } from '@astro/chain';
+import type { ReserveStats, StatusView } from '@astro/chain';
+import type { Chain } from './chain.ts';
+import { SimulationError, addr, bool, i128, sleep } from './chain.ts';
 import { stateDir } from './keeper-state.ts';
 import { ensureKey } from './keys.ts';
 import { UserError, say } from './log.ts';
@@ -16,15 +17,15 @@ import { hasTrustline } from './stack2.ts';
 import type { SoftWallet } from './wallet.ts';
 import { swapToPrice } from '../setup-practice.ts';
 
-export const UNIT = 10_000_000n;
+// The reads (reserve stats, alarm, status, supply value, adapter price) and the formatting live in @astro/chain.
+export { REQ, RATE_SCALE, UNIT, adapterPrice, alarmOf, borrowRate, describeReserve, fmt, reserveStats, statusOf, supplyValue };
+export type { ReserveStats, StatusView };
+
 const asked = (amount: bigint): string => (amount >= 2n ** 100n ? 'everything' : fmt(amount));
-export const RATE_SCALE = 10n ** 12n;
-export const REQ = { supply: 0, withdraw: 1, supplyCollateral: 2, withdrawCollateral: 3, borrow: 4, repay: 5, fillUserLiquidation: 6, fillBadDebt: 7 } as const;
 export const MAX_I128 = 2n ** 127n - 1n;
 
 /** JSON with big numbers as decimal strings. */
 export const json = (value: unknown): string => JSON.stringify(value, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v), 1);
-export const fmt = (stroops: bigint, digits = 2): string => (Number(stroops) / 1e7).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 export interface StepRecord {
   id: string;
@@ -191,84 +192,6 @@ export async function topUp(ctx: Stack2Context, symbol: string, who: string, amo
   if (held < amount) await ctx.chain.invoke(ctx.operator, token, 'mint', [addr(who), i128(amount - held)], { label: `mint ${symbol}`, quiet: true });
 }
 
-export interface ReserveStats {
-  asset: string;
-  bSupply: bigint;
-  dSupply: bigint;
-  bRate: bigint;
-  dRate: bigint;
-  irMod: bigint;
-  /** Underlying value of everything supplied and of everything borrowed. */
-  supplied: bigint;
-  borrowed: bigint;
-  /** Borrowed over supplied, as a fraction. */
-  utilization: number;
-  /** supplied minus borrowed. */
-  free: bigint;
-  /** What can really be withdrawn: Blend refuses a withdrawal that leaves utilization above the reserve's maximum. */
-  withdrawable: bigint;
-  maxUtil: number;
-  /** The borrow rate at this utilization (annual, from Blend's rate curve and the reserve's modifier), and the supply rate it implies before the backstop's cut. */
-  borrowApr: number;
-  indexInPool: number;
-}
-
-interface ReserveRaw {
-  config: { index: number; max_util: number; util: number; r_base: number; r_one: number; r_two: number; r_three: number };
-  data: { b_rate: bigint; d_rate: bigint; ir_mod: bigint; b_supply: bigint; d_supply: bigint };
-}
-
-/** Blend's rate curve (pool/src/pool/interest.rs), as a fraction per year. */
-export function borrowRate(utilization: number, config: ReserveRaw['config'], irMod: bigint): number {
-  const target = config.util / 1e7;
-  const base = config.r_base / 1e7;
-  const one = config.r_one / 1e7;
-  const two = config.r_two / 1e7;
-  const three = config.r_three / 1e7;
-  let rate: number;
-  if (utilization <= target) rate = (utilization / target) * one + base;
-  else if (utilization <= 0.95) rate = ((utilization - target) / (0.95 - target)) * two + one + base;
-  else rate = ((utilization - 0.95) / 0.05) * three + two + one + base;
-  return rate * (Number(irMod) / 1e7);
-}
-
-export async function reserveStats(ctx: Stack2Context, pool: string, asset: string): Promise<ReserveStats> {
-  const raw = await ctx.chain.view<ReserveRaw>(ctx.viewer, pool, 'get_reserve', [addr(asset)]);
-  const supplied = (raw.data.b_supply * raw.data.b_rate) / RATE_SCALE;
-  const borrowed = (raw.data.d_supply * raw.data.d_rate) / RATE_SCALE;
-  const maxUtil = raw.config.max_util / 1e7;
-  const utilization = supplied === 0n ? 0 : Number(borrowed) / Number(supplied);
-  // withdrawable: the most that keeps borrowed / (supplied - w) at or under the maximum
-  const needSupplied = maxUtil === 0 ? supplied : BigInt(Math.ceil(Number(borrowed) / maxUtil));
-  const withdrawable = supplied > needSupplied ? supplied - needSupplied : 0n;
-  return {
-    asset,
-    bSupply: raw.data.b_supply,
-    dSupply: raw.data.d_supply,
-    bRate: raw.data.b_rate,
-    dRate: raw.data.d_rate,
-    irMod: raw.data.ir_mod,
-    supplied,
-    borrowed,
-    utilization,
-    free: supplied - borrowed,
-    withdrawable,
-    maxUtil,
-    borrowApr: borrowRate(utilization, raw.config, raw.data.ir_mod),
-    indexInPool: raw.config.index,
-  };
-}
-
-export const describeReserve = (s: ReserveStats): string =>
-  `supplied ${fmt(s.supplied)}, borrowed ${fmt(s.borrowed)}, utilization ${(s.utilization * 100).toFixed(2)} percent (max ${(s.maxUtil * 100).toFixed(0)}), free ${fmt(s.free)}, withdrawable under the maximum ${fmt(s.withdrawable)}, borrow rate ${(s.borrowApr * 100).toFixed(1)} percent a year (modifier ${Number(s.irMod) / 1e7})`;
-
-/** What a position is worth in underlying: its b tokens at the reserve's b rate. */
-export async function supplyValue(ctx: Stack2Context, pool: string, who: string, asset: string): Promise<bigint> {
-  const stats = await reserveStats(ctx, pool, asset);
-  const held: Positions = await positions(ctx.chain, ctx.viewer, pool, who);
-  return ((held.supply.get(stats.indexInPool) ?? 0n) * stats.bRate) / RATE_SCALE;
-}
-
 export async function submit(ctx: Stack2Context, from: Keypair, pool: string, requests: xdr.ScVal[], label: string, maxFee?: number): Promise<{ hash: string; ledger: number }> {
   const tx = await ctx.chain.invoke(from, pool, 'submit', submitArgs(from.publicKey(), requests), { label, quiet: true, ...(maxFee ? { maxFee } : {}) });
   say(`  ${label}: tx ${tx.hash} (ledger ${tx.ledger})`);
@@ -276,37 +199,6 @@ export async function submit(ctx: Stack2Context, from: Keypair, pool: string, re
 }
 
 export const req = (type: number, asset: string, amount: bigint): xdr.ScVal => request(type, asset, amount);
-
-export async function alarmOf(ctx: Stack2Context, wallet: string, rule: number): Promise<number> {
-  return ctx.chain.view<number>(ctx.viewer, ctx.policy, 'alarm', [addr(wallet), xdr.ScVal.scvU32(rule)]);
-}
-
-export interface StatusView {
-  reason: number;
-  queued_pct: bigint;
-  queue_limit: bigint;
-  tokens: bigint;
-  tokens_anchor: bigint;
-  tokens_floor: bigint;
-  threshold: bigint;
-  threshold_after: bigint;
-  warning_line: bigint;
-  debt_value: bigint;
-  pool_debt_fresh: boolean;
-  pool_debt_complete: boolean;
-  losses: unknown[];
-  assets: unknown[];
-}
-
-export async function statusOf(ctx: Stack2Context, wallet: string, rule: number): Promise<StatusView> {
-  return ctx.chain.view<StatusView>(ctx.viewer, ctx.policy, 'status', [addr(wallet), xdr.ScVal.scvU32(rule)]);
-}
-
-/** The price our adapter answers for a token now, in seven decimals, or undefined when it answers "no price". */
-export async function adapterPrice(ctx: Stack2Context, token: string): Promise<{ price: bigint; timestamp: bigint } | undefined> {
-  const answer = await ctx.chain.view<{ price: bigint; timestamp: bigint } | null>(ctx.viewer, ctx.adapter, 'lastprice', [xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Stellar'), addr(token)])]);
-  return answer ?? undefined;
-}
 
 /**
  * One swap on a Stack 2 market that moves its price to `target` (a number of QUSD per token), paid for by `actor`. Returns the
@@ -400,7 +292,7 @@ export async function strangerExit(ctx: Stack2Context, wallet: SoftWallet, rule:
   const before = await tokenBalance(ctx.chain, ctx.viewer, asset, wallet.address);
   const stats = await reserveStats(ctx, pool, asset);
   say(`  before ${label}: withdrawable under the maximum ${fmt(stats.withdrawable)}`);
-  const candidates = [amount, stats.withdrawable > 2n ? stats.withdrawable - 2n : 0n, (stats.withdrawable * 9n) / 10n, (stats.withdrawable * 5n) / 10n].filter((value, index, all) => value > 0n && value <= amount && all.indexOf(value) === index);
+  const candidates = exitCandidates(amount, stats.withdrawable);
   let refused: string | undefined;
   for (const candidate of candidates) {
     try {

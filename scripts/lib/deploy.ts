@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { Address, Asset, Keypair, Operation, StrKey, hash, xdr } from '@stellar/stellar-sdk';
+import { Address, Asset, Keypair, Operation, xdr } from '@stellar/stellar-sdk';
+import { contractIdFor } from '@astro/chain';
 import type { Chain } from './chain.ts';
 import type { Tools } from './manifest.ts';
 import { BLEND_WASM } from './config.ts';
@@ -59,17 +60,8 @@ export function contractSalt(label: string, wasmHash: Buffer, args: xdr.ScVal[])
 /** A salt that depends on the label alone, for contracts whose address must be known before their arguments are. */
 export const fixedSalt = (label: string): Buffer => sha256(Buffer.from(`astro-la-vista/${label}/fixed`));
 
-export function contractIdFor(passphrase: string, deployer: string, salt: Buffer): string {
-  const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
-    new xdr.HashIdPreimageContractId({
-      networkId: hash(Buffer.from(passphrase)),
-      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
-        new xdr.ContractIdPreimageFromAddress({ address: new Address(deployer).toScAddress(), salt }),
-      ),
-    }),
-  );
-  return StrKey.encodeContract(hash(preimage.toXDR()));
-}
+// The address a contract gets from its deployer and salt (shared with the browser, where wallet addresses are derived).
+export { contractIdFor } from '@astro/chain';
 
 export interface EnsuredContract {
   id: string;

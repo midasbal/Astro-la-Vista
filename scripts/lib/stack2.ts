@@ -9,15 +9,8 @@ import { UserError } from './log.ts';
 import { SoftWallet, newSoftPasskey } from './wallet.ts';
 import type { SoftPasskey } from './wallet.ts';
 
-const SCALAR_7 = 10_000_000n;
-const THRESHOLD_PC = 10n ** 25n;
-
-/** Blend's `calc_pool_backstop_threshold` (and alarm.rs `backstop_threshold`): whole BLND to the fourth, times whole USDC, over 100,000 to the fifth. */
-export function backstopThreshold(blnd: bigint, usdc: bigint): bigint {
-  const b = blnd / SCALAR_7;
-  const u = usdc / SCALAR_7;
-  return (b * b * b * b * u * SCALAR_7) / THRESHOLD_PC;
-}
+// Blend's backstop threshold lives in @astro/chain (it is also the browser's pre-arm backstop check).
+export { backstopThreshold } from '@astro/chain';
 
 export const label = {
   cometFactory: 'stack2-comet-factory',

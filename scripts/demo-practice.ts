@@ -49,7 +49,8 @@ async function main(): Promise<void> {
 
   step('A new wallet');
   const { wallet } = await SoftWallet.create(chain, feePayer, newSoftPasskey());
-  await chain.friendbot(wallet.address);
+  // funded from our own fee payer (the practice XLM token), not by friendbot: the demo makes a new wallet on every run
+  await chain.invoke(feePayer, xlm, 'transfer', [addr(feePayer.publicKey()), addr(wallet.address), i128(200n * UNIT)], { label: 'fund the wallet with 200 XLM from the fee payer' });
   say(`  ${wallet.address}`);
 
   step('Arming before supplying is refused (D3)');

@@ -5,6 +5,7 @@
 // A local check, run after a local `next build`. It is not part of the Vercel build: on Vercel an adapter moves the build output
 // after `next build`, so the files are not where this script looks. The live site is checked by scripts/check-site.ts instead.
 // Usage: node scripts/check-bundle.ts [dir]    (default apps/web/.next)
+import { builtinModules } from 'node:module';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { repoRoot } from './lib/paths.ts';
@@ -19,6 +20,8 @@ export function walk(dir: string, accept: (file: string) => boolean, out: string
   return out;
 }
 
+/** The one library file that may use Node modules: the software passkey, for scripts and tests. */
+export const SOFT_SIGNER = 'packages/wallet/src/soft.ts';
 export const CANONICAL = 'astro-la-vista.vercel.app';
 
 /** Problems with the host rule in one client chunk: a localhost string within reach of the canonical host means the development rule shipped. */
@@ -51,7 +54,23 @@ export function hostRuleVerdict(chunks: ReadonlyArray<{ name: string; text: stri
 export function bundleProblems(text: string): string[] {
   const problems: string[] = [];
   if (/\bS[A-Z2-7]{55}\b/.test(text)) problems.push('a stellar secret key shape');
+  // the software passkey (Node only) leaves these behind if it was bundled
+  if (/example\.test|prime256v1|createPrivateKey/.test(text)) problems.push('the software passkey signer is in the bundle');
   return problems;
+}
+
+/** Every module specifier a source file imports: static, side-effect, dynamic, `export ... from`, `import x = require()` and `require()`. */
+export function importsOf(text: string): string[] {
+  const found: string[] = [];
+  for (const m of text.matchAll(/(?:\bfrom|\bimport|\brequire)\s*\(?\s*['"]([^'"]+)['"]/g)) found.push(m[1] as string);
+  return found;
+}
+
+/** A Node built-in, with or without the node: prefix, including subpaths such as fs/promises. */
+export function isNodeModule(specifier: string): boolean {
+  if (specifier.startsWith('node:')) return true;
+  const base = specifier.split('/')[0] as string;
+  return builtinModules.includes(base) && !specifier.startsWith('.');
 }
 
 /** Sources outside the host file that spell the canonical host or pin a relying party id. */
@@ -67,6 +86,12 @@ export function sourceProblems(root: string): string[] {
     const text = readFileSync(file, 'utf8');
     if (rel !== 'packages/chain/src/host.ts' && text.includes(host)) problems.push(`${rel}: spells the canonical host`);
     if (rel !== 'packages/chain/src/host.ts' && /\brpId\s*:\s*['"`]/.test(text)) problems.push(`${rel}: pins an rpId literal`);
+    if (rel !== SOFT_SIGNER) for (const specifier of importsOf(text)) {
+      if (isNodeModule(specifier)) problems.push(`${rel}: imports a Node module (${specifier}); the file may reach the browser`);
+      else if (/(^|\/)soft(\.[cm]?[jt]s)?$|@astro\/wallet\/soft/.test(specifier) && !rel.endsWith('.test.ts')) problems.push(`${rel}: imports the software passkey signer`);
+      else if (/(^|\/)scripts\/|^@astro\/scripts(\/|$)/.test(specifier) || (rel.startsWith('apps/') || rel.startsWith('packages/')) && /(^|\/)scripts\//.test(specifier)) problems.push(`${rel}: imports code from scripts/ (it uses Node modules and reads secrets)`);
+    }
+    if (rel !== SOFT_SIGNER && /\brequire\s*\(/.test(text)) problems.push(`${rel}: uses require()`);
     if (rel !== 'packages/chain/src/host.ts' && /\brp\s*:\s*\{\s*id\s*:\s*['"`]/.test(text)) problems.push(`${rel}: pins an rp id literal`);
   }
   return problems;

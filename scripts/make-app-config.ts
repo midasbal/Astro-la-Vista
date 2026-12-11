@@ -6,6 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { UserError } from './lib/log.ts';
+import type { StackConfig } from '@astro/chain';
 import { readManifest, type Manifest } from './lib/manifest.ts';
 import { repoRoot } from './lib/paths.ts';
 
@@ -16,25 +17,7 @@ export interface BuildInfo {
   builtAt: string;
 }
 
-interface Reserve {
-  asset: string;
-  index: number;
-}
-
-export interface StackConfig {
-  id: 'stack1' | 'stack2';
-  label: string;
-  /** The Stack 2 run in use (absent for Stack 1). */
-  run?: number;
-  pool?: string;
-  backstop: string;
-  policy?: string;
-  observer?: string;
-  helper?: string;
-  /** Token symbol to contract address. */
-  assets: Record<string, string>;
-  reserves: Reserve[];
-}
+export type { StackConfig };
 
 export interface AppConfig {
   network: { name: string; passphrase: string; rpc: string };
@@ -57,7 +40,7 @@ export const RPC_URL = 'https://soroban-testnet.stellar.org';
 /** Picks the public fields. Every field is named here; nothing is copied wholesale. */
 export function buildAppConfig(manifest: Manifest, build: BuildInfo): AppConfig {
   const helper = manifest.contracts['batchHelper']?.id;
-  const pick = (reserves: { asset: string; index: number }[] | undefined): Reserve[] => (reserves ?? []).map((r) => ({ asset: r.asset, index: r.index }));
+  const pick = (reserves: { asset: string; index: number }[] | undefined): StackConfig['reserves'] => (reserves ?? []).map((r) => ({ asset: r.asset, index: r.index }));
   const stacks: StackConfig[] = [];
 
   const practice = manifest.practice;

@@ -1,8 +1,9 @@
+import { UserError } from '@astro/chain';
+
+export { UserError };
 export const say = (message: string): void => console.log(message);
 export const step = (message: string): void => console.log(`\n== ${message}`);
 
-/** A failure the person running a script can act on. The message is printed as is, without a stack. */
-export class UserError extends Error {}
 
 export function run(main: () => Promise<void>): void {
   main().catch((error: unknown) => {
