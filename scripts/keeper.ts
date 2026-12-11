@@ -11,7 +11,7 @@
 // depend on are listed with their days left, and the run exits non-zero when any has under 30 days left.
 // Every transaction is paid by the fee payer account and refused above a fee ceiling (12M stroops is the arming
 // ceiling of the relay; observations and restores are held to 5M, the ceiling for exits and observations).
-// Usage: node scripts/keeper.ts [--dry-run] [--force] [--no-observe] [--no-keepalive] [--min-gap N]
+// Usage: node scripts/keeper.ts [--dry-run] [--force] [--no-observe] [--no-keepalive] [--min-gap N] [--stack stack1|stack2]
 //   --force      observes even a reserve observed within the last N ledgers (default N is 600, about 50 minutes)
 import { Operation } from '@stellar/stellar-sdk';
 import type { Keypair, xdr } from '@stellar/stellar-sdk';
@@ -20,7 +20,7 @@ import { Chain, SimulationError, addr, u32 } from './lib/chain.ts';
 import { KNOWN, loadNetwork } from './lib/config.ts';
 import { ensureKey } from './lib/keys.ts';
 import { loadState, mergeWallets, saveState, scanArmedEvents, stateDir } from './lib/keeper-state.ts';
-import type { KeeperState } from './lib/keeper-state.ts';
+import type { KeeperState, StackName } from './lib/keeper-state.ts';
 import { UserError, run, say, step } from './lib/log.ts';
 import { readManifest } from './lib/manifest.ts';
 import type { Manifest } from './lib/manifest.ts';
@@ -60,6 +60,16 @@ export async function restoreArchived(chain: Pick<Chain, 'restoreIfNeeded'>, pay
     }
   }
   return restored;
+}
+
+/** `--stack stack1|stack2`: serve one stack only (the demos use it to run the real observe step on Stack 2 alone). */
+export function stackFilter(args: string[]): StackName | undefined {
+  if (args.some((arg) => arg.startsWith('--stack='))) throw new UserError('--stack needs a space before its value, not an equals sign.');
+  const at = args.indexOf('--stack');
+  if (at < 0) return undefined;
+  const value = args[at + 1];
+  if (value !== 'stack1' && value !== 'stack2') throw new UserError('--stack takes stack1 or stack2.');
+  return value;
 }
 
 export interface Served {
@@ -171,8 +181,11 @@ async function main(): Promise<void> {
   const network = loadNetwork();
   const chain = new Chain(network);
   const manifest: Manifest | undefined = readManifest(undefined, network.passphrase);
-  const views = manifest ? stackViews(manifest) : [];
-  if (!manifest || !views.some((view) => view.name === 'stack 1')) throw new UserError('The manifest has no policy, observer and practice pool. Run scripts/deploy-contracts.ts and scripts/setup-practice.ts first.');
+  const only = stackFilter(args);
+  const all = manifest ? stackViews(manifest) : [];
+  if (!manifest || !all.some((view) => view.name === 'stack 1')) throw new UserError('The manifest has no policy, observer and practice pool. Run scripts/deploy-contracts.ts and scripts/setup-practice.ts first.');
+  const views = only ? all.filter((view) => view.stateName === only) : all;
+  if (views.length === 0) throw new UserError(`The manifest has no ${only}.`);
   const payer = ensureKey(network.secretsDir, 'fee-payer').keypair;
   await ensureFunded(chain, payer, 'fee payer', 20);
 

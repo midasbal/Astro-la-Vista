@@ -168,7 +168,7 @@
     }
   },
   "stack2": {
-    "run": 1,
+    "run": 4,
     "accounts": {
       "lender": "GAZQ6WWL34HYIGEKNGEDIZMX5A5MKQQK3ATAJOTT6YHUSDOC632FCKXD",
       "borrower": "GB6UZUXTQGYSGBBHMKHL2NMGGLWONLRVZDO2NI4RG6YL45UAP7YZJ62D",
@@ -267,6 +267,44 @@
       {
         "run": 2,
         "id": "CA5HY7WCSHC3SOA67K76WCVRRFS4SH3QAESBCNCOKEBL5FJBRWZNLNNR",
+        "wasmHash": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
+        "reserves": [
+          {
+            "asset": "CCIUWDLKPGJ34SOCV7QG6QD7ZY6PSABTLH3EJYATUZCF5A333MY2JNTW",
+            "index": 0,
+            "cFactor": 9000000,
+            "lFactor": 9000000
+          },
+          {
+            "asset": "CDQRJDRQIMQOVWH7CWL2W7Q2WC2SBDDZCLDQS35ERT57PKQF7A4YPACW",
+            "index": 1,
+            "cFactor": 9000000,
+            "lFactor": 9000000
+          }
+        ]
+      },
+      {
+        "run": 3,
+        "id": "CBKYTLFWEZNDKA5GIC2PCTBRSB2VXSC22BZGSYSS2J3KTFTI6Y5E3RG4",
+        "wasmHash": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
+        "reserves": [
+          {
+            "asset": "CCIUWDLKPGJ34SOCV7QG6QD7ZY6PSABTLH3EJYATUZCF5A333MY2JNTW",
+            "index": 0,
+            "cFactor": 9000000,
+            "lFactor": 9000000
+          },
+          {
+            "asset": "CDQRJDRQIMQOVWH7CWL2W7Q2WC2SBDDZCLDQS35ERT57PKQF7A4YPACW",
+            "index": 1,
+            "cFactor": 9000000,
+            "lFactor": 9000000
+          }
+        ]
+      },
+      {
+        "run": 4,
+        "id": "CAZ73SIAPU3O5Y4TYLLRBBJFYUPFBS5BTFSYTZKGYKNZNEHMKUPD5SGH",
         "wasmHash": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
         "reserves": [
           {

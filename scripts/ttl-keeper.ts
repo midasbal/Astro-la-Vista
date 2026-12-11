@@ -14,7 +14,9 @@
 // current pool, and every persistent entry in the footprint of a read of each wallet's alarm and rule.
 // `scripts/keeper.ts` runs this after observing.
 //
-// Usage: node scripts/ttl-keeper.ts [--dry-run] [--min-days N] [--extend-days N] [--external-min-days N] [--include-third-party] [--probe-max]
+// Usage: node scripts/ttl-keeper.ts [--dry-run] [--min-days N] [--extend-days N] [--external-min-days N] [--include-third-party] [--third-party-under-days N] [--probe-max]
+//   --third-party-under-days N   the scoped extension: writes ONLY to entries of others with fewer than N days left (N up to 45, at most 5 entries,
+//                                nothing else, not even our own entries); for the one case Midas approved (notes/25 section 1)
 //   Only our own contracts and entries are written to. Third-party entries are extended only with --include-third-party,
 //   which is for Midas to give.
 //   --probe-max   finds the longest extension the network really accepts, by trying it on the practice market.
@@ -33,6 +35,20 @@ const LEDGER_SECONDS = 5;
 const DAY = 17_280;
 /** Judging ends on 2026-12-30; the aim is to stay alive past the end of January. */
 const MUST_REACH = '2027-01-31';
+/** The scoped extension may name at most this many days (every entry of others with more than this is out of its reach) and this many entries. */
+export const SCOPED_MAX_DAYS = 45;
+export const SCOPED_MAX_ENTRIES = 5;
+/** A scoped extension of entries of others never reaches further than this many days (the keeper's default is 87). */
+export const SCOPED_MAX_EXTEND_DAYS = 90;
+
+/** `--third-party-under-days N`: a whole number from 1 to the maximum. */
+export function scopedDays(args: string[]): number {
+  const at = args.indexOf('--third-party-under-days');
+  const value = Number(args[at + 1]);
+  if (at < 0 || !Number.isInteger(value) || value < 1 || value > SCOPED_MAX_DAYS) throw new UserError(`--third-party-under-days needs a whole number from 1 to ${SCOPED_MAX_DAYS}.`);
+  return value;
+}
+
 /** Entries of others that our stacks depend on must have at least this many days left, or the run exits non-zero. */
 export const EXTERNAL_MIN_DAYS = 30;
 const BATCH = 20;
@@ -48,6 +64,13 @@ export interface Item {
 
 const keyId = (key: xdr.LedgerKey): string => key.toXDR('base64');
 
+
+/** Refuses what would silently turn a scoped run into a different one: the `--flag=value` form (not parsed) and the probe together with a third-party extension. */
+export function checkArgs(args: string[]): void {
+  const equalsForm = args.find((arg) => /^--[a-z-]+=/.test(arg));
+  if (equalsForm) throw new UserError(`${equalsForm.split('=')[0]} needs a space before its value, not an equals sign.`);
+  if (args.includes('--probe-max') && (args.includes('--third-party-under-days') || args.includes('--include-third-party'))) throw new UserError('--probe-max cannot be combined with a third-party extension.');
+}
 
 /** A numeric option; a missing or non-numeric value stops the run instead of turning into NaN. */
 export function option(args: string[], name: string, fallback: number): number {
@@ -345,6 +368,12 @@ export interface KeepAlive {
   dry: boolean;
   /** Also extend entries of contracts that are not ours (Blend, Reflector, shared wallet code). Off unless asked for, and only Midas asks. */
   includeThirdParty?: boolean;
+  /**
+   * The scoped extension (Midas's decision D-1 of notes/24): extend ONLY entries of others that have fewer than `underDays` days left,
+   * and nothing else (no entry of ours, no other entry of others). `maxEntries` stops the run before anything is sent if more entries match,
+   * so a wrong number cannot widen it to everything.
+   */
+  scopedThirdParty?: { underDays: number; maxEntries: number };
   /** Entries of others with fewer days than this left (or missing) make the run fail. Default 30. */
   externalMinDays?: number;
   /** The armed wallets of each stack. `wallets` is Stack 1's when this is not given. */
@@ -363,6 +392,8 @@ export interface KeepAliveResult {
   externalLow: Item[];
   /** Entries of ours that were not found (archived, or not written): the restore step has to deal with them. Non-empty fails the run. */
   ownMissing: Item[];
+  /** What was sent for extension. Empty when nothing was due, or on a dry run. */
+  extendedItems?: Item[];
 }
 
 /** The entries of others (not ours) with fewer than `minDays` left, or not found at all. Pure, so it is tested. */
@@ -374,7 +405,9 @@ export function externalBelow(readings: { label: string; key: xdr.LedgerKey; ext
 
 /** Extends what is due, over the contracts, the wallets' records and the observer's records. */
 export async function keepAlive(chain: Chain, manifest: Manifest, payer: Parameters<Chain['send']>[0], wallets: WalletRef[], options: KeepAlive): Promise<KeepAliveResult> {
-  const { minDays, extendDays, dry, includeThirdParty = false, externalMinDays = EXTERNAL_MIN_DAYS } = options;
+  const { minDays, extendDays, dry, includeThirdParty = false, externalMinDays = EXTERNAL_MIN_DAYS, scopedThirdParty: scoped } = options;
+  if (scoped && includeThirdParty) throw new UserError('--third-party-under-days and --include-third-party are different things; use one.');
+  if (scoped && extendDays > SCOPED_MAX_EXTEND_DAYS) throw new UserError(`A scoped extension extends to at most ${SCOPED_MAX_EXTEND_DAYS} days, not ${extendDays}.`);
   const max = await chain.maxEntryTtl();
   const extendTo = Math.min(extendDays * DAY, max - 1);
   step('Collecting entries');
@@ -393,9 +426,18 @@ export async function keepAlive(chain: Chain, manifest: Manifest, payer: Paramet
     for (const item of low) say(`    ${item.label}: ${(() => { const found = readings.find((reading) => keyId(reading.key) === keyId(item.key)); return found?.liveUntil === undefined ? 'missing' : `${daysLeft(found.liveUntil, at).toFixed(1)} days left`; })()}`);
     return low;
   };
-  const wanted = before.filter((reading) => reading.liveUntil !== undefined && (daysLeft(reading.liveUntil, latest) < minDays || dateOf(daysLeft(reading.liveUntil, latest)) < MUST_REACH));
-  const foreign = includeThirdParty ? [] : wanted.filter((reading) => reading.external);
-  const due = includeThirdParty ? wanted : wanted.filter((reading) => !reading.external);
+  const wanted = scoped
+    ? before.filter((reading) => reading.external === true && reading.liveUntil !== undefined && daysLeft(reading.liveUntil, latest) < scoped.underDays)
+    : before.filter((reading) => reading.liveUntil !== undefined && (daysLeft(reading.liveUntil, latest) < minDays || dateOf(daysLeft(reading.liveUntil, latest)) < MUST_REACH));
+  if (scoped && wanted.length > scoped.maxEntries) {
+    throw new UserError(`${wanted.length} entries of others have fewer than ${scoped.underDays} days left, more than the ${scoped.maxEntries} this scoped run may extend. Nothing was sent.`);
+  }
+  if (scoped) {
+    say(`\n  scoped extension: ${wanted.length} entries of others with fewer than ${scoped.underDays} days left; nothing else will be written:`);
+    for (const reading of wanted) say(`    ${reading.label}: ${describeKey(reading.key)}, ${daysLeft(reading.liveUntil as number, latest).toFixed(2)} days left`);
+  }
+  const foreign = includeThirdParty || scoped ? [] : wanted.filter((reading) => reading.external);
+  const due = includeThirdParty || scoped ? wanted : wanted.filter((reading) => !reading.external);
   if (foreign.length > 0) {
     say(`\n  ${foreign.length} entries of contracts that are not ours are due and were NOT extended (only our own contracts are written to; pass --include-third-party to extend them):`);
     for (const reading of foreign) say(`    ${reading.label}: ${daysLeft(reading.liveUntil as number, latest).toFixed(1)} days left`);
@@ -433,7 +475,14 @@ export async function keepAlive(chain: Chain, manifest: Manifest, payer: Paramet
   // an entry that is gone after extending (or nothing extended at all) counts as too short: it is not alive
   const tooShort = !Number.isFinite(shortest) || dateOf(shortest) < MUST_REACH;
   if (tooShort) say(`\nWARNING: ${Number.isFinite(shortest) ? `the shortest extended entry now ends ${dateOf(shortest)}, before ${MUST_REACH}` : 'no extended entry could be read back'}.`);
-  return { entries: items.length, missing, extended: due.length, tooShort, foreign, externalLow: reportExternal(includeThirdParty ? after : before, latest), ownMissing: ownMissing(missing) };
+  return { entries: items.length, missing, extended: due.length, tooShort, foreign, externalLow: reportExternal(includeThirdParty || scoped ? after : before, latest), ownMissing: ownMissing(missing), extendedItems: due.map(({ label, key }) => ({ label, key })) };
+}
+
+/** A ledger key in words: the code hash, or the contract the data belongs to. */
+export function describeKey(key: xdr.LedgerKey): string {
+  if (key.type === 'contractCode') return `code ${Buffer.from(key.contractCode.hash.toXDR()).toString('hex')}`;
+  if (key.type === 'contractData') return `${key.contractData.durability.name} data of ${Address.fromScAddress(key.contractData.contract).toString()}`;
+  return key.type;
 }
 
 async function main(): Promise<void> {
@@ -444,6 +493,7 @@ async function main(): Promise<void> {
   const feePayer = ensureKey(chain.network.secretsDir, 'fee-payer').keypair;
   await ensureFunded(chain, feePayer, 'fee payer', 20);
 
+  checkArgs(args);
   if (args.includes('--probe-max')) {
     await probeMax(chain, manifest, feePayer);
     return;
@@ -457,6 +507,7 @@ async function main(): Promise<void> {
     extendDays: option(args, '--extend-days', 87),
     externalMinDays: option(args, '--external-min-days', EXTERNAL_MIN_DAYS),
     includeThirdParty: args.includes('--include-third-party'),
+    ...(args.includes('--third-party-under-days') ? { scopedThirdParty: { underDays: scopedDays(args), maxEntries: SCOPED_MAX_ENTRIES } } : {}),
     walletsByStack: byStack,
   });
   if (result.tooShort || result.externalLow.length > 0 || result.ownMissing.length > 0) process.exitCode = 1;
