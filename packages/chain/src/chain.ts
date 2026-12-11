@@ -223,7 +223,7 @@ export class Chain {
     const sequence = await this.server.getAccount(source).then((account) => account.sequenceNumber(), () => '0');
     const tx = this.build(source, sequence, op, '100');
     const sim = await this.server.simulateTransaction(tx);
-    if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error);
+    if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error, sim);
     return sim;
   }
 
@@ -245,7 +245,7 @@ export class Chain {
       const account = await this.server.getAccount(source.publicKey());
       const tx = this.build(source.publicKey(), account.sequenceNumber(), op, '100000', options.footprint);
       const sim = await this.server.simulateTransaction(tx);
-      if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error);
+      if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error, sim);
       if (rpc.Api.isSimulationRestore(sim)) {
         const keys = sim.restorePreamble.transactionData.build().resources.footprint.readWrite;
         const foreign = allowRestore ? keys.filter((key) => !allowRestore(key)).length : 0;
@@ -312,7 +312,7 @@ export class Chain {
   async restoreIfNeeded(source: TxSource, op: xdr.Operation, options: { allow?: (key: xdr.LedgerKey) => boolean; maxFee?: number } = {}): Promise<{ restored: boolean; hash?: string; skipped?: number }> {
     const account = await this.server.getAccount(source.publicKey());
     const sim = await this.server.simulateTransaction(this.build(source.publicKey(), account.sequenceNumber(), op, '100'));
-    if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error);
+    if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error, sim);
     if (!rpc.Api.isSimulationRestore(sim)) return { restored: false };
     // only entries the caller owns are restored; an archived entry of someone else's contract is reported, not written
     const keys = sim.restorePreamble.transactionData.build().resources.footprint.readWrite;
@@ -403,11 +403,42 @@ export function feeChargedOf(result: xdr.TransactionResult | undefined): number 
   }
 }
 
+/** The contract error codes in a simulation's diagnostic events, with the contract that raised each (a contract that passes an error on shows it too). */
+function eventErrors(response: rpc.Api.SimulateTransactionResponse | undefined): Array<{ contract: string; code: number }> {
+  const out: Array<{ contract: string; code: number }> = [];
+  if (response === undefined) return out;
+  try {
+    for (const event of rpc.inspectDiagnosticEvents(response)) {
+      const [name, error] = event.topics as unknown[];
+      const raised = error as { type?: string; code?: number } | undefined;
+      if (name === 'error' && event.contractId !== undefined && raised?.type === 'contract' && typeof raised.code === 'number') out.push({ contract: event.contractId, code: raised.code });
+    }
+  } catch {
+    // events in a shape this does not know say nothing here
+  }
+  return out;
+}
+
 export class SimulationError extends Error {
   readonly codes: number[];
-  constructor(text: string) {
+  /** The whole text the network gave. Only for working out which contract refused; it is never shown as is. */
+  readonly detail: string;
+  private readonly raised: Array<{ contract: string; code: number }>;
+  constructor(text: string, response?: rpc.Api.SimulateTransactionResponse, raised?: Array<{ contract: string; code: number }>) {
     super(text.split('\n')[0] ?? text);
     this.codes = contractErrors(text);
+    this.detail = text;
+    this.raised = raised ?? eventErrors(response);
+  }
+
+  /** The error raised first (the innermost): the contract that actually refused, before others passed its error on. */
+  firstError(): { contract: string; code: number } | undefined {
+    return this.raised[0];
+  }
+
+  /** The error numbers that a named contract raised itself, from the simulation's diagnostic events. */
+  codesFrom(contract: string): number[] {
+    return this.raised.filter((raised) => raised.contract === contract).map((raised) => raised.code);
   }
 }
 

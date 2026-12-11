@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./conversions": "./src/conversions.ts",
     "./browser": "./src/browser.ts",
-    "./soft": "./src/soft.ts"
+    "./soft": "./src/soft.ts",
+    "./throwaway": "./src/throwaway.ts"
   },
   "scripts": {
     "test": "node --test test/*.test.ts"

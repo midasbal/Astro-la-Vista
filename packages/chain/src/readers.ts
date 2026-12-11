@@ -51,8 +51,32 @@ export interface StatusView {
   debt_value: bigint;
   pool_debt_fresh: boolean;
   pool_debt_complete: boolean;
-  losses: unknown[];
-  assets: unknown[];
+  losses: LossView[];
+  assets: AssetView[];
+}
+
+/** One watched asset of `status`: the anchor taken when the wallet armed, the price now, and the lines between which it is quiet. Prices have the pool's decimals. */
+export interface AssetView {
+  asset: string;
+  anchor: bigint;
+  price?: bigint | null;
+  price_age?: bigint | number | null;
+  oracle_failed: boolean;
+  upper: bigint;
+  lower: bigint;
+  room_up?: bigint | null;
+  room_down?: bigint | null;
+}
+
+/** What the observer holds for one guarded reserve, as `status` shows it. */
+export interface LossView {
+  asset: string;
+  observed_ledger: number;
+  loss_ledger: number;
+  fresh: boolean;
+  bad_debt: boolean;
+  debt?: bigint;
+  supply?: bigint;
 }
 
 export const statusOf = (ctx: ReadContext, wallet: string, rule: number): Promise<StatusView> => ctx.chain.view<StatusView>(ctx.viewer, ctx.policy, 'status', [addr(wallet), u32(rule)]);
@@ -228,6 +252,8 @@ export async function backstopCheck(ctx: Viewer & { backstop: string }, pool: st
  */
 export async function findExitRule(ctx: Viewer, wallet: string, pool: string, policy: string): Promise<number | undefined> {
   const count = await ctx.chain.view<number>(ctx.viewer, wallet, 'get_context_rules_count');
+  // a wallet that claims more rules than this is not read here (a hostile contract could make the walk long)
+  if (!Number.isInteger(count) || count < 0 || count > MAX_RULES) throw new UserError('This wallet has too many rules to be read here.');
   let found: number | undefined;
   let live = 0;
   // ids only grow and removed rules leave gaps, so walk up until every live rule has been seen (the walk is bounded)
@@ -235,17 +261,29 @@ export async function findExitRule(ctx: Viewer, wallet: string, pool: string, po
     try {
       const rule = await ctx.chain.view<unknown>(ctx.viewer, wallet, 'get_context_rule', [u32(id)]);
       live += 1;
-      const text = JSON.stringify(rule, (_key, v: unknown) => (typeof v === 'bigint' ? String(v) : v));
-      if (text.includes(pool) && text.includes(policy)) found = id;
+      if (isExitRule(rule, pool, policy)) found = id;
     } catch (error) {
       if (!(error instanceof SimulationError)) throw error;
     }
   }
+  // a rule that could not be read (not just a gap) must not make an armed wallet look unarmed
+  if (live < count) throw new UserError('Some of this wallet\'s rules could not be read just now. Try again in a moment.');
   return found;
 }
 
+/** The exit rule of a pool: a rule for calls to exactly this pool, with exactly this policy installed. Matched on the decoded fields, not on text. */
+export function isExitRule(rule: unknown, pool: string, policy: string): boolean {
+  const record = rule as { context_type?: unknown; policies?: unknown } | null | undefined;
+  const context = record?.context_type;
+  if (!Array.isArray(context) || context[0] !== 'CallContract' || context[1] !== pool) return false;
+  return Array.isArray(record?.policies) && (record.policies as unknown[]).includes(policy);
+}
+
+/** The most rules a wallet may have for this walk. */
+const MAX_RULES = 50;
+
 /** The highest rule id `findExitRule` will look at. */
-const MAX_RULE_ID = 1000;
+const MAX_RULE_ID = 300;
 
 /** Where a wallet stands, in the order a person meets these. */
 export type WalletState = 'no-wallet' | 'created' | 'funded' | 'supplied' | 'armed' | 'alarm';

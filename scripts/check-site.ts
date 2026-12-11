@@ -76,6 +76,9 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
   { path: '/gate', status: 200, headers: { 'next-router-prefetch': '1' } },
   { path: '/w', status: 200 },
   { path: '/w', status: 200, headers: { Purpose: 'prefetch' } },
+  // the public status page: a well formed address is served (200), the page reads the chain in the browser
+  { path: `/s/C${'A'.repeat(55)}`, status: 200 },
+  { path: `/s/C${'A'.repeat(55)}?stack=stack2`, status: 200 },
   { path: '/no-such-page', status: 404 },
 ];
 

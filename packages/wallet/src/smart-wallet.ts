@@ -300,6 +300,7 @@ export class SmartWallet {
 
   /** Removes one of the wallet's rules with the passkey. */
   async removeRule(source: TxSource, rule: number): Promise<WalletTx> {
+    if (!Number.isInteger(rule) || rule <= 0) throw new UserError('Rule 0 is how the passkey signs for this wallet. It cannot be removed.');
     return this.call(source, this.address, 'remove_context_rule', [u32(rule)], 0, true, { label: `remove rule ${rule}` });
   }
 }

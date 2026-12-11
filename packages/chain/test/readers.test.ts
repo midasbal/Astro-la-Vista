@@ -100,7 +100,7 @@ test('backstop threshold: the recorded values, and the check against the warning
 });
 
 function walletStub(options: { exists?: boolean; balance?: bigint; bTokens?: bigint; ruleOf?: number; alarm?: number }) {
-  const rules = options.ruleOf === undefined ? [] : Array.from({ length: options.ruleOf + 1 }, (_, id) => (id === options.ruleOf ? { name: 'exit', pool: POOL, policy: POLICY } : { name: 'default' }));
+  const rules = options.ruleOf === undefined ? [] : Array.from({ length: options.ruleOf + 1 }, (_, id) => (id === options.ruleOf ? { name: 'exit', context_type: ['CallContract', POOL], policies: [POLICY] } : { name: 'default' }));
   return stub(
     {
       get_context_rules_count: rules.length,
@@ -134,7 +134,7 @@ test('wallet states, in the order a person meets them', async () => {
 });
 
 test('the exit rule is found after many re-arms, when the live ids are far above the live count', async () => {
-  const live = new Map<number, unknown>([[0, { name: 'default' }], [57, { name: 'exit', pool: POOL, policy: POLICY }]]);
+  const live = new Map<number, unknown>([[0, { name: 'default' }], [57, { name: 'exit', context_type: ['CallContract', POOL], policies: [POLICY] }]]);
   const { ctx } = stub({
     get_context_rules_count: live.size,
     get_context_rule: (args: unknown[]) => {

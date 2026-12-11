@@ -5,3 +5,6 @@ export * from './rule0.ts';
 export * from './assertion.ts';
 export * from './flows.ts';
 export * from './twotap.ts';
+export * from './pool.ts';
+export * from './settle.ts';
+export * from './createflow.ts';

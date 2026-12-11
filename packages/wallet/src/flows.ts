@@ -36,6 +36,15 @@ export function parseLumens(text: string): bigint {
   return BigInt(match[1] as string) * UNIT + BigInt((match[2] ?? '').padEnd(7, '0'));
 }
 
+/** An amount of any seven-decimal token typed by a person, as stroops: the same plain decimals as `parseLumens`, worded for any token. */
+export function parseAmount(text: string): bigint {
+  try {
+    return parseLumens(text);
+  } catch {
+    throw new UserError('Type an amount as a plain number, such as 1 or 0.5 (at most 7 decimals).');
+  }
+}
+
 const checkAmount = (stroops: bigint, max: bigint): void => {
   if (stroops <= 0n || stroops > max) throw new UserError(`The amount must be more than 0 and at most ${Number(max / UNIT)} lumens.`);
 };

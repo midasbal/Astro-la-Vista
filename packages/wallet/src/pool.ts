@@ -1,0 +1,441 @@
+// The pool flows of the browser wallet as plain functions over a chain, a fee source and a wallet, so the page and the Node proof run the
+// very same code: supply and arm (observe first), re-arm, disarm, owner withdraw, and the public status of a wallet.
+//
+// Rules this file keeps:
+//  - Every address comes from one stack's own configuration; an address that belongs to the other stack is refused.
+//  - An observation goes out as its own transaction, paid by the fee source and needing no passkey, before the arming is checked and
+//    prepared. It is never part of the call the passkey signs.
+//  - Every signing flow is two taps: a `prepare*` function simulates and checks the fee against its ceiling and returns a `PreparedCall`;
+//    only its `confirm()` signs. No ceiling is passed in from outside: a flow has the ceiling the library gives it.
+//  - Rule 0 is never removed here. Alarms, anchors, prices and verdicts are read from the policy; nothing is worked out again.
+import { EXIT_MARGIN, KNOWN, SimulationError, UserError, POLICY_ERRORS, REQ, addr, alarmOf, alarmText, armedOf, assetOf, assertOwn, backstopCheck, describeVerdict, fmt, i128, positionOf, positions, readContextFor, readWallet, request, requireOwn, standardRestore, statusOf, submitArgs, tokenBalance, u32, verdictOf, findExitRule } from '@astro/chain';
+import type { BackstopCheck, Chain, StackConfig, StatusView, TxSource, WalletView } from '@astro/chain';
+import { DEPLOYER_ADDRESS } from '@astro/chain';
+import type { PreparedCall, SmartWallet } from './smart-wallet.ts';
+
+/** The most reserves the policy watches the share rate of (its `MAX_GUARDED`). */
+export const MAX_GUARDED = 4;
+
+/** The two levels of the exit rule, with the one plain sentence each is shown with. */
+export const LEVELS = [
+  { id: 0, name: 'Standard', text: "Standard puts the price limits where Blend's own limits start to matter, so the alarm is quieter and comes later." },
+  { id: 1, name: 'Cautious', text: 'Cautious puts the price limits half as wide, so the alarm comes sooner and may also turn on when nothing is wrong.' },
+] as const;
+
+/** What a flow that only reads needs. */
+export interface PoolRead {
+  chain: Chain;
+  stack: StackConfig;
+  /** Every stack of the build: an address of another stack is refused. */
+  stacks: readonly StackConfig[];
+  /** The account reads are made as (the public deployer unless told otherwise; reads need an address, not funds). */
+  viewer?: string;
+}
+
+/** What a flow that sends needs: the above, and who pays the fees (the browser's throwaway; a funded key in Node). */
+export interface PoolEnv extends PoolRead {
+  payer: TxSource;
+}
+
+export interface Parts {
+  pool: string;
+  policy: string;
+  observer: string;
+  helper: string;
+  backstop: string;
+}
+
+/** The contracts a stack needs for the pool flows; a stack that is not fully set up is said so. */
+export function partsOf(stack: StackConfig): Parts {
+  const { pool, policy, observer, helper } = stack;
+  if (pool === undefined || policy === undefined || observer === undefined || helper === undefined) throw new UserError(`${stack.id === 'stack1' ? 'Stack 1' : 'Stack 2'} is not fully set up in this build.`);
+  return { pool, policy, observer, helper, backstop: stack.backstop };
+}
+
+const viewerOf = (env: PoolRead): string => env.viewer ?? DEPLOYER_ADDRESS;
+const readCtx = (env: PoolRead) => readContextFor(env.chain, env.stack, viewerOf(env));
+export const symbolOf = (stack: StackConfig, asset: string): string => Object.entries(stack.assets).find(([, id]) => id === asset)?.[0] ?? `${asset.slice(0, 6)}...`;
+
+/** The reserve asset of a symbol on this stack: it must be one of the pool's reserves and must belong to this stack alone. */
+export function reserveAsset(env: PoolRead, symbol: string): { asset: string; index: number } {
+  const asset = assetOf(env.stack, symbol);
+  requireOwn(env.stacks, env.stack, asset, 'The asset');
+  const reserve = env.stack.reserves.find((r) => r.asset === asset);
+  if (reserve === undefined) throw new UserError(`${symbol} is not something this pool takes.`);
+  return { asset, index: reserve.index };
+}
+
+export interface HeldAsset {
+  symbol: string;
+  asset: string;
+  balance: bigint;
+}
+
+/** The pool's assets with what the wallet holds of each (zero included), in the pool's reserve order. */
+export async function heldAssets(env: PoolRead, wallet: string): Promise<HeldAsset[]> {
+  const { stack } = env;
+  const reserves = [...stack.reserves].sort((a, b) => a.index - b.index);
+  return Promise.all(
+    reserves.map(async (reserve) => ({ symbol: symbolOf(stack, reserve.asset), asset: reserve.asset, balance: await tokenBalance(env.chain, viewerOf(env), reserve.asset, wallet) })),
+  );
+}
+
+/** The symbols of the pool's assets the wallet has something supplied in, in the pool's reserve order. */
+export async function suppliedSymbols(env: PoolRead, wallet: string): Promise<string[]> {
+  const { pool } = partsOf(env.stack);
+  const held = await positions(env.chain, viewerOf(env), pool, wallet);
+  return [...env.stack.reserves]
+    .sort((a, b) => a.index - b.index)
+    .filter((reserve) => (held.supply.get(reserve.index) ?? 0n) > 0n)
+    .map((reserve) => symbolOf(env.stack, reserve.asset));
+}
+
+/** The reserves the policy will watch the share rate of for a wallet that supplies `supplied`: it first, then the others it holds, at most four. */
+export async function guardedFor(env: PoolRead, wallet: string, supplied: string): Promise<string[]> {
+  const { pool } = partsOf(env.stack);
+  const held = await positions(env.chain, viewerOf(env), pool, wallet);
+  const out = [supplied];
+  for (const reserve of [...env.stack.reserves].sort((a, b) => a.index - b.index)) {
+    if (out.length >= MAX_GUARDED) break;
+    if (reserve.asset !== supplied && (held.supply.get(reserve.index) ?? 0n) > 0n) out.push(reserve.asset);
+  }
+  return out;
+}
+
+/** The warning for a pool whose backstop is at or under alarm 6's warning line, or undefined. Only a warning: the policy decides whether it arms. */
+export function backstopWarning(check: BackstopCheck): string | undefined {
+  if (check.aboveLine) return undefined;
+  return `This pool's backstop is small: it reads ${fmt(check.threshold)} against a warning line of ${fmt(check.warningLine)}. If the pool has bad debt, alarm 6 can turn on soon after you arm. You can still go on; the policy refuses to arm while an alarm is already on.`;
+}
+
+/** The plain reason when the policy itself refused (an error raised by the policy contract, not by anything else in the transaction). */
+export function policyRefusal(error: unknown, policy: string): string | undefined {
+  if (!(error instanceof SimulationError)) return undefined;
+  // only the error raised first counts: contracts above it pass the same number on, and a contract the policy called may have raised its own
+  const first = error.firstError();
+  const code = first !== undefined && first.contract === policy ? first.code : undefined;
+  const reason = code === undefined ? undefined : POLICY_ERRORS[code];
+  return reason === undefined ? undefined : `The policy refused: ${reason.text}`;
+}
+
+/** Simulates through `make`, and says in plain words why a refusal happened. Nothing is signed or sent by it. */
+async function prepared(policy: string, make: () => Promise<PreparedCall>): Promise<PreparedCall> {
+  try {
+    return await make();
+  } catch (error) {
+    const reason = policyRefusal(error, policy);
+    if (reason !== undefined) throw new UserError(`${reason} Nothing was signed.`);
+    if (error instanceof SimulationError) throw new UserError(`The network refused this in its check: ${error.message}. Nothing was signed.`);
+    throw error;
+  }
+}
+
+// ---- observing
+
+export interface Observed {
+  asset: string;
+  symbol: string;
+  hash: string;
+  ledger: number;
+  fee: number;
+}
+
+/**
+ * Has the observer record each reserve as its own transaction, paid by the fee source with no passkey: a refused arming rolls back
+ * the observation the policy makes while arming, and this one stays. Sent one after the other.
+ */
+export async function observeReserves(env: PoolEnv, assets: string[], progress: (line: string) => void = () => undefined): Promise<Observed[]> {
+  const { pool, policy, observer, helper } = partsOf(env.stack);
+  assertOwn(env.stack, observer, 'The observer');
+  const out: Observed[] = [];
+  for (const asset of assets) {
+    assertOwn(env.stack, asset, 'The asset');
+    const symbol = symbolOf(env.stack, asset);
+    progress(`Observing ${symbol} (paid by the throwaway account, no passkey).`);
+    const tx = await env.chain.invoke(env.payer, observer, 'observe', [addr(pool), addr(asset)], {
+      label: `observe ${symbol}`,
+      flow: 'observation',
+      quiet: true,
+      allowRestore: standardRestore([observer, policy, helper]),
+    });
+    out.push({ asset, symbol, hash: tx.hash, ledger: tx.ledger, fee: Number(tx.feeCharged) });
+  }
+  return out;
+}
+
+// ---- supply and arm
+
+export interface ArmingParams {
+  symbol: string;
+  amount: bigint;
+  level: number;
+}
+
+export interface ArmingPlan {
+  asset: string;
+  symbol: string;
+  guarded: string[];
+  backstop: BackstopCheck;
+  /** Plain warning when the backstop is under alarm 6's warning line. */
+  warning?: string;
+}
+
+/** The checks that need no transaction: the stack, the asset, the amount against what the wallet holds, no rule yet, and the backstop. Refuses in plain words. */
+export async function planArming(env: PoolRead, wallet: string, params: ArmingParams): Promise<ArmingPlan> {
+  const { pool, policy } = partsOf(env.stack);
+  if (!LEVELS.some((level) => level.id === params.level)) throw new UserError('Choose Standard or Cautious.');
+  if (params.amount <= 0n) throw new UserError('The amount to supply must be more than 0.');
+  const { asset } = reserveAsset(env, params.symbol);
+  if (!(await env.chain.contractExists(wallet))) throw new UserError('There is no wallet at this address.');
+  const held = await tokenBalance(env.chain, viewerOf(env), asset, wallet);
+  if (held < params.amount) throw new UserError(`The wallet holds ${fmt(held, 4)} ${params.symbol} and cannot supply ${fmt(params.amount, 4)}.`);
+  const rule = await findExitRule({ chain: env.chain, viewer: viewerOf(env) }, wallet, pool, policy);
+  if (rule !== undefined) throw new UserError(`This wallet is already armed on this pool (rule ${rule}). Re-arm it or disarm it first.`);
+  const backstop = await backstopCheck({ chain: env.chain, viewer: viewerOf(env), backstop: env.stack.backstop, own: readCtx(env).own }, pool);
+  const warning = backstopWarning(backstop);
+  return { asset, symbol: params.symbol, guarded: await guardedFor(env, wallet, asset), backstop, ...(warning !== undefined ? { warning } : {}) };
+}
+
+export interface PrepareOptions {
+  /** Told what is happening, one plain line at a time. */
+  progress?: (line: string) => void;
+  /** False skips the observations (the second try of a call that was refused after they went out). */
+  observe?: boolean;
+}
+
+export interface PreparedArming {
+  plan: ArmingPlan;
+  observed: Observed[];
+  prepared: PreparedCall;
+}
+
+/**
+ * The first tap of supply and arm: the checks, then one observation per guarded reserve as its own transaction, then the simulation of
+ * `supply_and_arm` through the batch helper with its fee against the arming ceiling. Nothing is signed. `confirm()` on the result is the second tap.
+ */
+export async function prepareArming(env: PoolEnv, wallet: SmartWallet, params: ArmingParams, options: PrepareOptions = {}): Promise<PreparedArming> {
+  const { pool, policy, helper } = partsOf(env.stack);
+  const progress = options.progress ?? (() => undefined);
+  const plan = await planArming(env, wallet.address, params);
+  if (plan.warning !== undefined) progress(plan.warning);
+  // `observe: false` is for a second try of the same call after the network refused it: the observations are already on chain
+  const observed = options.observe === false ? [] : await observeReserves(env, plan.guarded, progress);
+  const args = [addr(wallet.address), addr(pool), addr(plan.asset), i128(params.amount), addr(policy), u32(params.level)];
+  const call = await prepared(policy, () =>
+    wallet.prepareCall(env.payer, helper, 'supply_and_arm', args, 0, true, { label: 'supply and arm', flow: 'arming', allowRestore: standardRestore([helper, policy, env.stack.observer as string, wallet.address]) }),
+  );
+  return { plan, observed, prepared: call };
+}
+
+/** What the exit rule found on the wallet says, after arming or re-arming (reads only). */
+export interface RuleFound {
+  rule: number;
+  level: number;
+  alarm: number;
+  alarmText: string;
+  guarded: string[];
+}
+
+export async function readRule(env: PoolRead, wallet: string): Promise<RuleFound | undefined> {
+  const { pool, policy } = partsOf(env.stack);
+  const ctx = readCtx(env);
+  const rule = await findExitRule(ctx, wallet, pool, policy);
+  if (rule === undefined) return undefined;
+  const armed = await armedOf(ctx, wallet, rule);
+  const alarm = await alarmOf(ctx, wallet, rule);
+  return { rule, level: armed.level, alarm, alarmText: alarmText(alarm), guarded: armed.guarded };
+}
+
+// ---- re-arm and disarm
+
+/** The first tap of a re-arm: the current rule is found, the alarm must be quiet, the guarded reserves are observed, and `rearm` is simulated. One prompt. */
+export async function prepareRearm(env: PoolEnv, wallet: SmartWallet, level: number | undefined, options: PrepareOptions = {}): Promise<PreparedArming & { oldRule: number }> {
+  const { pool, policy, helper } = partsOf(env.stack);
+  const progress = options.progress ?? (() => undefined);
+  const ctx = readCtx(env);
+  const oldRule = await findExitRule(ctx, wallet.address, pool, policy);
+  if (oldRule === undefined) throw new UserError('This wallet has no exit rule on this pool. Supply and arm first.');
+  if (oldRule <= 0) throw new UserError('Rule 0 is how you sign for this wallet. It cannot be replaced from here.');
+  const armed = await armedOf(ctx, wallet.address, oldRule);
+  const asset = armed.guarded[0];
+  if (asset === undefined) throw new UserError('The exit rule names no supplied asset.');
+  const chosen = level ?? armed.level;
+  if (!LEVELS.some((entry) => entry.id === chosen)) throw new UserError('Choose Standard or Cautious.');
+  const alarm = await alarmOf(ctx, wallet.address, oldRule);
+  if (alarm !== 0) throw new UserError(`An alarm is on (${alarmText(alarm)}) so the wallet cannot be re-armed now. You can still disarm it or withdraw.`);
+  const symbol = symbolOf(env.stack, asset);
+  const guarded = await guardedFor(env, wallet.address, asset);
+  const backstop = await backstopCheck({ chain: env.chain, viewer: viewerOf(env), backstop: env.stack.backstop, own: ctx.own }, pool);
+  const warning = backstopWarning(backstop);
+  if (warning !== undefined) progress(warning);
+  const observed = options.observe === false ? [] : await observeReserves(env, guarded, progress);
+  const args = [addr(wallet.address), u32(oldRule), addr(pool), addr(asset), addr(policy), u32(chosen)];
+  const call = await prepared(policy, () =>
+    wallet.prepareCall(env.payer, helper, 'rearm', args, 0, true, { label: 're-arm', flow: 'arming', allowRestore: standardRestore([helper, policy, env.stack.observer as string, wallet.address]) }),
+  );
+  return { plan: { asset, symbol, guarded, backstop, ...(warning !== undefined ? { warning } : {}) }, observed, prepared: call, oldRule };
+}
+
+/** The first tap of a disarm: removes the exit rule of this pool with the policy installed. Rule 0 is refused here, always, and so is any rule that is not that exit rule. */
+export async function prepareDisarm(env: PoolEnv, wallet: SmartWallet): Promise<{ rule: number; prepared: PreparedCall }> {
+  const { pool, policy } = partsOf(env.stack);
+  const rule = await findExitRule({ chain: env.chain, viewer: viewerOf(env) }, wallet.address, pool, policy);
+  if (rule === undefined) throw new UserError('This wallet has no exit rule on this pool.');
+  return { rule, prepared: await prepareRemoval(env, wallet, rule) };
+}
+
+/** The removal call itself: refuses rule 0 before anything else. */
+export async function prepareRemoval(env: PoolEnv, wallet: SmartWallet, rule: number): Promise<PreparedCall> {
+  if (!Number.isInteger(rule) || rule <= 0) throw new UserError('Rule 0 is how you sign for this wallet. It cannot be removed from here.');
+  const { policy } = partsOf(env.stack);
+  return prepared(policy, () => wallet.prepareCall(env.payer, wallet.address, 'remove_context_rule', [u32(rule)], 0, true, { label: 'disarm', flow: 'basic', allowRestore: standardRestore([wallet.address, policy]) }));
+}
+
+// ---- owner withdraw
+
+export interface WithdrawPlan {
+  asset: string;
+  symbol: string;
+  /** The position in the asset, in underlying. */
+  position: bigint;
+  /** What Blend allows to be withdrawn from the reserve at all right now (utilization under its maximum). */
+  withdrawable: bigint;
+  /** The most that can be asked for now: the smaller of the position and what can be withdrawn, less a margin. */
+  max: bigint;
+  /** What will be asked for. */
+  amount: bigint;
+  /** True when the amount is less than the whole position. A normal outcome, not a failure. */
+  partial: boolean;
+}
+
+/** Plain words for a withdrawal that is less than the position. */
+export const partialText = (plan: WithdrawPlan): string =>
+  plan.partial
+    ? `This takes out ${fmt(plan.amount, 4)} ${plan.symbol} of your ${fmt(plan.position, 4)}. A partial withdrawal is normal: the pool lends most of what is supplied, and Blend only lets out what keeps it under its limit. The rest stays supplied and can be withdrawn later.`
+    : `This takes out your whole position of ${fmt(plan.position, 4)} ${plan.symbol}.`;
+
+/**
+ * The most an owner's withdrawal asks for: the position, but never more than the pool can pay out under its limit, less a margin that
+ * grows with it. Interest moves the limit every ledger and a transaction lands a few ledgers after it is planned, so a margin of a few
+ * stroops (enough for a stranger's exit, which is sent at once) is too thin here: a fifth of a percent is kept back instead.
+ */
+export function ownerMax(position: bigint, withdrawable: bigint): bigint {
+  const margin = EXIT_MARGIN + withdrawable / 500n;
+  const room = withdrawable > margin ? withdrawable - margin : 0n;
+  const held = position > 0n ? position : 0n;
+  return held < room ? held : room;
+}
+
+/** Sizes an owner's withdrawal against what Blend can really pay out. Refuses in plain words; with no amount, takes the most that can be withdrawn. Reads only. */
+export async function planWithdraw(env: PoolRead, wallet: string, symbol: string, amount?: bigint): Promise<WithdrawPlan> {
+  const { pool } = partsOf(env.stack);
+  const { asset } = reserveAsset(env, symbol);
+  const ctx = readCtx(env);
+  const { value, stats } = await positionOf(ctx, pool, wallet, asset);
+  if (value <= 0n) throw new UserError(`The wallet has nothing supplied in ${symbol}.`);
+  const max = ownerMax(value, stats.withdrawable);
+  if (max <= 0n) throw new UserError('Nothing can be withdrawn right now: the pool has lent out almost everything it holds, and Blend refuses a withdrawal that would leave it over its limit. Try again later.');
+  if (amount !== undefined && amount <= 0n) throw new UserError('The amount to withdraw must be more than 0.');
+  if (amount !== undefined && amount > max) {
+    throw new UserError(`At most ${fmt(max, 4)} ${symbol} can be withdrawn now (your position is ${fmt(value, 4)}; the pool's limit holds back the rest). Ask for that or less.`);
+  }
+  const chosen = amount ?? max;
+  return { asset, symbol, position: value, withdrawable: stats.withdrawable, max, amount: chosen, partial: chosen < value };
+}
+
+/** The first tap of an owner's withdrawal: the wallet withdraws to itself, signed by its rule 0, never more than `planWithdraw` allows. One prompt. */
+export async function prepareWithdraw(env: PoolEnv, wallet: SmartWallet, symbol: string, amount?: bigint): Promise<{ plan: WithdrawPlan; prepared: PreparedCall }> {
+  const { pool, policy } = partsOf(env.stack);
+  const plan = await planWithdraw(env, wallet.address, symbol, amount);
+  const call = await prepared(policy, () =>
+    wallet.prepareCall(env.payer, pool, 'submit', submitArgs(wallet.address, [request(REQ.withdraw, plan.asset, plan.amount)]), 0, true, {
+      label: 'withdraw',
+      flow: 'basic',
+      allowRestore: standardRestore([policy, wallet.address]),
+    }),
+  );
+  return { plan, prepared: call };
+}
+
+// ---- status
+
+export interface WatchedLine {
+  symbol: string;
+  anchor: bigint;
+  price: bigint | undefined;
+  lower: bigint;
+  upper: bigint;
+  priceAgeSeconds: number | undefined;
+  oracleFailed: boolean;
+}
+
+export interface PoolStatus {
+  stack: StackConfig['id'];
+  symbol: string;
+  asset: string;
+  wallet: WalletView;
+  armed?: { rule: number; level: number; levelName: string; armedLedger: number; guarded: string[]; decimals: number };
+  alarm?: number;
+  alarmText?: string;
+  status?: StatusView;
+  watched: WatchedLine[];
+  position?: { value: bigint; withdrawable: bigint; canWithdraw: bigint; partial: boolean };
+  backstop: BackstopCheck;
+  verdict?: { code: number; text: string };
+}
+
+/** The asset a status page looks at when the wallet is not armed: the stack's own quote asset. */
+export function defaultSymbol(stack: StackConfig): string {
+  for (const symbol of ['XLM', 'PUSDC']) if (stack.assets[symbol] !== undefined && stack.reserves.some((r) => r.asset === stack.assets[symbol])) return symbol;
+  const first = stack.reserves[0];
+  if (first === undefined) throw new UserError('This stack has no pool reserves.');
+  return symbolOf(stack, first.asset);
+}
+
+/**
+ * Everything the public status page shows for a wallet on one stack, every number read from the policy, the pool or the backstop: the
+ * wallet's state, the alarm and its reason, the position and what can really be withdrawn now, the watched assets with anchor, price and
+ * limits, the backstop against the warning line, and the policy's verdict for a stranger's exit of the whole withdrawable amount.
+ */
+export async function readPoolStatus(env: PoolRead, wallet: string): Promise<PoolStatus> {
+  const { pool, policy } = partsOf(env.stack);
+  const ctx = readCtx(env);
+  // anyone can put a contract of their own at an address: only our wallet code is read as a wallet (nothing is said for a plain address)
+  const code = await env.chain.wasmHashOf(wallet).catch(() => undefined);
+  if (code !== undefined && code !== KNOWN.accountWasmHash) throw new UserError('The contract at this address is not our wallet code, so there is nothing to show.');
+  const rule = (await env.chain.contractExists(wallet)) ? await findExitRule(ctx, wallet, pool, policy) : undefined;
+  const armed = rule === undefined ? undefined : await armedOf(ctx, wallet, rule);
+  const asset = armed?.guarded[0] ?? reserveAsset(env, defaultSymbol(env.stack)).asset;
+  const symbol = symbolOf(env.stack, asset);
+  const view = await readWallet(ctx, wallet, { pool, asset });
+  const backstop = await backstopCheck({ chain: env.chain, viewer: viewerOf(env), backstop: env.stack.backstop, own: ctx.own }, pool);
+  const out: PoolStatus = { stack: env.stack.id, symbol, asset, wallet: view, watched: [], backstop };
+  if (!view.exists) return out;
+  const { value, stats } = await positionOf(ctx, pool, wallet, asset);
+  if (value > 0n) {
+    const canWithdraw = ownerMax(value, stats.withdrawable);
+    out.position = { value, withdrawable: stats.withdrawable, canWithdraw, partial: canWithdraw < value };
+  }
+  if (rule === undefined || armed === undefined) return out;
+  const status = await statusOf(ctx, wallet, rule);
+  out.armed = { rule, level: armed.level, levelName: LEVELS.find((l) => l.id === armed.level)?.name ?? `level ${armed.level}`, armedLedger: armed.armed_ledger, guarded: armed.guarded, decimals: armed.pool_decimals };
+  out.alarm = status.reason;
+  out.alarmText = alarmText(status.reason);
+  out.status = status;
+  out.watched = status.assets.map((line) => ({
+    symbol: symbolOf(env.stack, line.asset),
+    anchor: line.anchor,
+    price: line.price ?? undefined,
+    lower: line.lower,
+    upper: line.upper,
+    priceAgeSeconds: line.price_age === undefined || line.price_age === null ? undefined : Number(line.price_age),
+    oracleFailed: line.oracle_failed,
+  }));
+  // a stranger's exit of what can really be withdrawn: the verdict is the policy's, and 0 is never a promise
+  const ask = out.position?.canWithdraw ?? 0n;
+  if (ask > 0n) {
+    const code = await verdictOf(ctx, wallet, rule, pool, [request(REQ.withdraw, asset, ask)]);
+    out.verdict = { code, text: describeVerdict(code) };
+  }
+  return out;
+}

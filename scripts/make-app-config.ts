@@ -26,6 +26,14 @@ export interface AppConfig {
 }
 
 /** Token symbol to contract address, copied entry by entry; anything that is not a contract address stops the build. */
+const CONTRACT = /^C[A-Z2-7]{55}$/;
+
+/** Throws unless every address is a contract address: a malformed field stops the build instead of reaching the page. */
+export function contractAddresses(source: Record<string, string>): Record<string, string> {
+  for (const [name, address] of Object.entries(source)) if (!CONTRACT.test(address)) throw new UserError(`${name} is not a contract address; it was not copied to the app config`);
+  return source;
+}
+
 export function contractAssets(source: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [symbol, address] of Object.entries(source)) {
@@ -53,6 +61,7 @@ export function buildAppConfig(manifest: Manifest, build: BuildInfo): AppConfig 
       ...(manifest.contracts['exitPolicy'] !== undefined ? { policy: manifest.contracts['exitPolicy'].id } : {}),
       ...(manifest.contracts['observer'] !== undefined ? { observer: manifest.contracts['observer'].id } : {}),
       ...(helper !== undefined ? { helper } : {}),
+      ...(practice.adapter !== undefined ? { adapter: practice.adapter.id } : {}),
       assets: contractAssets(practice.assets),
       reserves: pick(practice.pool?.reserves),
     });
@@ -70,9 +79,18 @@ export function buildAppConfig(manifest: Manifest, build: BuildInfo): AppConfig 
       ...(s2.exitPolicy !== undefined ? { policy: s2.exitPolicy.id } : {}),
       ...(s2.observer !== undefined ? { observer: s2.observer.id } : {}),
       ...(helper !== undefined ? { helper } : {}),
+      // what Stack 2 needs beyond Stack 1: its own price adapter, the comet behind its backstop and its two practice markets
+      ...(s2.adapter !== undefined ? { adapter: s2.adapter.id } : {}),
+      comet: s2.blend.comet,
+      markets: contractAddresses({ collateral: s2.markets.collateral, stable: s2.markets.stable }) as { collateral: string; stable: string },
       assets: contractAssets(s2.tokens),
       reserves: pick(pool?.reserves),
     });
+  }
+  // every address a stack carries is a contract address, whichever field it is in
+  for (const stack of stacks) {
+    contractAddresses({ backstop: stack.backstop, ...(stack.pool ? { pool: stack.pool } : {}), ...(stack.policy ? { policy: stack.policy } : {}), ...(stack.observer ? { observer: stack.observer } : {}), ...(stack.helper ? { helper: stack.helper } : {}), ...(stack.adapter ? { adapter: stack.adapter } : {}), ...(stack.comet ? { comet: stack.comet } : {}) });
+    contractAddresses(Object.fromEntries(stack.reserves.map((reserve, i) => [`reserve ${i}`, reserve.asset])));
   }
   return { network: { name: manifest.network, passphrase: manifest.passphrase, rpc: RPC_URL }, build, stacks };
 }

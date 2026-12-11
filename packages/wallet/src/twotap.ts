@@ -50,7 +50,7 @@ export function twoTap(state: TwoTap, event: TwoTapEvent): TwoTap {
         ? {
             step: 'preparing',
             signatures: state.signatures + event.signatures,
-            notice: `The network refused the payment after a clean check (${event.hash.slice(0, 8)}). Nothing changed. It is being checked again; tap confirm once more and the passkey will ask again.`,
+            notice: `The network refused this after a clean check (${event.hash.slice(0, 8)}). Nothing changed. It is being checked again; tap confirm once more and the passkey will ask again.`,
           }
         : state;
     case 'failed':
