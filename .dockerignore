@@ -1,0 +1,22 @@
+# Only what the image needs is sent to the build (the Dockerfile copies named paths); nothing secret can be among them.
+.git
+.github
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/secrets
+**/astro-secrets
+**/state
+**/node_modules
+target
+contracts
+Cargo.toml
+Cargo.lock
+rust-toolchain.toml
+**/.next
+**/test
+**/test_snapshots
+**/*.tsbuildinfo
+apps/web/*
+!apps/web/package.json

@@ -44,14 +44,14 @@ export class Budget {
   }
 
   /** Asks to spend `estimate` stroops sending for `wallet`. A yes holds that amount until `commit` or `cancel`. */
-  reserve(wallet: string, estimate: number): Verdict {
+  reserve(wallet: string, estimate: number, options: { perWalletLimit?: boolean } = {}): Verdict {
     if (!Number.isFinite(estimate) || estimate < 0) return { ok: false, reason: 'the fee estimate is not a usable number' };
     this.prune();
     const t = this.now();
     if (this.total(t - HOUR) + estimate > this.limits.hour) return { ok: false, reason: 'the hourly budget is used up' };
     if (this.total(t - DAY) + estimate > this.limits.day) return { ok: false, reason: 'the daily budget is used up' };
     const sends = this.spent.filter((e) => e.wallet === wallet && e.at > t - HOUR).length + [...this.open.values()].filter((e) => e.wallet === wallet).length;
-    if (sends >= this.limits.perWalletPerHour) return { ok: false, reason: 'this wallet has been sent for too often in the last hour' };
+    if (options.perWalletLimit !== false && sends >= this.limits.perWalletPerHour) return { ok: false, reason: 'this wallet has been sent for too often in the last hour' };
     const reservation: Reservation = { id: this.next++, wallet, at: t, amount: estimate };
     this.open.set(reservation.id, reservation);
     return { ok: true, reservation };

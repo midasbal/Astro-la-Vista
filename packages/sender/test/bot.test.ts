@@ -127,3 +127,17 @@ test('a disarmed wallet gives up its slot, and dust positions do not rank above 
   await stackRun.checkPositions(logger, 1012);
   assert.ok(!stackRun.served.some((w) => w.account === acct(10)), 'disarmed: dropped');
 });
+
+test('a wallet set aside because the node kept failing is never forgotten: it stays in the saved list and comes back at the next full rescan', async () => {
+  const fake = backend();
+  fake.armed = () => new Error('503 Service Unavailable');
+  const { stackRun, logger, listPath, lines } = run(fake, [armedEvent(acct(7), 1, 100)]);
+  for (let i = 0; i < 6; i++) await stackRun.discover(logger, 1000 + i);
+  assert.ok(lines.some((l) => /set aside after 5 failed reads; kept in the saved list/.test(l)));
+  const saved = JSON.parse(readFileSync(listPath, 'utf8')) as { wallets: Array<{ account: string }> };
+  assert.deepEqual(saved.wallets.map((w) => w.account), [acct(7)]);
+  // the node is back: a full rescan reads it again and admits it
+  fake.armed = () => ({ pool: POOL, guarded: [ASSET] });
+  await stackRun.discover(logger, 1100, true);
+  assert.equal(stackRun.served.length, 1);
+});

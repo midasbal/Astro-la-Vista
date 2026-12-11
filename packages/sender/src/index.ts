@@ -11,3 +11,5 @@ export * from './keys.ts';
 export * from './config.ts';
 export * from './bot.ts';
 export * from './service.ts';
+export * from './loops.ts';
+export * from './liveness.ts';

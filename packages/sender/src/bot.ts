@@ -35,7 +35,8 @@ export function parseWallet(text: string): { account: string; rule: number } {
   return { account, rule: Number(rule) };
 }
 
-const EVENT_EVERY = 10;
+/** New armed wallets are looked for this often (ledgers): a wallet armed a moment before a jump is served before the alarm turns on. One request per policy. */
+export const EVENT_EVERY = 2;
 const POSITION_EVERY = 12;
 const RESCAN_EVERY = 4320;
 /** The most wallets checked and held per stack (more than the cap: the rest of the list is the bot's memory of who is armed). */
@@ -63,6 +64,10 @@ export class StackRun {
   /** Set aside until the next full rescan: not ours to serve, or reads that kept failing. Memory only, never written to the list. */
   private rejected = new Set<string>();
   private tries = new Map<string, number>();
+  /** Wallets whose reads kept failing (a node that was down, not a wallet that is wrong): set aside for now, but never forgotten: they stay in the saved list and come back at the next full rescan. */
+  private waiting = new Map<string, WalletRef>();
+  /** When the alarm loop last asked which wallets to read; the proof of life is withheld when this goes stale. */
+  lastDueAt = Date.now();
   private fromLedger = 0;
   private lastEvents = -Infinity;
   private lastPositions = -Infinity;
@@ -97,6 +102,8 @@ export class StackRun {
     if (full) {
       this.rejected.clear();
       this.tries.clear();
+      this.pending = [...this.pending, ...this.waiting.values()];
+      this.waiting.clear();
     }
     const scan = this.o.events !== undefined ? await scanArmed(this.o.events, this.policy, full ? 0 : this.fromLedger) : { wallets: [], throughLedger: this.fromLedger };
     const name = (ref: WalletRef): string => `${ref.account}:${ref.rule}`;
@@ -126,8 +133,11 @@ export class StackRun {
       } else {
         const tried = (this.tries.get(name(ref)) ?? 0) + 1;
         this.tries.set(name(ref), tried);
-        if (tried >= TRIES) this.rejected.add(name(ref));
-        else pending.push(ref);
+        if (tried >= TRIES) {
+          this.rejected.add(name(ref));
+          this.waiting.set(name(ref), ref);
+          logger.log('error', { stack: this.stack.id, wallet: ref.account, rule: ref.rule, reason: `set aside after ${TRIES} failed reads; kept in the saved list (${result?.reason ?? 'unknown'})` });
+        } else pending.push(ref);
       }
     }
     this.admitted = next;
@@ -136,7 +146,7 @@ export class StackRun {
     this.lastEvents = ledger;
     if (full) this.lastRescan = ledger;
     this.reorder(logger);
-    if (this.o.listPath !== undefined) saveList(this.o.listPath, { version: 1, policy: this.policy, fromLedger: this.fromLedger, wallets: mergeRefs([...this.admitted.values(), ...this.pending], []) });
+    if (this.o.listPath !== undefined) saveList(this.o.listPath, { version: 1, policy: this.policy, fromLedger: this.fromLedger, wallets: mergeRefs([...this.admitted.values(), ...this.pending, ...this.waiting.values()], []) });
   }
 
   /** Applies the cap and its order to the admitted wallets. */
@@ -173,6 +183,7 @@ export class StackRun {
 
   /** The wallets to read at this ledger. Also starts, without waiting, whatever list upkeep is due. */
   due(ledger: number, logger: Logger): WalletRef[] {
+    this.lastDueAt = Date.now();
     const rescan = ledger - this.lastRescan >= RESCAN_EVERY;
     if (rescan || ledger - this.lastEvents >= EVENT_EVERY) this.single('discover', () => this.discover(logger, ledger, rescan), logger);
     if (ledger - this.lastPositions >= POSITION_EVERY) this.single('positions', () => this.checkPositions(logger, ledger), logger);

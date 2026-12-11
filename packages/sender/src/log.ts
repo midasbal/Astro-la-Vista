@@ -4,6 +4,7 @@
 export const EVENTS = [
   'start', 'stop', 'tick', 'alarm', 'skip-busy', 'no-source', 'budget', 'observe', 'cleared', 'nothing', 'sized', 'prepared',
   'sent', 'landed', 'refused', 'retry', 'error', 'idle', 'overflow', 'dropped', 'admitted', 'heartbeat', 'recovered', 'ticket', 'keys',
+  'liveness', 'keeper', 'shutdown',
 ] as const;
 export type EventName = (typeof EVENTS)[number];
 

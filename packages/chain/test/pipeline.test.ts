@@ -218,3 +218,14 @@ test('onSent is told the hash once the network has accepted the transaction, bef
   await chain.send(countingSource(calls), op(), { onSent: (hash) => seen.push([hash, calls.polls]) });
   assert.deepEqual(seen, [['h1', 0]]);
 });
+
+test('onSigned is told each transaction before it is submitted, and onUnsent when the node did not take it', async () => {
+  const { chain, calls } = fakeChain({ sends: ['try-again', 'badseq', 'ok'] });
+  const order: string[] = [];
+  await chain.send(countingSource(calls), op(), {
+    onSigned: (hash) => order.push(`signed ${hash.length} hex digits, sends so far ${calls.sends}`),
+    onUnsent: () => order.push('unsent'),
+    onSent: () => order.push('sent'),
+  });
+  assert.deepEqual(order, ['signed 64 hex digits, sends so far 0', 'unsent', 'signed 64 hex digits, sends so far 1', 'unsent', 'signed 64 hex digits, sends so far 2', 'sent']);
+});

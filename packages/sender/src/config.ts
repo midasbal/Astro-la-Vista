@@ -22,6 +22,9 @@ export interface SenderConfig {
   /** Wallets to serve in addition to the lists and events (for example after the state was lost). */
   extra: string[];
   concurrency: number;
+  /** The bot observes one reserve of the practice pool this often (seconds): an on-chain proof that it is alive. */
+  livenessSec: number;
+  keeper: { everySec: number; firstSec: number; timeoutSec: number; stateDir: string };
 }
 
 const whole = (value: string | undefined, name: string, fallback: number, min: number, max: number): number => {
@@ -41,7 +44,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SenderConfig {
     stateDir: env.BOT_STATE_DIR ?? './state',
     secretsDir: env.BOT_SECRETS_DIR ?? `${env.BOT_STATE_DIR ?? './state'}/keys`,
     stacksFile: env.BOT_STACKS_FILE ?? 'apps/web/src/generated/app-config.json',
-    sources: whole(env.BOT_SOURCES, 'BOT_SOURCES', 8, 1, 32),
+    sources: whole(env.BOT_SOURCES, 'BOT_SOURCES', 16, 1, 32),
     maxWallets: whole(env.BOT_MAX_WALLETS, 'BOT_MAX_WALLETS', DEFAULT_CAP, 1, HARD_CAP),
     limits: {
       hour: whole(env.BOT_HOUR_XLM, 'BOT_HOUR_XLM', DEFAULT_LIMITS.hour / xlm, 1, 100_000) * xlm,
@@ -52,5 +55,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SenderConfig {
     priority: list(env.BOT_PRIORITY_WALLETS),
     extra: list(env.BOT_EXTRA_WALLETS),
     concurrency: whole(env.BOT_CONCURRENCY, 'BOT_CONCURRENCY', 16, 1, 64),
+    livenessSec: whole(env.BOT_LIVENESS_SEC, 'BOT_LIVENESS_SEC', 300, 30, 3600),
+    keeper: {
+      everySec: whole(env.BOT_KEEPER_EVERY_SEC, 'BOT_KEEPER_EVERY_SEC', 3600, 300, 86_400),
+      firstSec: whole(env.BOT_KEEPER_FIRST_SEC, 'BOT_KEEPER_FIRST_SEC', 60, 5, 3600),
+      timeoutSec: whole(env.BOT_KEEPER_TIMEOUT_SEC, 'BOT_KEEPER_TIMEOUT_SEC', 900, 60, 3600),
+      stateDir: env.KEEPER_STATE_DIR ?? `${env.BOT_STATE_DIR ?? './state'}/keeper`,
+    },
   };
 }

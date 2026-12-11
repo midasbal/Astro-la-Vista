@@ -20,7 +20,8 @@ export interface PreparedSend {
   /** Stroops, at least. */
   fee: number;
   cap: number;
-  send(onSent: (hash: string) => void): Promise<{ hash: string; ledger: number; feeCharged: number }>;
+  /** `onSent` is called with each signed transaction's hash BEFORE it is submitted, and again with 'unsent' if the node did not take it. */
+  send(onSent: (hash: string, state?: 'unsent') => void): Promise<{ hash: string; ledger: number; feeCharged: number }>;
 }
 
 export interface Backend {
@@ -135,6 +136,7 @@ export class Engine {
         break;
       }
       if (look < looks - 1) await this.o.pause(SETTLE_LOOK_MS);
+      else this.o.journal.append({ ev: 'landed', key, hash, ledger, ok: false });
     }
     this.states.set(key, { phase: 'idle' });
   }
@@ -303,7 +305,14 @@ export class Engine {
         }
         reservation = verdict.reservation;
         log.log('prepared', { ...base, alarm, asset, amount: candidate === MAX_I128 ? 'all' : candidate, fee: prepared.fee });
-        const result = await prepared.send((hash) => {
+        const result = await prepared.send((hash, state) => {
+          if (state === 'unsent') {
+            // the node did not take it: it will never land, so it is closed at once and the wallet is not held back
+            this.o.journal.append({ ev: 'landed', key, hash, ledger, ok: false });
+            if (sentHash === hash) sentHash = undefined;
+            return;
+          }
+          // written BEFORE the transaction is submitted: a crash after this point leaves a trace, and the restart waits for it
           sentHash = hash;
           this.o.journal.append({ ev: 'sent', key, hash, ledger });
           log.log('sent', { ...base, alarm, hash, source: lease.source.publicKey().slice(0, 6) });
@@ -318,9 +327,11 @@ export class Engine {
         const reason = reasonOf(error);
         // a transaction that was accepted is closed in the journal only when the network says how it ended; if that is not known yet
         // (polling ran out) it stays in the air, and the wallet waits for it
+        let waiting = false;
         if (sentHash !== undefined) {
           const status = await backend.txStatus(sentHash).catch(() => 'unknown' as const);
           if (status === 'unknown') {
+            waiting = true;
             this.states.set(key, { phase: 'settling', hash: sentHash });
             const settle = this.settleOne(key, sentHash, ledger);
             this.settling.add(settle);
@@ -335,6 +346,12 @@ export class Engine {
           // the transaction may have been sent and failed on chain: that still costs, so the estimate is kept as spent
           this.o.budget.commit(reservation, reservation.amount);
           reservation = undefined;
+        }
+        // a transaction may still be in the air for this wallet: nothing else is built for it until that one is known
+        if (waiting) {
+          if (isRetryable(error)) log.log('retry', { ...base, alarm, reason });
+          else log.log('error', { ...base, alarm, reason });
+          return { skipped: 'settling' };
         }
         if (error instanceof SimulationError || CONTRACT_REFUSAL.test(reason)) {
           log.log('refused', { ...base, alarm, asset, amount: candidate === MAX_I128 ? 'all' : candidate, reason });

@@ -84,7 +84,7 @@ export class ChainBackend implements Backend {
     this.own(pool, asset);
     // the code hash was checked when the wallet was admitted; every exit is also checked by the policy and the account itself on chain
     const stranger = await StrangerWallet.open(this.chain, wallet.account, this.spec, { checkCode: false });
-    let told: ((hash: string) => void) | undefined;
+    let told: ((hash: string, state?: 'unsent') => void) | undefined;
     const prepared = await stranger.prepareExit(source, {
       pool,
       asset,
@@ -93,7 +93,9 @@ export class ChainBackend implements Backend {
       ledger: options.ledger,
       ...(options.ticket ? { ticket: options.ticket } : {}),
       restorable: [this.policy, this.observer, ...(this.helper ? [this.helper] : [])],
-      onSent: (hash) => told?.(hash),
+      // told before the transaction is submitted (it may reach the network from then on), and again if the node did not take it
+      onSigned: (hash) => told?.(hash),
+      onUnsent: (hash) => told?.(hash, 'unsent'),
     });
     return {
       fee: prepared.fee,

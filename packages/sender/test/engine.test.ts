@@ -41,6 +41,10 @@ class Fake implements Backend {
   observed: string[] = [];
   statusOf: 'success' | 'failed' | 'unknown' = 'success';
   failOnChain = false;
+  /** Thrown by the send right after the transaction was signed (and announced), as if the connection dropped or a retry failed. */
+  afterSigned: Error | undefined;
+  /** The node answers that it did not take the transaction. */
+  unsent = false;
   private prepares = 0;
   ledger = 100;
   async latestLedger(): Promise<number> {
@@ -74,6 +78,11 @@ class Fake implements Backend {
         const hash = `hash${this.sent.length + 1}`;
         this.sent.push({ asset, amount, source: source.publicKey(), ticket: options.ticket !== undefined });
         onSent(hash);
+        if (this.unsent) {
+          onSent(hash, 'unsent');
+          throw new Error('send TRY_AGAIN_LATER');
+        }
+        if (this.afterSigned) throw this.afterSigned;
         if (this.failOnChain) throw new Error('Transaction failed on chain');
         this.held.set(asset, 0n);
         return { hash, ledger: options.ledger + 2, feeCharged: 18_000 };
@@ -331,4 +340,51 @@ test('the list of outcomes does not grow without bound', async () => {
   const { engine } = rig();
   for (let i = 0; i < 260; i++) await engine.onAlarm(POLICY, { ...W, rule: 1 + i }, 3, 100 + i);
   assert.ok(engine.outcomes.length <= 200);
+});
+
+test('the journal knows of a send before the network answers, so a crash right after signing is found at the restart', async () => {
+  const backend = new Fake();
+  backend.afterSigned = new Error('the connection dropped');
+  backend.statusOf = 'unknown';
+  const { engine, journal } = rig({ backend });
+  const out = await engine.onAlarm(POLICY, W, 3, 100);
+  assert.equal(out.skipped, 'settling');
+  assert.equal(backend.sent.length, 1);
+  assert.deepEqual([...inflightOf(journal.lines.join('\n')).values()], ['hash1']);
+  // the restart reads the same journal and holds the wallet back instead of sending again
+  const next = rig({ backend: new Fake() });
+  next.engine.recover(inflightOf(journal.lines.join('\n')));
+  assert.equal((await next.engine.onAlarm(POLICY, W, 3, 101)).skipped, 'busy');
+  assert.equal(next.backend.sent.length, 0);
+});
+
+test('a transaction the node did not take is closed at once, and the wallet is tried again at the next ledger', async () => {
+  const backend = new Fake();
+  backend.unsent = true;
+  const { engine, journal } = rig({ backend });
+  const out = await engine.onAlarm(POLICY, W, 3, 100);
+  assert.match(String(out.skipped), /TRY_AGAIN_LATER/);
+  assert.deepEqual(journal.lines.map((l) => JSON.parse(l) as { ev: string; ok?: boolean }).map((l) => [l.ev, l.ok]), [['sent', undefined], ['landed', false]]);
+  assert.equal(inflightOf(journal.lines.join('\n')).size, 0);
+  assert.equal(engine.phaseOf(POLICY, W), 'idle');
+});
+
+test('while a send is still in the air a refusal does not make the engine send the next amount for the same wallet', async () => {
+  const backend = new Fake();
+  backend.afterSigned = new SimulationError('HostError: Error(Contract, #1)');
+  backend.statusOf = 'unknown';
+  const { engine } = rig({ backend });
+  const out = await engine.onAlarm(POLICY, W, 3, 100);
+  assert.equal(out.skipped, 'settling');
+  assert.equal(backend.sent.length, 1, 'exactly one transaction was built and sent');
+  assert.equal(engine.phaseOf(POLICY, W), 'settling');
+});
+
+test('a send that stays unknown past its time bound is closed in the journal as not landed, so a restart does not wait for it again', async () => {
+  const { backend, engine, journal } = rig();
+  backend.statusOf = 'unknown';
+  engine.recover(new Map([[`${POLICY}:${W.account}:1`, 'oldhash']]));
+  await engine.settleRecovered(3_000);
+  assert.equal(engine.phaseOf(POLICY, W), 'idle');
+  assert.equal(inflightOf(`{"ev":"sent","key":"${POLICY}:${W.account}:1","hash":"oldhash"}\n${journal.lines.join('\n')}`).size, 0);
 });

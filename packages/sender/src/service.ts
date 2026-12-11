@@ -17,6 +17,7 @@ import type { Keypair } from '@stellar/stellar-sdk';
 import { makeLogger, reasonOf } from './log.ts';
 import type { Logger, Sink } from './log.ts';
 import { SourcePool } from './sources.ts';
+import { livenessAsset, runLiveness } from './liveness.ts';
 import { sleep, withRetry } from './watch.ts';
 
 export function loadStacks(file: string): StacksConfig {
@@ -115,10 +116,18 @@ export async function startService(config: SenderConfig, options: ServiceOptions
         void refreshBalances().catch((error: unknown) => logger.log('error', { reason: `balances: ${reasonOf(error)}` }));
         logger.log('heartbeat', { count: runs.reduce((sum, run) => sum + run.served.length, 0), fee: budget.snapshot().day, delta: pool.free });
       }, 60_000);
+      // the proof of life: one reserve of the practice pool, observed on a fixed period
+      const liveness = runs
+        .filter((run) => run.stack.id === 'stack1' && livenessAsset(run.stack) !== undefined)
+        .map((run) =>
+          runLiveness({ backend: run.backend, sources: pool, budget, logger, stack: run.stack.id, pool: run.stack.pool as string, asset: livenessAsset(run.stack) as string, healthy: () => Date.now() - run.lastDueAt < 60_000, firstMs: 15_000, everyMs: config.livenessSec * 1000, signal }),
+        );
       try {
-        await runBot({ runs, logger, concurrency: config.concurrency }, signal);
+        await Promise.all([runBot({ runs, logger, concurrency: config.concurrency }, signal), ...liveness]);
       } finally {
         clearInterval(timer);
+        // sends already under way are given a short time to finish; one that does not is left in the journal as in the air, which a restart waits for
+        await Promise.race([Promise.all(runs.map((run) => run.engine.settled())), sleep(20_000)]);
         logger.log('stop', {});
       }
     },

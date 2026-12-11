@@ -34,6 +34,10 @@ export interface ExitParams {
   restorable?: readonly string[];
   /** Told the hash the moment the network accepts the transaction. */
   onSent?: (hash: string) => void;
+  /** Told the hash of the signed transaction before it is submitted (see `SendOptions.onSigned`). */
+  onSigned?: (hash: string) => void;
+  /** Told when the node did not take a transaction that `onSigned` announced. */
+  onUnsent?: (hash: string) => void;
 }
 
 export class StrangerWallet {
@@ -74,6 +78,8 @@ export class StrangerWallet {
       retryOnChainFailure: false,
       ...(params.ticket ? { ticket: params.ticket } : {}),
       ...(params.onSent ? { onSent: params.onSent } : {}),
+      ...(params.onSigned ? { onSigned: params.onSigned } : {}),
+      ...(params.onUnsent ? { onUnsent: params.onUnsent } : {}),
     };
     const cap = capFor(options, Operation.invokeHostFunction({ func, auth: [] }));
     const fee = Number(recorded.minResourceFee) + INCLUSION_BID;

@@ -325,11 +325,11 @@ export async function collect(chain: Chain, manifest: Manifest, source: string, 
   return items.all();
 }
 
-interface Reading extends Item {
+export interface Reading extends Item {
   liveUntil: number | undefined;
 }
 
-async function readTtls(chain: Chain, items: Item[]): Promise<Reading[]> {
+export async function readTtls(chain: Chain, items: Item[]): Promise<Reading[]> {
   const until = new Map<string, number>();
   for (let at = 0; at < items.length; at += 50) {
     const response = await chain.server.getLedgerEntries(...items.slice(at, at + 50).map((item) => item.key));
@@ -338,7 +338,7 @@ async function readTtls(chain: Chain, items: Item[]): Promise<Reading[]> {
   return items.map((item) => ({ ...item, liveUntil: until.get(keyId(item.key)) }));
 }
 
-const daysLeft = (liveUntil: number, latest: number): number => ((liveUntil - latest) * LEDGER_SECONDS) / 86_400;
+export const daysLeft = (liveUntil: number, latest: number): number => ((liveUntil - latest) * LEDGER_SECONDS) / 86_400;
 const dateOf = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
 async function probeMax(chain: Chain, manifest: Manifest, payer: Parameters<Chain['send']>[0]): Promise<void> {

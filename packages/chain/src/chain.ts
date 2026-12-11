@@ -7,7 +7,7 @@ import { KNOWN } from './network.ts';
 import type { ChainNetwork } from './network.ts';
 
 /** The account reads simulate as: the all-zero key, which nobody holds and which need not exist (a simulation takes any valid address). */
-const READER_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+export const READER_ADDRESS = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
 
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -162,6 +162,13 @@ export interface SendOptions {
   quiet?: boolean;
   /** Called with the transaction hash as soon as the network has accepted the transaction, before it is waited for (a journal records it). */
   onSent?: (hash: string) => void;
+  /**
+   * Called with the hash of each transaction as soon as it is signed, BEFORE it is submitted. From this moment the transaction may reach
+   * the network even if this process dies, so a journal that must know about every possible send writes it here.
+   */
+  onSigned?: (hash: string) => void;
+  /** Called when the node answered that it did not take a transaction that `onSigned` announced (an error or "try again later"): that one will never land. */
+  onUnsent?: (hash: string) => void;
 }
 
 const DEFAULT_MAX_FEE = 50_000_000;
@@ -290,8 +297,11 @@ export class Chain {
         source.approve(final);
       }
       await signTx(prepared, source);
+      const signedHash = Buffer.from(prepared.hash()).toString('hex');
+      options.onSigned?.(signedHash);
       const sent = await this.server.sendTransaction(prepared);
       const rejection = String((sent.errorResult?.result as { type?: string } | undefined)?.type ?? 'unknown');
+      if (sent.status === 'TRY_AGAIN_LATER' || sent.status === 'ERROR') options.onUnsent?.(signedHash);
       if (sent.status === 'TRY_AGAIN_LATER' || (sent.status === 'ERROR' && rejection === 'txBadSeq')) {
         lastError = new Error(`send ${sent.status} ${rejection}`);
         await this.pause(2500);
