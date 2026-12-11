@@ -2,6 +2,8 @@
 //   1. an accepted localhost host (the development rule must be compiled out)
 //   2. a second spelling of the canonical host in app code, or an rpId literal outside host.ts (sources)
 //   3. a key-shaped string
+// A local check, run after a local `next build`. It is not part of the Vercel build: on Vercel an adapter moves the build output
+// after `next build`, so the files are not where this script looks. The live site is checked by scripts/check-site.ts instead.
 // Usage: node scripts/check-bundle.ts [dir]    (default apps/web/.next)
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -17,7 +19,7 @@ export function walk(dir: string, accept: (file: string) => boolean, out: string
   return out;
 }
 
-const CANONICAL = 'astro-la-vista.vercel.app';
+export const CANONICAL = 'astro-la-vista.vercel.app';
 
 /** Problems with the host rule in one client chunk: a localhost string within reach of the canonical host means the development rule shipped. */
 export function hostRuleProblems(text: string, radius = 400): string[] {
@@ -28,6 +30,21 @@ export function hostRuleProblems(text: string, radius = 400): string[] {
     at = text.indexOf(CANONICAL, at + 1);
   }
   return problems;
+}
+
+/**
+ * The host rule over a set of client chunks, local or live: no localhost beside the canonical host, and the canonical host in at
+ * least one chunk, so that a check which cannot see the rule fails instead of passing with nothing to look at.
+ */
+export function hostRuleVerdict(chunks: ReadonlyArray<{ name: string; text: string }>): { problems: string[]; withHost: number } {
+  const problems: string[] = [];
+  let withHost = 0;
+  for (const chunk of chunks) {
+    if (chunk.text.includes(CANONICAL)) withHost++;
+    for (const problem of hostRuleProblems(chunk.text)) problems.push(`${chunk.name}: ${problem}`);
+  }
+  if (withHost === 0) problems.push(`no client chunk contains the canonical host: the check cannot see the host rule (${chunks.length} chunks looked at)`);
+  return { problems, withHost };
 }
 
 /** Problems in one built client or server file. */
@@ -62,13 +79,7 @@ function main(): void {
   for (const file of files) for (const problem of bundleProblems(readFileSync(file, 'utf8'))) problems.push(`${relative(repoRoot, file)}: ${problem}`);
   // The SDK's URL parser has its own "localhost" text, so look only where the host rule lives: next to the canonical host.
   const clientChunks = files.filter((f) => f.includes('/static/chunks/'));
-  let hostRuleChunks = 0;
-  for (const file of clientChunks) {
-    const text = readFileSync(file, 'utf8');
-    if (text.includes(CANONICAL)) hostRuleChunks++;
-    for (const problem of hostRuleProblems(text)) problems.push(`${relative(repoRoot, file)}: ${problem}`);
-  }
-  if (hostRuleChunks === 0) problems.push('no client chunk contains the canonical host: the check cannot see the host rule');
+  problems.push(...hostRuleVerdict(clientChunks.map((file) => ({ name: relative(repoRoot, file), text: readFileSync(file, 'utf8') }))).problems);
   problems.push(...sourceProblems(repoRoot));
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem);

@@ -5,6 +5,7 @@
 // Usage: node scripts/check-site.ts <url> [--development]
 //   --development  expect the policy a `next dev` server serves (eval allowed, no upgrade of insecure requests)
 import { cspProblems, nonceOf, STATIC_HEADERS } from '@astro/chain';
+import { hostRuleVerdict } from './check-bundle.ts';
 
 export interface HeaderReport {
   path: string;
@@ -48,6 +49,21 @@ export function markupProblems(body: string, nonce: string, base: string): strin
   return problems;
 }
 
+/** The same-origin script files a page loads: script elements and script preloads (the host rule sits in a chunk that may only be preloaded). */
+export function scriptUrls(body: string, base: string): string[] {
+  const origin = new URL(base).origin;
+  const attrOf = (tag: string, name: string): string | undefined => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag)?.slice(1).find((v) => v !== undefined);
+  const urls = new Set<string>();
+  const add = (value: string | undefined): void => {
+    if (value === undefined) return;
+    const url = new URL(value, base);
+    if (url.origin === origin && /\.js$/.test(url.pathname)) urls.add(url.href);
+  };
+  for (const [tag] of body.matchAll(/<script\b[^>]*>/gi)) add(attrOf(tag, 'src'));
+  for (const [tag] of body.matchAll(/<link\b[^>]*>/gi)) if ((attrOf(tag, 'as') ?? '').toLowerCase() === 'script') add(attrOf(tag, 'href'));
+  return [...urls].sort();
+}
+
 /**
  * Requests, and what each must show: the two pages (twice, to see a fresh nonce), a page that does not exist, and a prefetch
  * request, which once slipped past the proxy. Every one must carry the full set of headers.
@@ -64,6 +80,7 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
 export async function checkSite(base: string, development: boolean, fetcher: typeof fetch = fetch): Promise<HeaderReport[]> {
   const reports: HeaderReport[] = [];
   const nonces = new Set<string>();
+  const chunkUrls = new Set<string>();
   for (const request of REQUESTS) {
     const label = request.headers === undefined ? request.path : `${request.path} (${Object.keys(request.headers).join(', ')})`;
     const response = await fetcher(new URL(request.path, base), { redirect: 'manual', ...(request.headers !== undefined ? { headers: request.headers } : {}) });
@@ -75,10 +92,26 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
       if (nonces.has(nonce)) problems.push('the nonce was used before: it must be fresh for every request');
       nonces.add(nonce);
       problems.push(...markupProblems(body, nonce, base));
+      if (response.status === 200 && request.headers === undefined) for (const url of scriptUrls(body, base)) chunkUrls.add(url);
     }
     reports.push({ path: label, status: response.status, problems });
   }
+  reports.push(await liveBundleReport([...chunkUrls].sort(), fetcher));
   return reports;
+}
+
+/** Downloads each chunk with a plain GET and applies the same host rule as check-bundle. */
+export async function liveBundleReport(urls: string[], fetcher: typeof fetch): Promise<HeaderReport> {
+  const chunks: { name: string; text: string }[] = [];
+  const problems: string[] = [];
+  for (const url of urls) {
+    const response = await fetcher(url);
+    if (response.status !== 200) problems.push(`${url}: status ${response.status}`);
+    else chunks.push({ name: new URL(url).pathname, text: await response.text() });
+  }
+  const verdict = hostRuleVerdict(chunks);
+  problems.push(...verdict.problems);
+  return { path: `live bundle (${chunks.length} chunks, ${verdict.withHost} with the host rule)`, status: 200, problems };
 }
 
 async function main(): Promise<void> {
@@ -100,7 +133,7 @@ async function main(): Promise<void> {
     console.error(`check-site: ${count} problem(s) at ${url}`);
     process.exit(1);
   }
-  console.log(`check-site: ${url} is as expected (${reports.length} requests including a 404 and two prefetches, ${STATIC_HEADERS.length + 1} headers each)`);
+  console.log(`check-site: ${url} is as expected (${reports.length - 1} requests including a 404 and two prefetches, ${STATIC_HEADERS.length + 1} headers each; ${reports[reports.length - 1]?.path})`);
 }
 
 if (import.meta.main) await main();

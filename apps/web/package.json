@@ -6,9 +6,10 @@
   "scripts": {
     "config": "node ../../scripts/make-app-config.ts",
     "dev": "npm run config && next dev",
-    "build": "npm run config && next build && node ../../scripts/check-bundle.ts",
+    "build": "npm run config && next build",
     "start": "next start",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "check-bundle": "node ../../scripts/check-bundle.ts"
   },
   "dependencies": {
     "@astro/chain": "0.1.0",

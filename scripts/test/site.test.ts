@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STATIC_HEADERS, buildCsp } from '@astro/chain';
-import { checkSite, headerProblems, markupProblems } from '../check-site.ts';
+import { checkSite, headerProblems, liveBundleReport, markupProblems, scriptUrls } from '../check-site.ts';
 
 const good = (nonce: string): Headers => {
   const headers = new Headers(STATIC_HEADERS.map((h) => [h.key, h.value] as [string, string]));
@@ -50,4 +50,31 @@ test('markup check: scripts and links must be ours and carry this request nonce;
     '<div style="color:red">x</div>',
   ];
   for (const html of bad) assert.ok(markupProblems(html.replaceAll('NN', n), n, base).length > 0, html);
+});
+
+test('script urls: same-origin script elements and script preloads only, once each', () => {
+  const base = 'https://astro-la-vista.vercel.app/gate';
+  const html = '<link rel="preload" as="script" href="/_next/static/chunks/a.js"/><script src="/_next/static/chunks/a.js" async=""></script>'
+    + '<script src="/_next/static/chunks/b.js?dpl=1"></script><script src="https://evil.example/c.js"></script><link rel="stylesheet" href="/x.css"/><script>1</script>';
+  assert.deepEqual(scriptUrls(html, base), ['https://astro-la-vista.vercel.app/_next/static/chunks/a.js', 'https://astro-la-vista.vercel.app/_next/static/chunks/b.js?dpl=1']);
+});
+
+const served = (files: Record<string, string>): typeof fetch =>
+  (async (input: string | URL | Request) => {
+    const text = files[new URL(String(input)).pathname];
+    return text === undefined ? new Response('no', { status: 404 }) : new Response(text, { status: 200 });
+  }) as typeof fetch;
+
+test('live bundle: passes with the host rule present and no localhost beside it', async () => {
+  const report = await liveBundleReport(['https://x.test/a.js', 'https://x.test/b.js'], served({ '/a.js': 'let b="astro-la-vista.vercel.app";', '/b.js': 'function url(){if("localhost"===s.host)s.host=""}' }));
+  assert.deepEqual(report.problems, []);
+  assert.match(report.path, /2 chunks, 1 with the host rule/);
+});
+
+test('live bundle: fails when no chunk holds the host rule, when localhost sits beside it, and when a chunk cannot be fetched', async () => {
+  assert.ok((await liveBundleReport(['https://x.test/a.js'], served({ '/a.js': 'var a=1' }))).problems.some((p) => p.includes('cannot see the host rule')));
+  assert.ok((await liveBundleReport([], served({}))).problems.some((p) => p.includes('cannot see the host rule')));
+  const tampered = 'function h(l){return"astro-la-vista.vercel.app"===l.hostname?"canonical":"localhost"===l.hostname?"development":"other"}';
+  assert.ok((await liveBundleReport(['https://x.test/a.js'], served({ '/a.js': tampered }))).problems.some((p) => p.includes('development rule')));
+  assert.ok((await liveBundleReport(['https://x.test/missing.js'], served({}))).problems.some((p) => p.includes('status 404')));
 });
