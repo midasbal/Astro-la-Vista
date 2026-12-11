@@ -7,9 +7,11 @@ import type { ReadContext } from './readers.ts';
 export interface StackConfig {
   id: 'stack1' | 'stack2';
   label: string;
-  /** The Stack 2 run in use (absent for Stack 1). */
+  /** The Stack 2 run new wallets on the site use, the default (absent for Stack 1). `pool` is that run's pool. */
   run?: number;
   pool?: string;
+  /** Stack 2 only: every run that has a pool, with whether the bot and the keeper serve it. The default run is always served. */
+  runs?: StackRunConfig[];
   backstop: string;
   policy?: string;
   observer?: string;
@@ -24,6 +26,14 @@ export interface StackConfig {
   /** Token symbol to contract address. */
   assets: Record<string, string>;
   reserves: { asset: string; index: number }[];
+}
+
+/** One Stack 2 run: its pool and reserves, and whether the exit bot and the keeper serve it. */
+export interface StackRunConfig {
+  run: number;
+  pool: string;
+  reserves: { asset: string; index: number }[];
+  served: boolean;
 }
 
 /** The two stacks' names as the pages show them. Fixed text: the stack's own label in the config is a description, not a name. */
@@ -45,9 +55,31 @@ export function selectStack(stacks: readonly StackConfig[], id: string): StackCo
   return found;
 }
 
+/** The served runs of a stack (empty for a stack without runs), the default run first. */
+export function servedRuns(stack: StackConfig): StackRunConfig[] {
+  const served = (stack.runs ?? []).filter((r) => r.served);
+  return [...served.filter((r) => r.run === stack.run), ...served.filter((r) => r.run !== stack.run)];
+}
+
+/** The pool addresses a stack serves: its served runs, or its one pool when it has no runs. */
+export function servedPools(stack: StackConfig): string[] {
+  const runs = servedRuns(stack);
+  return runs.length > 0 ? runs.map((r) => r.pool) : stack.pool !== undefined ? [stack.pool] : [];
+}
+
+/** The run (served or not) whose pool this is, if the stack knows it. */
+export const runOfPool = (stack: StackConfig, pool: string): number | undefined => stack.runs?.find((r) => r.pool === pool)?.run;
+
+/** The same stack seen through one of its served pools: `pool`, `run` and `reserves` are that run's. Undefined when the pool is not served. */
+export function stackForPool(stack: StackConfig, pool: string): StackConfig | undefined {
+  if (pool === stack.pool) return stack;
+  const found = servedRuns(stack).find((r) => r.pool === pool);
+  return found === undefined ? undefined : { ...stack, run: found.run, pool: found.pool, reserves: found.reserves };
+}
+
 /** Every address a stack names, once. The batch helper and the shared quote token appear in both stacks on purpose. */
 export function addressesOf(stack: StackConfig): string[] {
-  return [...new Set([stack.pool, stack.backstop, stack.policy, stack.observer, stack.helper, stack.adapter, stack.practiceMarket, stack.comet, stack.markets?.collateral, stack.markets?.stable, ...Object.values(stack.assets), ...stack.reserves.map((r) => r.asset)].filter((a): a is string => a !== undefined))];
+  return [...new Set([stack.pool, ...servedRuns(stack).map((r) => r.pool), stack.backstop, stack.policy, stack.observer, stack.helper, stack.adapter, stack.practiceMarket, stack.comet, stack.markets?.collateral, stack.markets?.stable, ...Object.values(stack.assets), ...stack.reserves.map((r) => r.asset)].filter((a): a is string => a !== undefined))];
 }
 
 /** Which stacks name this address. */

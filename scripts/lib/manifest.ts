@@ -59,8 +59,13 @@ export interface Stack2Pool {
  * top level of the manifest and is not touched by anything recorded here.
  */
 export interface Stack2Record {
-  /** The pool run that scripts use unless told otherwise. */
+  /** The default run: the pool new wallets on the site use, and the one scripts use unless told otherwise. It must be one of the served runs. */
   run: number;
+  /**
+   * The runs the exit bot and the keeper serve, listed by hand: a run is watched only when it is named here (the damaged runs are
+   * never named). Every one must have a pool in `pools`, and the default run must be among them.
+   */
+  served?: number[];
   accounts: { lender: string; borrower: string; attacker: string; filler: string };
   /** Practice tokens (PBLND, PUSDC, PCOL, and QUSD from Stack 1 as the quote). */
   tokens: Record<string, string>;
@@ -93,6 +98,24 @@ export interface Manifest {
   practiceControls?: { jumper: string; dispenser: string };
 }
 
+/** The served runs of Stack 2, checked: a list, no repeats, every run has a pool, the default run is in it. Throws a plain message otherwise. */
+export function servedRunsOf(stack2: Stack2Record): number[] {
+  const served = stack2.served;
+  if (!Array.isArray(served) || served.length === 0) throw new UserError('The deployment record names no served Stack 2 runs ("stack2.served" must list the runs the bot and the keeper serve, for example [4, 5, 6]).');
+  const seen = new Set<number>();
+  for (const run of served) {
+    if (!Number.isInteger(run) || run < 1) throw new UserError(`"stack2.served" holds ${String(run)}, which is not a run number.`);
+    if (seen.has(run)) throw new UserError(`"stack2.served" names run ${run} twice.`);
+    seen.add(run);
+    if (!stack2.pools.some((pool) => pool.run === run)) throw new UserError(`"stack2.served" names run ${run}, which has no pool in the deployment record.`);
+  }
+  if (!seen.has(stack2.run)) throw new UserError(`The default Stack 2 run ${stack2.run} is not among the served runs (${served.join(', ')}): add it to "stack2.served" or choose a served run as the default.`);
+  return [...served];
+}
+
+/** The runs to serve for a Stack 2 record held in memory: the checked list when there is one, otherwise only the default run. */
+export const servedRunsIn = (stack2: Stack2Record): number[] => (stack2.served === undefined ? [stack2.run] : servedRunsOf(stack2));
+
 export const emptyManifest = (passphrase: string): Manifest => ({ network: 'testnet', passphrase, contracts: {} });
 
 /** Reads the manifest. A script that writes passes the network it talks to, and a manifest of another network is refused. */
@@ -102,6 +125,7 @@ export function readManifest(path = manifestPath, passphrase?: string): Manifest
   if (passphrase !== undefined && manifest.passphrase !== passphrase) {
     throw new UserError(`The manifest at ${path} is for a different network than the one this script talks to. Nothing was done.`);
   }
+  if (manifest.stack2 !== undefined) servedRunsOf(manifest.stack2);
   return manifest;
 }
 

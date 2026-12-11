@@ -28,7 +28,7 @@ import { KNOWN, loadNetwork } from './lib/config.ts';
 import { run, say, step, UserError } from './lib/log.ts';
 import { loadState, stateDir } from './lib/keeper-state.ts';
 import type { StackName } from './lib/keeper-state.ts';
-import { readManifest } from './lib/manifest.ts';
+import { readManifest, servedRunsIn } from './lib/manifest.ts';
 import type { Manifest } from './lib/manifest.ts';
 
 const LEDGER_SECONDS = 5;
@@ -170,6 +170,13 @@ export interface WalletRef {
   rule: number;
 }
 
+/** One pool the keeper serves: its run (Stack 2 only), address and reserve assets. */
+export interface ViewPool {
+  run?: number;
+  id: string;
+  reserves: string[];
+}
+
 /** What one stack presents to the keeper: its policy, observer, current pool and the wallet that reads alarm 0 on it. */
 export interface StackView {
   name: 'stack 1' | 'stack 2';
@@ -180,6 +187,8 @@ export interface StackView {
   backstop: string;
   /** Our own observer reads and the pool's reserves, as recorded. */
   reserves: string[];
+  /** Every pool the keeper serves for this stack: the default run's first, then the other served runs. Stack 1 has its one pool. */
+  pools: ViewPool[];
   checkWallet?: WalletRef;
 }
 
@@ -196,11 +205,15 @@ export function stackViews(manifest: Manifest): StackView[] {
       pool: practice.pool.id,
       backstop: blend.backstop,
       reserves: practice.pool.reserves.map((reserve) => reserve.asset),
+      pools: [{ id: practice.pool.id, reserves: practice.pool.reserves.map((reserve) => reserve.asset) }],
       ...(practice.checkWallet ? { checkWallet: { account: practice.checkWallet.id, rule: practice.checkWallet.armedRule } } : {}),
     });
   }
   const current = stack2?.pools.find((pool) => pool.run === stack2.run);
   if (stack2?.exitPolicy && stack2.observer && current) {
+    // the served runs, the default first; the damaged runs are never in the list
+    const served = servedRunsIn(stack2);
+    const pools = [current, ...stack2.pools.filter((pool) => pool.run !== current.run && served.includes(pool.run))].map((pool) => ({ run: pool.run, id: pool.id, reserves: pool.reserves.map((reserve) => reserve.asset) }));
     views.push({
       name: 'stack 2',
       stateName: 'stack2',
@@ -209,6 +222,7 @@ export function stackViews(manifest: Manifest): StackView[] {
       pool: current.id,
       backstop: stack2.blend.backstop,
       reserves: current.reserves.map((reserve) => reserve.asset),
+      pools,
       ...(current.checkWallet ? { checkWallet: { account: current.checkWallet.id, rule: current.checkWallet.armedRule } } : {}),
     });
   }
@@ -308,17 +322,19 @@ export async function collect(chain: Chain, manifest: Manifest, source: string, 
   }
 
   for (const view of stackViews(manifest)) {
-    for (const item of observerKeys(view.observer, view.pool, view.reserves)) items.add(`${view.name}: ${item.label}`, item.key);
-    if (view.name === 'stack 2') {
-      // the current pool and its records in our own backstop: what a read of the pool and of the backstop's data for it touches
-      await addContract(chain, items, 'stack 2 current pool', view.pool, true, code);
-      const reads = [
-        ...(await footprintOf(chain, source, view.backstop, 'pool_data', [addr(view.pool)])),
-        ...(await footprintOf(chain, source, view.pool, 'get_config', [])),
-        ...(await footprintOf(chain, source, view.pool, 'get_reserve_list', [])),
-        ...(await Promise.all(view.reserves.map((asset) => footprintOf(chain, source, view.pool, 'get_reserve', [addr(asset)])))).flat(),
-      ];
-      addReads(items, 'stack 2: read of the pool and its backstop data', reads, ids, code);
+    for (const pool of view.pools) {
+      for (const item of observerKeys(view.observer, pool.id, pool.reserves)) items.add(`${view.name}${pool.run !== undefined ? ` run ${pool.run}` : ''}: ${item.label}`, item.key);
+      if (view.name === 'stack 2') {
+        // each served pool and its records in our own backstop: what a read of the pool and of the backstop's data for it touches
+        await addContract(chain, items, `stack 2 pool of run ${pool.run}`, pool.id, true, code);
+        const reads = [
+          ...(await footprintOf(chain, source, view.backstop, 'pool_data', [addr(pool.id)])),
+          ...(await footprintOf(chain, source, pool.id, 'get_config', [])),
+          ...(await footprintOf(chain, source, pool.id, 'get_reserve_list', [])),
+          ...(await Promise.all(pool.reserves.map((asset) => footprintOf(chain, source, pool.id, 'get_reserve', [addr(asset)])))).flat(),
+        ];
+        addReads(items, `stack 2 run ${pool.run}: read of the pool and its backstop data`, reads, ids, code);
+      }
     }
     await addWalletRecords(chain, items, view, source, view.name === 'stack 1' ? stack1Wallets : stack2Wallets, ids, code);
   }

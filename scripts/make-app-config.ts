@@ -9,7 +9,7 @@ import { UserError } from './lib/log.ts';
 import { StrKey } from '@stellar/stellar-sdk';
 import { DEFAULT_RPC_URLS } from '@astro/chain';
 import type { StackConfig } from '@astro/chain';
-import { readManifest, type Manifest } from './lib/manifest.ts';
+import { readManifest, servedRunsIn, type Manifest } from './lib/manifest.ts';
 import { repoRoot } from './lib/paths.ts';
 
 export interface BuildInfo {
@@ -122,6 +122,8 @@ export function buildAppConfig(manifest: Manifest, build: BuildInfo): AppConfig 
   const s2 = manifest.stack2;
   if (s2 !== undefined) {
     const pool = s2.pools?.find((p) => p.run === s2.run);
+    // the served list is checked here too: a default run that is not served, or a served run without a pool, stops the build
+    const served = new Set(servedRunsIn(s2));
     stacks.push({
       id: 'stack2',
       label: 'Our own Blend instance with practice tokens',
@@ -137,12 +139,14 @@ export function buildAppConfig(manifest: Manifest, build: BuildInfo): AppConfig 
       markets: contractAddresses({ collateral: s2.markets.collateral, stable: s2.markets.stable }) as { collateral: string; stable: string },
       assets: contractAssets(s2.tokens),
       reserves: pick(pool?.reserves),
+      runs: (s2.pools ?? []).map((p) => ({ run: p.run, pool: p.id, reserves: pick(p.reserves), served: served.has(p.run) })),
     });
   }
   // every address a stack carries is a contract address, whichever field it is in
   for (const stack of stacks) {
     contractAddresses({ backstop: stack.backstop, ...(stack.pool ? { pool: stack.pool } : {}), ...(stack.policy ? { policy: stack.policy } : {}), ...(stack.observer ? { observer: stack.observer } : {}), ...(stack.helper ? { helper: stack.helper } : {}), ...(stack.adapter ? { adapter: stack.adapter } : {}), ...(stack.practiceMarket ? { practiceMarket: stack.practiceMarket } : {}), ...(stack.comet ? { comet: stack.comet } : {}) });
     contractAddresses(Object.fromEntries(stack.reserves.map((reserve, i) => [`reserve ${i}`, reserve.asset])));
+    contractAddresses(Object.fromEntries((stack.runs ?? []).map((r) => [`pool of run ${r.run}`, r.pool])));
   }
   const controls = manifest.practiceControls;
   if (controls !== undefined) {

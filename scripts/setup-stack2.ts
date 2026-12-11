@@ -162,6 +162,7 @@ async function main(): Promise<void> {
   // written at once: the Comet pool's address cannot be derived, so it must not be lost to a crash in the steps below
   manifest.stack2 ??= {
     run: runNumber,
+    served: [runNumber],
     accounts: { lender: extra.lender.publicKey(), borrower: extra.borrower.publicKey(), attacker: extra.attacker.publicKey(), filler: extra.filler.publicKey() },
     tokens,
     blend: {
@@ -211,6 +212,7 @@ async function main(): Promise<void> {
   }
   const record2: Stack2Record = {
     run: manifest.stack2?.run ?? runNumber,
+    served: manifest.stack2?.served ?? [runNumber],
     accounts: { lender: extra.lender.publicKey(), borrower: extra.borrower.publicKey(), attacker: extra.attacker.publicKey(), filler: extra.filler.publicKey() },
     tokens,
     blend: {
@@ -375,7 +377,9 @@ async function main(): Promise<void> {
   say(`  status after update_status: ${after}`);
   if (after !== 0) throw new UserError(`update_status left the pool at status ${after}, not Active (0).`);
   say(`  LP supply ${Number(await chain.view<bigint>(viewer, comet, 'get_total_supply')) / 1e7}`);
-  manifest.stack2.run = runNumber;
+  // the default run (the pool the site uses for new wallets) is chosen by hand in the deployment record, and a run is watched by the bot
+  // and the keeper only when it is listed in "stack2.served": making a run does neither
+  if (manifest.stack2.run === undefined) manifest.stack2.run = runNumber;
   persist();
 
   step('Result');

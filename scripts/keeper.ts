@@ -79,9 +79,51 @@ export interface Served {
 
 const call = (contract: string, fn: string, args: Parameters<typeof Operation.invokeContractFunction>[0]['args'] = []) => Operation.invokeContractFunction({ contract, function: fn, args });
 
+/**
+ * Step 4 for one stack: every reserve of every pool the stack serves (the default run and the other served runs), unless it was observed
+ * within `minGap` ledgers. One transaction per reserve, each held to the observation ceiling. Returns how many were sent.
+ */
+export async function observePools(
+  chain: Pick<Chain, 'latestLedger' | 'invoke' | 'view'>,
+  view: Pick<StackView, 'name' | 'observer' | 'pools'>,
+  payer: Keypair,
+  reserveLists: ReadonlyMap<string, string[]>,
+  options: { dry: boolean; force: boolean; minGap: number; allowRestore: (key: xdr.LedgerKey) => boolean },
+): Promise<number> {
+  const viewer = payer.publicKey();
+  const latest = await chain.latestLedger();
+  let observed = 0;
+  for (const pool of view.pools) {
+    if (view.pools.length > 1) say(`  ${view.name} pool${pool.run !== undefined ? ` of run ${pool.run}` : ''}`);
+    let skipped = 0;
+    for (const asset of reserveLists.get(pool.id) ?? []) {
+      const reading = await chain.view<{ ledger: number } | null>(viewer, view.observer, 'reading', [addr(pool.id), addr(asset)]);
+      if (!observationDue(reading?.ledger, latest, options.minGap, options.force)) {
+        skipped += 1;
+        continue;
+      }
+      if (options.dry) {
+        say(`  dry run: would observe ${asset}`);
+        continue;
+      }
+      const tx = await chain.invoke(payer, view.observer, 'observe', [addr(pool.id), addr(asset)], {
+        label: `observe ${asset.slice(0, 6)}`,
+        maxFee: OBSERVE_FEE_CEILING,
+        quiet: true,
+        allowRestore: options.allowRestore,
+      });
+      observed += 1;
+      say(`  observed ${asset}: tx ${tx.hash}, ${tx.instructions} instructions, fee charged ${tx.feeCharged}`);
+    }
+    if (skipped > 0) say(`  ${skipped} reserves observed within the last ${options.minGap} ledgers were left alone (use --force to observe them anyway)`);
+  }
+  return observed;
+}
+
 async function serveStack(chain: Chain, manifest: Manifest, view: StackView, payer: Keypair, options: { dry: boolean; force: boolean; minGap: number; noObserve: boolean }): Promise<Served> {
   const { dry, force, minGap } = options;
-  const { policy, observer, pool } = view;
+  const { policy, observer } = view;
+  const pools = view.pools;
   const network = chain.network;
   const viewer = payer.publicKey();
 
@@ -105,12 +147,16 @@ async function serveStack(chain: Chain, manifest: Manifest, view: StackView, pay
   wallets = checked;
 
   step(`${view.name}. 2. Restore archived entries`);
-  const reserves = await chain.view<string[]>(viewer, pool, 'get_reserve_list');
+  const reserveLists = new Map<string, string[]>();
+  for (const pool of pools) reserveLists.set(pool.id, await chain.view<string[]>(viewer, pool.id, 'get_reserve_list'));
+  const nameOf = (pool: { id: string; run?: number }): string => (pool.run !== undefined ? ` of run ${pool.run}` : '');
   const reads: Read[] = [
     { label: 'policy sources', op: call(policy, 'sources') },
     { label: 'observer config', op: call(observer, 'config') },
-    { label: 'observer pool debt', op: call(observer, 'pool_debt', [addr(pool)]) },
-    ...reserves.map((asset) => ({ label: `observer reading of ${asset.slice(0, 6)}`, op: call(observer, 'reading', [addr(pool), addr(asset)]) })),
+    ...pools.flatMap((pool) => [
+      { label: `observer pool debt${nameOf(pool)}`, op: call(observer, 'pool_debt', [addr(pool.id)]) },
+      ...(reserveLists.get(pool.id) ?? []).map((asset) => ({ label: `observer reading of ${asset.slice(0, 6)}${nameOf(pool)}`, op: call(observer, 'reading', [addr(pool.id), addr(asset)]) })),
+    ]),
     ...wallets.map((wallet) => ({ label: `alarm of ${wallet.account.slice(0, 6)} rule ${wallet.rule}`, op: call(policy, 'alarm', [addr(wallet.account), u32(wallet.rule)]) })),
   ];
   if (dry) say(`  dry run: ${reads.length} reads would be checked for archived entries`);
@@ -130,8 +176,8 @@ async function serveStack(chain: Chain, manifest: Manifest, view: StackView, pay
   for (const wallet of wallets) {
     try {
       const armed = await chain.view<{ pool: string }>(viewer, policy, 'armed', [addr(wallet.account), u32(wallet.rule)]);
-      // a wallet armed on another pool is not one this keeper serves
-      if (armed.pool === pool) kept.push(wallet);
+      // a wallet armed on a pool the keeper does not serve (a run that is not listed) is not one this keeper serves
+      if (pools.some((pool) => pool.id === armed.pool)) kept.push(wallet);
       else say(`  dropped ${wallet.account} rule ${wallet.rule}: armed on another pool`);
     } catch (error) {
       // only the policy's own "not installed" removes a wallet; a network or RPC failure keeps it
@@ -146,29 +192,13 @@ async function serveStack(chain: Chain, manifest: Manifest, view: StackView, pay
 
   let observed = 0;
   if (!options.noObserve) {
-    step(`${view.name}. 4. Observe every reserve of the pool`);
-    const latest = await chain.latestLedger();
-    let skipped = 0;
-    for (const asset of reserves) {
-      const reading = await chain.view<{ ledger: number } | null>(viewer, observer, 'reading', [addr(pool), addr(asset)]);
-      if (!observationDue(reading?.ledger, latest, minGap, force)) {
-        skipped += 1;
-        continue;
-      }
-      if (dry) {
-        say(`  dry run: would observe ${asset}`);
-        continue;
-      }
-      const tx = await chain.invoke(payer, observer, 'observe', [addr(pool), addr(asset)], {
-        label: `observe ${asset.slice(0, 6)}`,
-        maxFee: OBSERVE_FEE_CEILING,
-        quiet: true,
-        allowRestore: (key) => isOwnKey(key, ownIds(manifest, ownWallets(manifest, wallets)), ownCode(manifest)),
-      });
-      observed += 1;
-      say(`  observed ${asset}: tx ${tx.hash}, ${tx.instructions} instructions, fee charged ${tx.feeCharged}`);
-    }
-    if (skipped > 0) say(`  ${skipped} reserves observed within the last ${minGap} ledgers were left alone (use --force to observe them anyway)`);
+    step(`${view.name}. 4. Observe every reserve of every served pool`);
+    observed = await observePools(chain, view, payer, reserveLists, {
+      dry,
+      force,
+      minGap,
+      allowRestore: (key) => isOwnKey(key, ownIds(manifest, ownWallets(manifest, wallets)), ownCode(manifest)),
+    });
   }
   return { wallets, observed };
 }

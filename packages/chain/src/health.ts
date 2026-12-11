@@ -6,6 +6,7 @@ import type { xdr } from '@stellar/stellar-sdk';
 import type { Chain } from './chain.ts';
 import { KNOWN } from './network.ts';
 import { addr, sym, u32, vec } from './scval.ts';
+import { servedRuns } from './stack.ts';
 import type { StackConfig } from './stack.ts';
 
 /** The thresholds. Changing one is a decision, so they are here and nowhere else. */
@@ -96,8 +97,13 @@ export async function readKeeperReadings(chain: Chain, stacks: readonly StackCon
   const readings: { label: string; ledger: number | undefined }[] = [];
   for (const stack of stacks) {
     if (stack.observer === undefined || stack.pool === undefined) continue;
-    const { observer, pool } = stack;
-    readings.push(...(await inBatches(stack.reserves, 8, async (reserve) => ({ label: `${stack.id} ${reserve.asset.slice(0, 6)}`, ledger: await readObservation(chain, observer, pool, reserve.asset) }))));
+    const { observer } = stack;
+    // every pool the keeper serves: one per served run on Stack 2, the one pool otherwise
+    const runs = servedRuns(stack);
+    const pools = runs.length > 0 ? runs.map((r) => ({ id: r.pool, reserves: r.reserves, tag: ` run ${r.run}` })) : [{ id: stack.pool, reserves: stack.reserves, tag: '' }];
+    for (const pool of pools) {
+      readings.push(...(await inBatches(pool.reserves, 8, async (reserve) => ({ label: `${stack.id}${pool.tag} ${reserve.asset.slice(0, 6)}`, ledger: await readObservation(chain, observer, pool.id, reserve.asset) }))));
+    }
   }
   return readings;
 }

@@ -4,11 +4,11 @@
 export const EVENTS = [
   'start', 'stop', 'tick', 'alarm', 'skip-busy', 'no-source', 'budget', 'observe', 'cleared', 'nothing', 'sized', 'prepared',
   'sent', 'landed', 'refused', 'retry', 'error', 'idle', 'overflow', 'dropped', 'admitted', 'heartbeat', 'recovered', 'ticket', 'keys',
-  'liveness', 'keeper', 'shutdown', 'episode',
+  'liveness', 'keeper', 'shutdown', 'episode', 'aside',
 ] as const;
 export type EventName = (typeof EVENTS)[number];
 
-export const FIELDS = ['stack', 'ledger', 'wallet', 'rule', 'alarm', 'asset', 'amount', 'hash', 'fee', 'ms', 'count', 'reason', 'source', 'delta', 'held', 'empty'] as const;
+export const FIELDS = ['stack', 'ledger', 'wallet', 'rule', 'alarm', 'asset', 'amount', 'hash', 'fee', 'ms', 'count', 'reason', 'source', 'delta', 'held', 'empty', 'run'] as const;
 export type FieldName = (typeof FIELDS)[number];
 export type Fields = Partial<Record<FieldName, string | number | bigint | boolean | undefined>>;
 
@@ -76,7 +76,9 @@ export function describe(event: EventName, f: Clean): string {
     case 'skip-busy':
       return `${who} is still being handled, skipped${at}`;
     case 'episode':
-      return `alarm ${String(f.alarm)}${on}${at}: ${plural(f.held, 'wallet')} with a position, ${String(f.empty ?? 0)} with nothing to exit`;
+      return `alarm ${String(f.alarm)}${on}${f.run !== undefined ? ` run ${String(f.run)}` : ''}${at}: ${plural(f.held, 'wallet')} with a position, ${String(f.empty ?? 0)} with nothing to exit`;
+    case 'aside':
+      return `${who} set aside${on}: ${f.run !== undefined ? `on run ${String(f.run)}` : 'on a pool that is not one of its runs'}, which this bot does not serve`;
     case 'no-source':
       return `no free paying account for ${who}${on}${why}`;
     case 'budget':

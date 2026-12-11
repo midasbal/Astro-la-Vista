@@ -69,7 +69,10 @@ export function StatusClient({ address, initialStack }: { address: string; initi
           <h3>Alarm</h3>
           {alarm === undefined ? (
             <p aria-live="polite">
-              <span aria-hidden="true">○</span> Not armed on this pool. There is no exit rule here, so there is no alarm to read.
+              <span aria-hidden="true">○</span>{' '}
+              {status.unservedRun !== undefined
+                ? `This wallet is armed on run ${status.unservedRun} of Stack 2, a pool our exit bot does not serve, so nothing will exit it for you.`
+                : 'Not armed on this pool. There is no exit rule here, so there is no alarm to read.'}
             </p>
           ) : (
             <p aria-live="polite">
@@ -79,6 +82,7 @@ export function StatusClient({ address, initialStack }: { address: string; initi
           <h3>Wallet</h3>
           <ul>
             <li>State: {status.wallet.state}</li>
+            {status.run !== undefined && <li>Pool: run {status.run} of Stack 2</li>}
             <li>
               {status.symbol} held by the wallet: {money(status.wallet.balance)}
             </li>

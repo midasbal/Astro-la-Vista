@@ -17,6 +17,7 @@ import {
 import type { ExitResult } from './lib/demo.ts';
 import { tokenBalance, submitArgs } from './lib/blend.ts';
 import { UserError, run, say, step } from './lib/log.ts';
+import { servedRunsOf } from './lib/manifest.ts';
 import { parseRun } from './setup-stack2.ts';
 import { stack2Wallet } from './lib/stack2.ts';
 import type { SoftWallet } from './lib/wallet.ts';
@@ -77,7 +78,7 @@ async function main(): Promise<void> {
   const runNumber = parseRun(process.argv.slice(2));
   const chain = new Chain(loadNetwork());
   const ctx = loadStack2(chain, runNumber);
-  if (ctx.stack2.run !== runNumber) throw new UserError(`The manifest's default Stack 2 run is ${ctx.stack2.run}, not ${runNumber}: the keeper's observe step serves the default run, and this replay needs it to serve this one. Run setup-stack2.ts --run ${runNumber} again to make it the default.`);
+  if (!servedRunsOf(ctx.stack2).includes(runNumber)) throw new UserError(`Run ${runNumber} is not a served run (${servedRunsOf(ctx.stack2).join(', ')}): the bot and the keeper would not watch its wallets or observe its reserves. Add it to "stack2.served" in the deployment record first.`);
   const pool = ctx.pool.id;
   const pusdc = ctx.tokens['PUSDC'] as string;
   const pcol = ctx.tokens['PCOL'] as string;

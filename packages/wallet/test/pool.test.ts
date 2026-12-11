@@ -267,6 +267,27 @@ test('observations are refused for an asset that is not this stack\'s', async ()
   assert.equal(sent.length, 0);
 });
 
+test('status: a wallet armed on a served run that is not the default shows its real state, and one armed on an unserved run is said so', async () => {
+  const w = world();
+  w.supply.set(0, 100n * UNIT);
+  w.rules.set(1, exitRule(1));
+  const { env } = make(w);
+  const other = c(60);
+  const run = (n: number, pool: string, served: boolean) => ({ run: n, pool, reserves: stack1.reserves, served });
+  // the site's default run (4) is another pool; the wallet's rule is on run 5, which is served
+  const served: StackConfig = { ...stack1, run: 4, pool: other, runs: [run(4, other, true), run(5, POOL, true)] };
+  const seen = await readPoolStatus({ ...env, stack: served }, WALLET);
+  assert.equal(seen.run, 5);
+  assert.equal(seen.alarm, 0, 'the alarm is read for the own run of the wallet, not shown as not armed');
+  assert.equal(seen.armed?.rule, 1);
+  assert.equal(seen.unservedRun, undefined);
+  // the same rule on a run the bot does not serve
+  const unserved: StackConfig = { ...stack1, run: 4, pool: other, runs: [run(4, other, true), run(1, POOL, false)] };
+  const not = await readPoolStatus({ ...env, stack: unserved }, WALLET);
+  assert.equal(not.armed, undefined);
+  assert.equal(not.unservedRun, 1);
+});
+
 test('status: every value is read; the verdict text always carries the caveat for 0; no wallet is said plainly', async () => {
   const w = world();
   w.supply.set(0, 100n * UNIT);

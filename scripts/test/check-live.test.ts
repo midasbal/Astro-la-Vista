@@ -69,3 +69,12 @@ test('a wallet read is tried once more after a pause; a second failure is thrown
   assert.equal(errorClass(new Error('Unexpected token < in JSON')), 'decode');
   assert.equal(errorClass(new Error('something else')), 'other');
 });
+
+test('a funded wallet on a pool that no bot serves fails the rescues check at once, named with its run and amount', () => {
+  const bad = judgeRescues([], 63, [], 1, [{ wallet: 'CDZS...4QZ rule 1', run: 1, amount: '1000.00' }]);
+  assert.equal(bad.ok, false);
+  assert.match(bad.reason, /1 armed wallet\(s\) hold a position on a pool that no bot or keeper serves.*CDZS\.\.\.4QZ rule 1 on run 1 holds 1000\.00/);
+  assert.match(judgeRescues([], 63, [], 1, [{ wallet: 'CAAA...BBB rule 2', run: undefined, amount: '5.00' }]).reason, /on a pool that is not one of the stack's runs holds 5\.00/);
+  assert.equal(judgeRescues([], 63, [], 1, []).ok, true);
+  assert.equal(judgeRescues([], 63, [{ wallet: 'CAAA...BBB rule 2', kind: 'timeout' }], 1, [{ wallet: 'CDZS...4QZ rule 1', run: 1, amount: '1.00' }]).reason.includes('could not be read'), true, 'an unreadable wallet is reported first');
+});

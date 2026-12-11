@@ -1,7 +1,7 @@
 // The bot: for each stack it serves, a list of armed wallets (stored list, events, extras), the loop that reads their alarms at every
 // ledger, and the engine that exits. It knows nothing about hosting: paths and settings come in as arguments.
 import { join } from 'node:path';
-import { KNOWN } from '@astro/chain';
+import { KNOWN, runOfPool, servedPools } from '@astro/chain';
 import type { StackConfig } from '@astro/chain';
 import { urgencyOf } from './alarms.ts';
 import { admit, keyOf, loadList, mergeRefs, saveList, scanArmed, serveOrder } from './discover.ts';
@@ -67,6 +67,10 @@ export class StackRun {
   /** Set aside until the next full rescan: not ours to serve, or reads that kept failing. Memory only, never written to the list. */
   private rejected = new Set<string>();
   private tries = new Map<string, number>();
+  /** The pool each admitted wallet's rule guards (from the policy's armed record), to name its run in the log. */
+  private poolOfWallet = new Map<string, string>();
+  /** Wallets already reported as set aside for being on a pool that is not served: one line per process, however often they are looked at again. */
+  private asideReported = new Set<string>();
   /** Wallets whose reads kept failing (a node that was down, not a wallet that is wrong): set aside for now, but never forgotten: they stay in the saved list and come back at the next full rescan. */
   private waiting = new Map<string, WalletRef>();
   /** When the alarm loop last asked which wallets to read; the proof of life is withheld when this goes stale. */
@@ -86,7 +90,7 @@ export class StackRun {
     this.backend = options.backend;
     this.engine = options.engine;
     this.policy = options.stack.policy;
-    this.pools = new Set([options.stack.pool]);
+    this.pools = new Set(servedPools(options.stack));
     const stored = options.listPath !== undefined ? loadList(options.listPath, this.policy) : undefined;
     this.fromLedger = stored?.fromLedger ?? 0;
     this.pending = [...(stored?.wallets ?? []), ...(options.extra ?? []).map((wallet) => (typeof wallet === 'string' ? { ...parseWallet(wallet), seenAtLedger: 0 } : { ...wallet, seenAtLedger: 0 }))];
@@ -124,6 +128,7 @@ export class StackRun {
       const result = verdict.get(name(ref));
       if (result?.ok && next.size < ADMIT_MAX) {
         next.set(name(ref), ref);
+        this.poolOfWallet.set(name(ref), result.armed.pool);
         this.tries.delete(name(ref));
         logger.log('admitted', { stack: this.stack.id, wallet: ref.account, rule: ref.rule, ledger });
       } else if (result?.ok) {
@@ -133,6 +138,11 @@ export class StackRun {
       } else if (result?.transient === false) {
         // it will not change by waiting (another pool, other code): set aside until the next full rescan, and not written to the list
         this.rejected.add(name(ref));
+        if (result.otherPool !== undefined && !this.asideReported.has(name(ref))) {
+          this.asideReported.add(name(ref));
+          const run = runOfPool(this.stack, result.otherPool);
+          logger.log('aside', { stack: this.stack.id, wallet: ref.account, rule: ref.rule, ...(run !== undefined ? { run } : {}) });
+        }
       } else {
         const tried = (this.tries.get(name(ref)) ?? 0) + 1;
         this.tries.set(name(ref), tried);
@@ -152,21 +162,34 @@ export class StackRun {
     if (this.o.listPath !== undefined) saveList(this.o.listPath, { version: 1, policy: this.policy, fromLedger: this.fromLedger, wallets: mergeRefs([...this.admitted.values(), ...this.pending, ...this.waiting.values()], []) });
   }
 
-  private episode: { seen: Set<number>; last: number } | undefined;
+  private episodes = new Map<number, { seen: Set<number>; last: number }>();
+
+  /** The run a wallet's rule guards (undefined on a stack without runs, or when the pool is not known). */
+  private runOf(ref: WalletRef): number | undefined {
+    const pool = this.poolOfWallet.get(`${ref.account}:${ref.rule}`);
+    return pool === undefined ? undefined : runOfPool(this.stack, pool);
+  }
 
   /**
-   * One summary line per alarm episode on this stack (and one more when a different alarm number shows up in the same episode): how many
-   * admitted wallets hold a position (read, and exited when they can be) and how many hold nothing (not read at all, see `due`).
+   * One summary line per alarm episode on a run of this stack (and one more when a different alarm number shows up in the same episode):
+   * how many admitted wallets of that run hold a position (read, and exited when they can be) and how many hold nothing (not read at
+   * all, see `due`). A stack without runs has one episode; a Stack 2 line names its run.
    */
-  noteAlarm(alarm: number, ledger: number, logger: Logger): void {
+  noteAlarm(alarm: number, ledger: number, logger: Logger, wallet?: WalletRef): void {
     if (!Number.isInteger(alarm) || alarm < 0 || urgencyOf(alarm) === 'quiet') return;
-    if (this.episode === undefined || ledger - this.episode.last > EPISODE_GAP) this.episode = { seen: new Set(), last: ledger };
-    this.episode.last = ledger;
-    if (this.episode.seen.has(alarm)) return;
-    this.episode.seen.add(alarm);
-    const admitted = [...this.admitted.values()];
+    const run = wallet === undefined ? undefined : this.runOf(wallet);
+    const key = run ?? 0;
+    let episode = this.episodes.get(key);
+    if (episode === undefined || ledger - episode.last > EPISODE_GAP) {
+      episode = { seen: new Set(), last: ledger };
+      this.episodes.set(key, episode);
+    }
+    episode.last = ledger;
+    if (episode.seen.has(alarm)) return;
+    episode.seen.add(alarm);
+    const admitted = [...this.admitted.values()].filter((ref) => run === undefined || this.runOf(ref) === run);
     const empty = admitted.filter((ref) => this.position.get(keyOf(this.policy, ref)) === false).length;
-    logger.log('episode', { stack: this.stack.id, alarm, ledger, held: admitted.length - empty, empty });
+    logger.log('episode', { stack: this.stack.id, alarm, ledger, held: admitted.length - empty, empty, ...(run !== undefined ? { run } : {}) });
   }
 
   /** Applies the cap and its order to the admitted wallets. */
@@ -189,6 +212,7 @@ export class StackRun {
         logger.log('dropped', { stack: this.stack.id, wallet: ref.account, rule: ref.rule, reason: 'no longer armed on this policy' });
         return;
       }
+      this.poolOfWallet.set(`${ref.account}:${ref.rule}`, info.pool);
       let any = false;
       for (const asset of info.guarded) {
         const held = await this.o.backend.positionOf(info.pool, ref.account, asset).catch(() => undefined);
@@ -229,7 +253,7 @@ export async function runBot(options: BotOptions, signal: AbortSignal): Promise<
         due: (ledger) => run.due(ledger, options.logger),
         read: (wallet) => run.backend.alarmOf(wallet),
         onAlarm: async (wallet, alarm, ledger) => {
-          run.noteAlarm(alarm, ledger, options.logger);
+          run.noteAlarm(alarm, ledger, options.logger, wallet);
           void (await run.engine.onAlarm(run.policy, wallet, alarm, ledger));
         },
         onError: (wallet, error, ledger) => options.logger.log('error', { stack: run.stack.id, ...(wallet ? { wallet: wallet.account, rule: wallet.rule } : {}), ledger, reason: reasonOf(error) }),

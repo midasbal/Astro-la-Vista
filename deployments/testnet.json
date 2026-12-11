@@ -169,6 +169,11 @@
   },
   "stack2": {
     "run": 4,
+    "served": [
+      4,
+      5,
+      6
+    ],
     "accounts": {
       "lender": "GAZQ6WWL34HYIGEKNGEDIZMX5A5MKQQK3ATAJOTT6YHUSDOC632FCKXD",
       "borrower": "GB6UZUXTQGYSGBBHMKHL2NMGGLWONLRVZDO2NI4RG6YL45UAP7YZJ62D",
@@ -258,11 +263,7 @@
             "cFactor": 9000000,
             "lFactor": 9000000
           }
-        ],
-        "checkWallet": {
-          "id": "CDZSQFSFNNJO2I2ZSCBVYLA5DZPXPWCSCIPRN36SV7CZBDCUSQFSM4QZ",
-          "armedRule": 1
-        }
+        ]
       },
       {
         "run": 2,
@@ -338,7 +339,11 @@
             "cFactor": 9000000,
             "lFactor": 9000000
           }
-        ]
+        ],
+        "checkWallet": {
+          "id": "CAFAITTCIRRXRXNDG4YLVO7GR7MIXA5ZGL7RL44YUKDSW333RYUHTQOQ",
+          "armedRule": 1
+        }
       },
       {
         "run": 6,

@@ -266,10 +266,22 @@ test('the other guarded assets are tried when the first holds nothing', async ()
 test('the real backend names only its own stacks pool and assets', async () => {
   const stack = { id: 'stack1', label: 'x', pool: POOL, backstop: acct(104), policy: POLICY, observer: acct(105), assets: { A: ASSET }, reserves: [{ asset: ASSET, index: 0 }] } as StackConfig;
   const backend = new ChainBackend({} as never, stack, [stack], {} as contract.Spec);
-  await assert.rejects(backend.positionOf(acct(77), W.account, ASSET), /not this stack's pool/);
+  await assert.rejects(backend.positionOf(acct(77), W.account, ASSET), /not a pool this stack serves/);
   await assert.rejects(backend.positionOf(POOL, W.account, acct(78)), /is not one of stack1/);
-  await assert.rejects(backend.prepareExit(sourceOf(Keypair.random()), W, acct(77), ASSET, 1n, { ledger: 1 }), /not this stack's pool/);
+  await assert.rejects(backend.prepareExit(sourceOf(Keypair.random()), W, acct(77), ASSET, 1n, { ledger: 1 }), /not a pool this stack serves/);
   await assert.rejects(backend.observe(sourceOf(Keypair.random()), POOL, acct(78)), /is not one of stack1/);
+});
+
+test('a stack with served runs names every served run pool, and refuses the pool of a run that is not served', async () => {
+  const run5 = acct(120);
+  const run1 = acct(121);
+  const stack = { id: 'stack2', label: 'x', run: 4, pool: POOL, backstop: acct(104), policy: POLICY, observer: acct(105), assets: { A: ASSET }, reserves: [{ asset: ASSET, index: 0 }], runs: [{ run: 4, pool: POOL, reserves: [{ asset: ASSET, index: 0 }], served: true }, { run: 5, pool: run5, reserves: [{ asset: ASSET, index: 0 }], served: true }, { run: 1, pool: run1, reserves: [{ asset: ASSET, index: 0 }], served: false }] } as unknown as StackConfig;
+  const backend = new ChainBackend({} as never, stack, [stack], {} as contract.Spec);
+  // the served pool passes the ownership check (and then fails on the empty chain object, which is not what is being asked here)
+  const served = await backend.positionOf(run5, W.account, ASSET).catch((error: unknown) => String(error));
+  assert.doesNotMatch(String(served), /not a pool this stack serves/);
+  await assert.rejects(backend.positionOf(run1, W.account, ASSET), /not a pool this stack serves/);
+  await assert.rejects(backend.observe(sourceOf(Keypair.random()), run1, ASSET), /not a pool this stack serves/);
 });
 
 test('an alarm that is not a whole number is refused without crashing, and a rejected handler cannot take the process down', async () => {

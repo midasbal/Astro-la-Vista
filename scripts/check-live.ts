@@ -9,10 +9,11 @@
 //   2. keeper         every reserve of every pool we watch has been observed in the last 1,200 ledgers (about 100 minutes)
 //   3. practice market the practice market is not stuck away from the reference price (a jump that was never put back)
 //   4. entries        every entry our stacks depend on is there and has at least 30 days left
-//   5. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it)
+//   5. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it);
+//                     every run of Stack 2 is looked at, and a wallet with a position on a run that is not served fails at once, named
 // Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URLS (comma separated, first is primary) or STELLAR_RPC_URL; default the public testnet endpoint
 import { Networks } from '@stellar/stellar-sdk';
-import { HEALTH_LIMITS, READER_ADDRESS, isTransportFailure, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, u32 } from '@astro/chain';
+import { HEALTH_LIMITS, READER_ADDRESS, isTransportFailure, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
 import type { Check, StackConfig } from '@astro/chain';
 import { DirectChain, mapLimit, scanArmed, withRetry } from '@astro/sender';
 import type { WalletRef } from '@astro/sender';
@@ -67,6 +68,18 @@ export function errorClass(error: unknown): ErrorClass {
   return 'other';
 }
 
+/** An armed wallet with a position on a pool that is not served (a run that is not in the served list). */
+export interface Unwatched {
+  /** `CABC...XYZ rule 3` */
+  wallet: string;
+  run: number | undefined;
+  /** The position, in the asset's units, as text. */
+  amount: string;
+}
+
+/** A position under this many stroops is dust, as for the bot (it does not count as a position). */
+export const DUST_STROOPS = 10_000n;
+
 export interface Unreadable {
   /** `CABC...XYZ rule 3` */
   wallet: string;
@@ -86,11 +99,15 @@ export async function readTwice<T>(work: () => Promise<T>, options: { pauseMs?: 
 const shortWallet = (account: string, rule: number): string => `${account.slice(0, 4)}...${account.slice(-3)} rule ${rule}`;
 
 /** Check 5, pure: the wallets that were in alarm with something to take out at both looks, and the wallets that could not be read at all (named, with the kind of failure). A wallet that cannot be read is a failure, never a pass. */
-export function judgeRescues(still: string[], looked: number, unreadable: Unreadable[] = [], expected = 1): Check {
+export function judgeRescues(still: string[], looked: number, unreadable: Unreadable[] = [], expected = 1, unwatched: Unwatched[] = []): Check {
   const name = 'rescues';
   if (unreadable.length > 0) {
     const named = unreadable.slice(0, 3).map((u) => `${u.wallet} (${u.kind})`).join(', ');
     return fail(name, `${unreadable.length} armed wallet(s) could not be read from the chain, even after a second try, so nobody can say whether the bot rescued them: ${named}${unreadable.length > 3 ? ', and more' : ''}`);
+  }
+  if (unwatched.length > 0) {
+    const named = unwatched.slice(0, 3).map((u) => `${u.wallet} on ${u.run === undefined ? 'a pool that is not one of the stack\'s runs' : `run ${u.run}`} holds ${u.amount}`).join(', ');
+    return fail(name, `${unwatched.length} armed wallet(s) hold a position on a pool that no bot or keeper serves, so nobody would rescue them: ${named}${unwatched.length > 3 ? ', and more' : ''}`);
   }
   if (looked < expected) return fail(name, `only ${looked} armed wallet(s) could be looked at (at least ${expected} are known): the list of armed wallets is incomplete`);
   if (still.length > 0) return fail(name, `${still.length} wallet(s) are still in alarm 3 or 4 with a position ${LIMITS.graceSeconds} seconds after being seen so (${still.slice(0, 3).map((w) => w.slice(0, 8)).join(', ')}): the bot did not rescue them`);
@@ -144,22 +161,32 @@ async function checkDays(ctx: Context, wallets: Map<string, WalletRef[]>): Promi
 const NOT_INSTALLED = 4;
 
 /** Wallets that are in alarm 3 or 4 and hold something that can leave. A wallet the policy says is not armed is skipped; any other failed read is counted as unreadable. */
-async function inTrouble(ctx: Context, wallets: Map<string, WalletRef[]>, only?: Set<string>): Promise<{ trouble: string[]; looked: number; unreadable: Unreadable[] }> {
+async function inTrouble(ctx: Context, wallets: Map<string, WalletRef[]>, only?: Set<string>): Promise<{ trouble: string[]; looked: number; unreadable: Unreadable[]; unwatched: Unwatched[] }> {
   const trouble: string[] = [];
   let looked = 0;
   const unreadable: Unreadable[] = [];
+  const unwatched: Unwatched[] = [];
   for (const stack of ctx.stacks) {
     if (stack.policy === undefined || stack.pool === undefined) continue;
     const refs = (wallets.get(stack.id) ?? []).filter((w) => only === undefined || only.has(`${w.account}:${w.rule}`));
-    const read = readContextFor(ctx.chain as never, stack, READER_ADDRESS);
+    // every run's pool is readable here, served or not: the point of the check is to see a funded wallet on a pool nobody serves
+    const base = readContextFor(ctx.chain as never, stack, READER_ADDRESS);
+    const read = { ...base, own: new Set([...(base.own ?? []), ...(stack.runs ?? []).map((r) => r.pool)]) };
+    const served = new Set(servedPools(stack));
     await mapLimit(refs, 8, async (ref) => {
       // one wallet's reads are done as a unit: if any fails, the unit is tried once more after a pause, and only then is the wallet called unreadable
-      const readWallet = async (): Promise<{ armed: boolean; trouble: boolean }> => {
+      const readWallet = async (): Promise<{ armed: boolean; trouble: boolean; unwatched?: Unwatched }> => {
         const armed = await withRetry(() => ctx.chain.read<{ pool: string; guarded: string[] }>(stack.policy as string, 'armed', [addr(ref.account), u32(ref.rule)])).catch((error: unknown) => {
           if ((error as { codes?: number[] }).codes?.includes(NOT_INSTALLED)) return undefined;
           throw error;
         });
         if (armed === undefined) return { armed: false, trouble: false };
+        if (!served.has(armed.pool)) {
+          // armed on a pool nobody serves: a position there is a funded wallet nobody watches
+          let value = 0n;
+          for (const asset of armed.guarded) value += (await withRetry(() => positionOf(read, armed.pool, ref.account, asset))).value;
+          return { armed: true, trouble: false, ...(value >= DUST_STROOPS ? { unwatched: { wallet: shortWallet(ref.account, ref.rule), run: runOfPool(stack, armed.pool), amount: (Number(value) / 1e7).toFixed(2) } } : {}) };
+        }
         const alarm = Number(await withRetry(() => ctx.chain.read<number | bigint>(stack.policy as string, 'alarm', [addr(ref.account), u32(ref.rule)])));
         if (alarm !== 3 && alarm !== 4) return { armed: true, trouble: false };
         for (const asset of armed.guarded) {
@@ -172,22 +199,23 @@ async function inTrouble(ctx: Context, wallets: Map<string, WalletRef[]>, only?:
         const result = await readTwice(readWallet, { pauseMs: ctx.retryPauseMs ?? 2_000 });
         if (result.armed) looked += 1;
         if (result.trouble) trouble.push(`${ref.account}:${ref.rule}`);
+        if (result.unwatched !== undefined) unwatched.push(result.unwatched);
       } catch (error) {
         unreadable.push({ wallet: shortWallet(ref.account, ref.rule), kind: errorClass(error) });
       }
     });
   }
-  return { trouble, looked, unreadable };
+  return { trouble, looked, unreadable, unwatched };
 }
 
 async function checkRescues(ctx: Context, wallets: Map<string, WalletRef[]>): Promise<Check> {
   // the practice stack's own check wallet is armed and must be found, or the list of armed wallets is not complete
   const expected = ctx.views.filter((v) => v.checkWallet !== undefined).length;
   const first = await inTrouble(ctx, wallets);
-  if (first.unreadable.length > 0 || first.trouble.length === 0) return judgeRescues([], first.looked, first.unreadable, expected);
+  if (first.unreadable.length > 0 || first.unwatched.length > 0 || first.trouble.length === 0) return judgeRescues([], first.looked, first.unreadable, expected, first.unwatched);
   await new Promise((resolve) => setTimeout(resolve, LIMITS.graceSeconds * 1000));
   const second = await inTrouble(ctx, wallets, new Set(first.trouble));
-  return judgeRescues(second.trouble, first.looked, second.unreadable, expected);
+  return judgeRescues(second.trouble, first.looked, second.unreadable, expected, first.unwatched);
 }
 
 /** Runs one check; a check that cannot read what it needs fails, it never passes by default. */

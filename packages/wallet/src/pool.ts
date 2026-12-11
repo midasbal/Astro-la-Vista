@@ -8,7 +8,7 @@
 //  - Every signing flow is two taps: a `prepare*` function simulates and checks the fee against its ceiling and returns a `PreparedCall`;
 //    only its `confirm()` signs. No ceiling is passed in from outside: a flow has the ceiling the library gives it.
 //  - Rule 0 is never removed here. Alarms, anchors, prices and verdicts are read from the policy; nothing is worked out again.
-import { EXIT_MARGIN, KNOWN, SimulationError, UserError, POLICY_ERRORS, REQ, addr, alarmOf, alarmText, armedOf, assetOf, assertOwn, backstopCheck, describeVerdict, fmt, i128, positionOf, positions, readContextFor, readWallet, request, requireOwn, standardRestore, statusOf, submitArgs, tokenBalance, u32, verdictOf, findExitRule } from '@astro/chain';
+import { EXIT_MARGIN, KNOWN, SimulationError, UserError, POLICY_ERRORS, REQ, addr, alarmOf, alarmText, armedOf, assetOf, assertOwn, backstopCheck, describeVerdict, fmt, i128, positionOf, positions, readContextFor, readWallet, request, requireOwn, standardRestore, statusOf, submitArgs, tokenBalance, u32, verdictOf, findExitRule, findExitRuleAmong, runOfPool, servedPools, stackForPool } from '@astro/chain';
 import type { BackstopCheck, Chain, StackConfig, StatusView, TxSource, WalletView } from '@astro/chain';
 import { DEPLOYER_ADDRESS } from '@astro/chain';
 import type { PreparedCall, SmartWallet } from './smart-wallet.ts';
@@ -406,6 +406,10 @@ export interface PoolStatus {
   /** The note that the prices are practice prices, for stacks whose price feed is our own. */
   priceNote?: string;
   verdict?: { code: number; text: string };
+  /** Stack 2: the run whose pool this status is read from (the wallet's own run when it is armed, else the default). */
+  run?: number;
+  /** Stack 2: the wallet is armed on this run, which the bot does not serve. */
+  unservedRun?: number;
 }
 
 /** The asset a status page looks at when the wallet is not armed: the stack's own quote asset. */
@@ -422,19 +426,31 @@ export function defaultSymbol(stack: StackConfig): string {
  * limits, the backstop against the warning line, and the policy's verdict for a stranger's exit of the whole withdrawable amount.
  */
 export async function readPoolStatus(env: PoolRead, wallet: string): Promise<PoolStatus> {
-  const { pool, policy } = partsOf(env.stack);
-  const ctx = readCtx(env);
+  const policy = partsOf(env.stack).policy;
   // anyone can put a contract of their own at an address: only our wallet code is read as a wallet (nothing is said for a plain address)
   const code = await env.chain.wasmHashOf(wallet).catch(() => undefined);
   if (code !== undefined && code !== KNOWN.accountWasmHash) throw new UserError('The contract at this address is not our wallet code, so there is nothing to show.');
-  const rule = (await env.chain.contractExists(wallet)) ? await findExitRule(ctx, wallet, pool, policy) : undefined;
+  const exists = await env.chain.contractExists(wallet);
+  // the wallet's exit rule is looked for on every served run of the stack (the default run first): the page shows the run the wallet really is on
+  const found = exists ? await findExitRuleAmong(readCtx(env), wallet, servedPools(env.stack), policy) : undefined;
+  let elsewhere: number | undefined;
+  if (found === undefined && exists) {
+    // a rule on a run the bot does not serve is said as that, not as "not armed"
+    const others = (env.stack.runs ?? []).filter((r) => !r.served);
+    const other = await findExitRuleAmong(readCtx(env), wallet, others.map((r) => r.pool), policy);
+    elsewhere = other === undefined ? undefined : runOfPool(env.stack, other.pool);
+  }
+  if (found !== undefined && found.pool !== env.stack.pool) env = { ...env, stack: stackForPool(env.stack, found.pool) as StackConfig };
+  const { pool } = partsOf(env.stack);
+  const ctx = readCtx(env);
+  const rule = found?.rule;
   const armed = rule === undefined ? undefined : await armedOf(ctx, wallet, rule);
   const asset = armed?.guarded[0] ?? reserveAsset(env, defaultSymbol(env.stack)).asset;
   const symbol = symbolOf(env.stack, asset);
   const view = await readWallet(ctx, wallet, { pool, asset });
   const backstop = await backstopCheck({ chain: env.chain, viewer: viewerOf(env), backstop: env.stack.backstop, own: ctx.own }, pool);
   const note = priceNote(env.stack);
-  const out: PoolStatus = { stack: env.stack.id, symbol, asset, wallet: view, watched: [], backstop, ...(note !== undefined ? { priceNote: note } : {}) };
+  const out: PoolStatus = { stack: env.stack.id, symbol, asset, wallet: view, watched: [], backstop, ...(env.stack.run !== undefined && env.stack.runs !== undefined ? { run: env.stack.run } : {}), ...(elsewhere !== undefined ? { unservedRun: elsewhere } : {}), ...(note !== undefined ? { priceNote: note } : {}) };
   if (!view.exists) return out;
   const { value, stats } = await positionOf(ctx, pool, wallet, asset);
   if (value > 0n) {

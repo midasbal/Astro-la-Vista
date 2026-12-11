@@ -1,19 +1,19 @@
 // Smoke check of Stack 2, nothing more: one software-passkey wallet is made, supplies PUSDC and arms the exit rule on the run's
 // pool through the batch helper (one passkey signature), and the policy's verdict and status are read. No borrowing, no attack.
-// Usage: smoke-stack2.ts [--run N] (default: the manifest's current run). Run the keeper first (a first transaction after a deploy
+// Usage: smoke-stack2.ts [--run N] [--supply N] (run default: the manifest's default run; supply default 1,000 PUSDC). The run must be a served
+// one ("stack2.served" in the deployment record). Run the keeper first (a first transaction after a deploy
 // otherwise pays the rent of entries that the keeper would have extended). Safe to run again: a wallet already armed is only read.
 import { addr, i128, sym, u32, vec } from './lib/chain.ts';
 import { Chain } from './lib/chain.ts';
 import { loadNetwork } from './lib/config.ts';
 import { ensureKey } from './lib/keys.ts';
 import { UserError, run, say, step } from './lib/log.ts';
-import { readManifest, writeManifest } from './lib/manifest.ts';
+import { readManifest, servedRunsOf, writeManifest } from './lib/manifest.ts';
 import { positions, request, REQUEST, tokenBalance } from './lib/blend.ts';
 import { stack2Wallet } from './lib/stack2.ts';
 import { ensureFunded } from './lib/accounts.ts';
 
 const UNIT = 10_000_000n;
-const SUPPLY = 1_000n * UNIT;
 /** The relay ceiling for an arming flow, in stroops (notes/23). */
 const ARMING_CEILING = 12_000_000;
 const I128_MAX = 2n ** 127n - 1n;
@@ -27,8 +27,11 @@ async function main(): Promise<void> {
   if (!manifest || !stack2?.exitPolicy || !helper) throw new UserError('Stack 2 is not set up. Run scripts/setup-stack2.ts --run N first.');
   const at = args.indexOf('--run');
   const runNumber = at === -1 ? stack2.run : Number(args[at + 1]);
-  // the keeper serves the manifest's current run only: a wallet armed on another run's pool would be dropped from its list
-  if (runNumber !== stack2.run) throw new UserError(`Run ${runNumber} is not the current run (${stack2.run}). Make it the current run with setup-stack2.ts --run ${runNumber} first.`);
+  // the bot and the keeper serve only the runs listed as served: a wallet armed on any other run's pool would be watched by nobody
+  if (!servedRunsOf(stack2).includes(runNumber)) throw new UserError(`Run ${runNumber} is not a served run (${servedRunsOf(stack2).join(', ')}). Add it to "stack2.served" in the deployment record first.`);
+  const supplyAt = args.indexOf('--supply');
+  const supply = BigInt(supplyAt === -1 ? 1_000 : Number(args[supplyAt + 1])) * UNIT;
+  if (supply <= 0n) throw new UserError('--supply takes a whole number of PUSDC above 0.');
   const pool = stack2.pools.find((entry) => entry.run === runNumber);
   if (!pool) throw new UserError(`Stack 2 has no pool for run ${runNumber}.`);
   const policy = stack2.exitPolicy.id;
@@ -47,10 +50,10 @@ async function main(): Promise<void> {
   if (index === undefined) throw new UserError('PUSDC is not a reserve of the pool.');
   let rule = await wallet.findExitRule(viewer, pool.id, policy);
   if (rule === undefined) {
-    if ((await tokenBalance(chain, viewer, pusdc, wallet.address)) < SUPPLY) {
-      await chain.invoke(operator, pusdc, 'mint', [addr(wallet.address), i128(SUPPLY)], { label: 'mint 1,000 PUSDC to the wallet', quiet: true });
+    if ((await tokenBalance(chain, viewer, pusdc, wallet.address)) < supply) {
+      await chain.invoke(operator, pusdc, 'mint', [addr(wallet.address), i128(supply)], { label: 'mint PUSDC to the wallet', quiet: true });
     }
-    const tx = await wallet.supplyAndArm(feePayer, { helper, pool: pool.id, asset: pusdc, amount: SUPPLY, policy, level: 0 }, { maxFee: ARMING_CEILING });
+    const tx = await wallet.supplyAndArm(feePayer, { helper, pool: pool.id, asset: pusdc, amount: supply, policy, level: 0 }, { maxFee: ARMING_CEILING });
     say(`  supply and arm: tx ${tx.hash}, ${tx.instructions} instructions, ${tx.passkeySignatures} passkey signature, fee charged ${tx.feeCharged} stroops (ceiling ${ARMING_CEILING})`);
     rule = await wallet.findExitRule(viewer, pool.id, policy);
   } else say(`  already armed, rule ${rule}`);

@@ -247,21 +247,23 @@ export async function backstopCheck(ctx: Viewer & { backstop: string }, pool: st
 // ---- the wallet
 
 /**
- * The id of the newest rule of the wallet that applies to calls to `pool` and has `policy` installed, or undefined. Rule ids are never
- * reused, so the newest is the one added last; ids only grow, so a few removed rules leave gaps and the search looks a little past the live count.
+ * The newest rule of the wallet that applies to calls to one of `pools` (the runs of one stack) and has `policy` installed, with the pool it
+ * is for, or undefined. Rule ids are never reused, so the newest is the one added last; ids only grow, so a few removed rules leave gaps and
+ * the search looks a little past the live count.
  */
-export async function findExitRule(ctx: Viewer, wallet: string, pool: string, policy: string): Promise<number | undefined> {
+export async function findExitRuleAmong(ctx: Viewer, wallet: string, pools: readonly string[], policy: string): Promise<{ rule: number; pool: string } | undefined> {
   const count = await ctx.chain.view<number>(ctx.viewer, wallet, 'get_context_rules_count');
   // a wallet that claims more rules than this is not read here (a hostile contract could make the walk long)
   if (!Number.isInteger(count) || count < 0 || count > MAX_RULES) throw new UserError('This wallet has too many rules to be read here.');
-  let found: number | undefined;
+  let found: { rule: number; pool: string } | undefined;
   let live = 0;
   // ids only grow and removed rules leave gaps, so walk up until every live rule has been seen (the walk is bounded)
   for (let id = 0; live < count && id < MAX_RULE_ID; id++) {
     try {
       const rule = await ctx.chain.view<unknown>(ctx.viewer, wallet, 'get_context_rule', [u32(id)]);
       live += 1;
-      if (isExitRule(rule, pool, policy)) found = id;
+      const pool = pools.find((candidate) => isExitRule(rule, candidate, policy));
+      if (pool !== undefined) found = { rule: id, pool };
     } catch (error) {
       if (!(error instanceof SimulationError)) throw error;
     }
@@ -269,6 +271,11 @@ export async function findExitRule(ctx: Viewer, wallet: string, pool: string, po
   // a rule that could not be read (not just a gap) must not make an armed wallet look unarmed
   if (live < count) throw new UserError('Some of this wallet\'s rules could not be read just now. Try again in a moment.');
   return found;
+}
+
+/** The id of the newest exit rule of the wallet for this one pool, or undefined. */
+export async function findExitRule(ctx: Viewer, wallet: string, pool: string, policy: string): Promise<number | undefined> {
+  return (await findExitRuleAmong(ctx, wallet, [pool], policy))?.rule;
 }
 
 /** The exit rule of a pool: a rule for calls to exactly this pool, with exactly this policy installed. Matched on the decoded fields, not on text. */

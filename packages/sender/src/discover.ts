@@ -134,7 +134,7 @@ export interface ArmedInfo {
 }
 
 /** `transient` marks a failure to read (try again later); a refusal that is not transient will not change by waiting. */
-export type Admission = { ok: true; armed: ArmedInfo } | { ok: false; reason: string; drop: boolean; transient: boolean };
+export type Admission = { ok: true; armed: ArmedInfo } | { ok: false; reason: string; drop: boolean; transient: boolean; /** Set when the wallet is armed on a pool this bot does not serve: that pool. */ otherPool?: string };
 
 export interface AdmitBackend {
   /** The code hash of a contract, or undefined. */
@@ -154,7 +154,7 @@ export async function admit(backend: AdmitBackend, ref: WalletRef, options: { ac
     if ((await backend.codeOf(ref.account)) !== options.accountCode) return { ok: false, reason: 'not the standard account code', drop: false, transient: false };
     const armed = await backend.armedOf(ref);
     if (armed === 'not-installed') return { ok: false, reason: 'no longer armed on this policy', drop: true, transient: false };
-    if (!options.pools.has(armed.pool)) return { ok: false, reason: 'armed on a pool this bot does not serve', drop: false, transient: false };
+    if (!options.pools.has(armed.pool)) return { ok: false, reason: 'armed on a pool this bot does not serve', drop: false, transient: false, otherPool: armed.pool };
     if (armed.guarded.length === 0) return { ok: false, reason: 'the policy guards no asset for this wallet', drop: false, transient: false };
     await backend.alarmOf(ref);
     return { ok: true, armed };

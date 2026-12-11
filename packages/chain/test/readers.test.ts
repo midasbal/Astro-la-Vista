@@ -4,7 +4,7 @@ import { scValToNative, xdr } from '@stellar/stellar-sdk';
 import { SimulationError } from '../src/chain.ts';
 import type { Chain } from '../src/chain.ts';
 import { REQ, request } from '../src/blend.ts';
-import { WARNING_LINE, acceptedExit, alarmOf, armedOf, backstopCheck, backstopThreshold, borrowRate, canSupply, findExitRule, inScope, positionOf, readWallet, reserveStats, statusOf, verdictOf } from '../src/readers.ts';
+import { WARNING_LINE, acceptedExit, alarmOf, armedOf, backstopCheck, backstopThreshold, borrowRate, canSupply, findExitRule, findExitRuleAmong, inScope, positionOf, readWallet, reserveStats, statusOf, verdictOf } from '../src/readers.ts';
 import type { ReadContext } from '../src/readers.ts';
 
 const VIEWER = 'GDHAIQG7NOPEWMNFGE3JG3WISL5LI5LBUOQHMJV3FDVLFUKJ5QSEMN27';
@@ -144,6 +144,21 @@ test('the exit rule is found after many re-arms, when the live ids are far above
     },
   });
   assert.equal(await findExitRule(ctx, WALLET, POOL, POLICY), 57);
+});
+
+test('the exit rule is found among several pools (the runs of one stack) with the pool it guards, the newest rule winning', async () => {
+  const RUN5 = `C${'F'.repeat(54)}7`;
+  const live = new Map<number, unknown>([[0, { name: 'default' }], [3, { name: 'exit', context_type: ['CallContract', RUN5], policies: [POLICY] }]]);
+  const { ctx } = stub({
+    get_context_rules_count: live.size,
+    get_context_rule: (args: unknown[]) => {
+      const rule = live.get(args[0] as number);
+      if (rule === undefined) throw new SimulationError('no such rule');
+      return rule;
+    },
+  });
+  assert.deepEqual(await findExitRuleAmong(ctx, WALLET, [POOL, RUN5], POLICY), { rule: 3, pool: RUN5 });
+  assert.equal(await findExitRuleAmong(ctx, WALLET, [POOL], POLICY), undefined, 'a rule on another run is not found for this pool alone');
 });
 
 test('the exit rule is not found when none matches, and the walk stops once every live rule was seen', async () => {

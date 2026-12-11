@@ -2,7 +2,7 @@
 // `observeReserves`. Only the contracts of the served stack are ever named.
 import type { contract } from '@stellar/stellar-sdk';
 import type { xdr } from '@stellar/stellar-sdk';
-import { Chain, REQ, acceptedExit, addr, positionOf, readContextFor, request, u32 } from '@astro/chain';
+import { Chain, REQ, acceptedExit, addr, positionOf, readContextFor, request, servedPools, stackForPool, u32 } from '@astro/chain';
 import type { ChainNetwork, ExitTicket, StackConfig, TxSource } from '@astro/chain';
 import { StrangerWallet, observeReserves } from '@astro/wallet';
 import type { ArmedInfo, WalletRef } from './discover.ts';
@@ -26,7 +26,8 @@ export class ChainBackend implements Backend {
   private readonly stacks: readonly StackConfig[];
   private readonly spec: contract.Spec;
   private readonly policy: string;
-  private readonly pool: string;
+  /** Every pool this stack serves: the default run's and the other served runs'. */
+  private readonly pools: ReadonlySet<string>;
   private readonly observer: string;
   private readonly helper: string | undefined;
 
@@ -37,7 +38,7 @@ export class ChainBackend implements Backend {
     this.stacks = stacks;
     this.spec = spec;
     this.policy = stack.policy;
-    this.pool = stack.pool;
+    this.pools = new Set(servedPools(stack));
     this.observer = stack.observer;
     this.helper = stack.helper;
   }
@@ -110,7 +111,10 @@ export class ChainBackend implements Backend {
 
   async observe(source: TxSource, pool: string, asset: string): Promise<void> {
     this.own(pool, asset);
-    await observeReserves({ chain: this.chain, stack: this.stack, stacks: this.stacks, payer: source }, [asset]);
+    // the stack as seen through this pool (its run and reserves), so that the observation names this run's pool
+    const through = stackForPool(this.stack, pool);
+    if (through === undefined) throw new Error(`The pool ${pool} is not one this stack serves.`);
+    await observeReserves({ chain: this.chain, stack: through, stacks: this.stacks, payer: source }, [asset]);
   }
 
   async txStatus(hash: string): Promise<'success' | 'failed' | 'unknown'> {
@@ -120,9 +124,9 @@ export class ChainBackend implements Backend {
     return 'unknown';
   }
 
-  /** Only this stack's own pool and assets are ever named in a call. */
+  /** Only this stack's served pools and its assets are ever named in a call. */
   private own(pool: string, asset: string): void {
-    if (pool !== this.pool) throw new Error(`The pool ${pool} is not this stack's pool.`);
+    if (!this.pools.has(pool)) throw new Error(`The pool ${pool} is not a pool this stack serves.`);
     if (!Object.values(this.stack.assets).includes(asset)) throw new Error(`The asset ${asset} is not one of ${this.stack.id}'s reserve assets.`);
   }
 }
