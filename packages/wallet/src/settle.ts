@@ -30,3 +30,8 @@ export async function settle<T>(read: () => Promise<T>, done: (value: T) => bool
   if (last === undefined) throw failure;
   return { value: last.value, settled: false };
 }
+
+/** The first read of something that was just made (a wallet, a transaction's effect): tried again for a few seconds until one read works. Throws only if none did. */
+export async function readFirst<T>(read: () => Promise<T>, options: SettleOptions = {}): Promise<T> {
+  return (await settle(read, () => true, options)).value;
+}

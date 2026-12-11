@@ -6,6 +6,7 @@ import type { Chain, StackConfig, TxSource } from '@astro/chain';
 import { LEVELS, ownerMax, backstopWarning, defaultSymbol, observeReserves, planArming, planWithdraw, policyRefusal, prepareArming, prepareDisarm, prepareRearm, prepareRemoval, prepareWithdraw, readPoolStatus, readRule, reserveAsset, suppliedSymbols } from '../src/pool.ts';
 import type { PoolEnv } from '../src/pool.ts';
 import { parseAmount } from '../src/flows.ts';
+import { backstopDetails, backstopSentence, overMaxText, priceNote } from '../src/pool.ts';
 import type { SmartWallet } from '../src/smart-wallet.ts';
 
 const c = (n: number): string => StrKey.encodeContract(Buffer.alloc(32, n));
@@ -162,8 +163,9 @@ test('the backstop warning shows under the warning line and not above it', async
   const small = world();
   small.backstopBlnd = 10n * UNIT;
   const plan = await planArming(make(small).env, WALLET, { symbol: 'XLM', amount: UNIT, level: 0 });
-  assert.match(plan.warning ?? '', /backstop is small/);
-  assert.equal(backstopWarning({ ...plan.backstop, aboveLine: true }), undefined);
+  assert.match(plan.warning ?? '', /small backstop/);
+  assert.doesNotMatch(plan.warning ?? '', /\d\d|\.\d/);
+  assert.equal(backstopWarning({ ...plan.backstop, threshold: plan.backstop.warningLine + 1n }), undefined);
   const big = await planArming(make(world()).env, WALLET, { symbol: 'XLM', amount: UNIT, level: 0 });
   assert.equal(big.warning, undefined);
 });
@@ -224,7 +226,7 @@ test('a withdrawal never asks for more than Blend allows: a partial one is a nor
   const plan = await planWithdraw(env, WALLET, 'XLM');
   assert.ok(plan.partial && plan.amount === plan.max && plan.max < plan.position);
   assert.equal(plan.max, plan.withdrawable - 2n - plan.withdrawable / 500n);
-  await assert.rejects(planWithdraw(env, WALLET, 'XLM', plan.max + 1n), new RegExp(`At most ${fmt(plan.max, 4)} XLM can be withdrawn now`));
+  await assert.rejects(planWithdraw(env, WALLET, 'XLM', plan.max + 1n), new RegExp(`At most ${fmt(plan.max, 4)} XLM can be withdrawn now: your position is .*the pool's limit holds back the rest`));
   await assert.rejects(planWithdraw(env, WALLET, 'XLM', 0n), /more than 0/);
   const done = await prepareWithdraw(env, wallet, 'XLM', 10n * UNIT);
   assert.equal(done.plan.partial, true);
@@ -309,4 +311,34 @@ test('a wallet whose rules cannot all be read is not taken for an unarmed one, a
   // text that merely mentions the pool and the policy is not an exit rule
   w.rules.set(1, { id: 1, name: 'note', context_type: ['Default'], policies: [], note: `${POOL} ${POLICY}` });
   assert.equal(await readRule(env, WALLET), undefined);
+});
+
+test('the backstop is said calmly, with no numbers in the sentence; the numbers are only in a details line', () => {
+  const small = backstopSentence(0n, 30_000_000_000n);
+  assert.equal(small.small, true);
+  assert.match(small.text, /^This practice pool has a small backstop\. If the pool ever had bad debt, the backstop could not cover much of it, and alarm 6 watches for exactly that\.$/);
+  assert.doesNotMatch(small.text, /\d{2}|3,000|0\.00/);
+  const large = backstopSentence(40_000_000_000n, 30_000_000_000n);
+  assert.deepEqual([large.small, /not close/.test(large.text)], [false, true]);
+  assert.equal(backstopSentence(30_000_000_000n, 30_000_000_000n).small, true);
+  assert.match(backstopDetails(0n, 30_000_000_000n), /0\.00 against alarm 6's line 3,000\.00/);
+});
+
+test('the refusal above the maximum is worded from the numbers: the pool limit is named only when it holds something back', () => {
+  const whole = overMaxText(80_000_000n, 80_000_000n, 'XLM');
+  assert.match(whole, /Your position is 8\.0000 XLM, so at most 8\.0000 XLM can be withdrawn/);
+  assert.doesNotMatch(whole, /limit/);
+  const held = overMaxText(50_000_000n, 80_000_000n, 'XLM');
+  assert.match(held, /At most 5\.0000 XLM can be withdrawn now: your position is 8\.0000 XLM, and the pool's limit holds back the rest/);
+});
+
+test('a stack whose prices come from our own feed says so once; any other stack says nothing', async () => {
+  assert.match(priceNote({ ...stack1, adapter: c(50) }) ?? '', /practice prices.*not the market price/);
+  assert.equal(priceNote(stack1), undefined);
+  const w = world();
+  w.supply.set(0, 100n * UNIT);
+  w.rules.set(1, exitRule(1));
+  const { env } = make(w);
+  assert.equal((await readPoolStatus({ ...env, stack: { ...stack1, adapter: c(50) } }, WALLET)).priceNote !== undefined, true);
+  assert.equal((await readPoolStatus(env, WALLET)).priceNote, undefined);
 });

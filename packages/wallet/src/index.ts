@@ -8,3 +8,4 @@ export * from './twotap.ts';
 export * from './pool.ts';
 export * from './settle.ts';
 export * from './createflow.ts';
+export * from './messages.ts';

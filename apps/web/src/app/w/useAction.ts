@@ -92,6 +92,8 @@ export function useAction(onDone: (hash: string) => Promise<void>) {
     if (state.step === 'confirming') return;
     latest.current += 1;
     prepared.current = undefined;
+    setLines([]);
+    setText('');
     dispatch({ type: 'reset' });
   }
 

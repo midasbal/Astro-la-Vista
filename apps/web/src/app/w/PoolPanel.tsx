@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { Chain, TxSource } from '@astro/chain';
 import { STACK_LABELS, fmt } from '@astro/chain';
-import { LEVELS, heldAssets, parseAmount, planWithdraw, prepareArming, prepareDisarm, prepareRearm, prepareWithdraw, readRule, settle, suppliedSymbols } from '@astro/wallet';
-import type { HeldAsset, RuleFound, SmartWallet, WithdrawPlan } from '@astro/wallet';
-import { poolRead, stackIds, type StackId } from '../../lib/client.ts';
+import { LEVELS, messages, owns, resultLine, heldAssets, parseAmount, planWithdraw, prepareArming, prepareDisarm, prepareRearm, prepareWithdraw, readRule, settle, suppliedSymbols } from '@astro/wallet';
+import type { ActionName, HeldAsset, Messages, RuleFound, SmartWallet, WithdrawPlan } from '@astro/wallet';
+import { poolRead, stackIds, txUrl, type StackId } from '../../lib/client.ts';
 import { StackSwitch } from './StackSwitch.tsx';
 import { TwoTapPanel } from './TwoTapPanel.tsx';
 import { messageOf, useAction } from './useAction.ts';
@@ -103,15 +103,39 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, onCha
 
   // what each action waits to see after it went through
   const before = useRef<{ rule?: number; balance?: bigint; symbol?: string }>({});
-  const arm = useAction(async () => load((d) => d.rule !== undefined));
-  const rearm = useAction(async () => load((d) => d.rule !== undefined && d.rule.rule !== before.current.rule));
-  const disarm = useAction(async () => load((d) => d.rule === undefined));
-  const out = useAction(async () => load((d) => (d.held.find((a) => a.symbol === before.current.symbol)?.balance ?? 0n) > (before.current.balance ?? 0n)));
+  // whose messages are on the screen: each action shows its own, and the result of the last one is a line of its own
+  const [msgs, msg] = useReducer(messages, {} as Messages);
+  const arm = useAction(async (hash) => {
+    msg({ type: 'done', action: 'arm', hash });
+    await load((d) => d.rule !== undefined);
+  });
+  const rearm = useAction(async (hash) => {
+    msg({ type: 'done', action: 'rearm', hash });
+    await load((d) => d.rule !== undefined && d.rule.rule !== before.current.rule);
+  });
+  const disarm = useAction(async (hash) => {
+    msg({ type: 'done', action: 'disarm', hash });
+    await load((d) => d.rule === undefined);
+  });
+  const out = useAction(async (hash) => {
+    msg({ type: 'done', action: 'withdraw', hash });
+    await load((d) => (d.held.find((a) => a.symbol === before.current.symbol)?.balance ?? 0n) > (before.current.balance ?? 0n));
+  });
   const anyBusy = arm.busy || rearm.busy || disarm.busy || out.busy;
   const env = async () => ({ ...poolRead(chain(), stack), payer: await payer() });
-  const clear = () => [arm, rearm, disarm, out].forEach((action) => action.reset());
+  const all = { arm, rearm, disarm, withdraw: out };
+  const clear = () => {
+    Object.values(all).forEach((action) => action.reset());
+    msg({ type: 'clear' });
+  };
+  // another action starts: the others forget what they said (an earlier arming's lines must not sit under a disarm)
+  const begin = (name: ActionName) => {
+    for (const [other, action] of Object.entries(all)) if (other !== name) action.reset();
+    msg({ type: 'start', action: name });
+  };
 
   const doArm = () => {
+    begin('arm');
     // everything the sentence and the call need is taken now, so a later change in the form cannot make them differ
     const picked = { symbol, amount, level };
     void arm.prepare(async ({ progress, fresh }) => {
@@ -121,6 +145,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, onCha
     });
   };
   const doRearm = () => {
+    begin('rearm');
     const picked = { level, old: rule?.rule };
     before.current = { rule: picked.old };
     void rearm.prepare(async ({ progress, fresh }) => {
@@ -130,12 +155,15 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, onCha
       return { call: result.prepared, text: `Ready to re-arm with the ${levelName(picked.level)} level, replacing rule ${result.oldRule}.` };
     });
   };
-  const doDisarm = () =>
+  const doDisarm = () => {
+    begin('disarm');
     void disarm.prepare(async () => {
       const result = await prepareDisarm(await env(), wallet);
       return { call: result.prepared, text: `Ready to remove exit rule ${result.rule}.` };
     });
+  };
   const doOut = () => {
+    begin('withdraw');
     const picked = { symbol: outSymbol, amount: outAmount.trim() };
     before.current = { symbol: picked.symbol, balance: held?.find((a) => a.symbol === picked.symbol)?.balance ?? 0n };
     void out.prepare(async ({ progress }) => {
@@ -164,6 +192,11 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, onCha
       <button disabled={anyBusy} onClick={() => void load()}>
         Refresh
       </button>
+      {msgs.result !== undefined && (
+        <p role="status">
+          {resultLine(msgs.result.action)} <a href={txUrl(msgs.result.hash)} rel="noopener noreferrer" target="_blank">Transaction {msgs.result.hash.slice(0, 8)}</a>
+        </p>
+      )}
       <p>
         <a href={`/s/${address}?stack=${stack}`}>Public status page of this wallet</a> (anyone with the address can read it, no sign-in).
       </p>
@@ -238,7 +271,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, onCha
               </label>
             ))}
           </fieldset>
-          <TwoTapPanel action={arm} prepareLabel="Prepare supply and arm" onPrepare={doArm} disabled={symbol === ''} />
+          <TwoTapPanel visible={owns(msgs, 'arm')} action={arm} prepareLabel="Prepare supply and arm" onPrepare={doArm} disabled={symbol === ''} />
         </>
       )}
 
@@ -268,10 +301,10 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, onCha
               </label>
             ))}
           </fieldset>
-          <TwoTapPanel action={rearm} prepareLabel="Prepare re-arm" onPrepare={doRearm} />
+          <TwoTapPanel visible={owns(msgs, 'rearm')} action={rearm} prepareLabel="Prepare re-arm" onPrepare={doRearm} />
           <h3>Disarm</h3>
           <p>Removes the exit rule of this pool. Your passkey rule stays: it is how you sign for this wallet, and it cannot be removed from this page.</p>
-          <TwoTapPanel action={disarm} prepareLabel="Prepare disarm" onPrepare={doDisarm} />
+          <TwoTapPanel visible={owns(msgs, 'disarm')} action={disarm} prepareLabel="Prepare disarm" onPrepare={doDisarm} />
         </>
       )}
 
@@ -310,7 +343,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, onCha
             />
           </label>
           {outPlan !== '' && <p>{outPlan}</p>}
-          <TwoTapPanel action={out} prepareLabel="Prepare withdrawal" onPrepare={doOut} />
+          <TwoTapPanel visible={owns(msgs, 'withdraw')} action={out} prepareLabel="Prepare withdrawal" onPrepare={doOut} />
         </>
       )}
     </section>

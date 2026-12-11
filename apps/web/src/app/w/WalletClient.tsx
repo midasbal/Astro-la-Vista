@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { Chain, DEPLOYER_ADDRESS, UserError, deployerKeypair, readWallet, type HostMode, hostMode, rpIdFor, walletAddress } from '@astro/chain';
 import type { WalletView } from '@astro/chain';
-import { RetryNeeded, connectWallet, createFlow, createStart, deployWallet, fundWallet, parseLumens, preparePayment, readRuleZero, resolveSignIn, settle, start, twoTap } from '@astro/wallet';
+import { RetryNeeded, connectWallet, createFlow, createStart, deployWallet, fundWallet, parseLumens, preparePayment, readRuleZero, readFirst, resolveSignIn, settle, start, twoTap } from '@astro/wallet';
 import type { CreateEvent, CreateState } from '@astro/wallet';
 import type { SmartWallet } from '@astro/wallet';
 import type { PreparedCall } from '@astro/wallet';
@@ -65,6 +65,14 @@ export function WalletClient() {
     return { view, rules, ruleZero: rule.ok ? 'only your passkey signs for this wallet' : rule.reason };
   }, []);
 
+  /** The first read of a wallet that was just made or found: tried again by itself for a few seconds until one read works. */
+  const refreshFirst = useCallback(
+    async (address: string): Promise<void> => {
+      setSnapshot(await readFirst(() => read(address)));
+    },
+    [read],
+  );
+
   /** Reads the wallet and shows it. With `changed`, reads again for a few seconds until the change shows (a node can answer a moment late); returns whether it showed. */
   const refresh = useCallback(
     async (address: string, changed?: (shot: Snapshot) => boolean): Promise<boolean> => {
@@ -108,7 +116,7 @@ export function WalletClient() {
     setSession({ address: made.wallet.address, signer, wallet: made.wallet });
     creationStep({ type: 'finished' });
     // the wallet exists and is ours; a read that fails now (a node that does not show it yet) is a note, not a failed creation
-    await refresh(made.wallet.address).catch((error: unknown) => say(`The wallet was made, but reading it failed (${error instanceof UserError ? error.message : 'try Refresh'}). Tap Refresh in a few seconds.`));
+    await refreshFirst(made.wallet.address).catch((error: unknown) => say(`The wallet was made, but reading it failed (${error instanceof UserError ? error.message : 'try Refresh'}). Tap Refresh in a few seconds.`));
   };
 
   const create = () =>
@@ -155,7 +163,7 @@ export function WalletClient() {
       const wallet = await connectWallet(reader, address, signer);
       say('Signed in. The wallet was found from your passkey alone.');
       setSession({ address, signer, wallet });
-      await refresh(address).catch((error: unknown) => say(`Signed in, but reading the wallet failed (${error instanceof UserError ? error.message : 'try Refresh'}). Tap Refresh in a few seconds.`));
+      await refreshFirst(address).catch((error: unknown) => say(`Signed in, but reading the wallet failed (${error instanceof UserError ? error.message : 'try Refresh'}). Tap Refresh in a few seconds.`));
     });
 
   const fund = () =>
@@ -260,7 +268,8 @@ export function WalletClient() {
       {session !== undefined && (
         <>
           <h2>Wallet</h2>
-          {snapshot === undefined && <p>The wallet is made, but it has not been read yet. Tap Refresh below.</p>}
+          {snapshot === undefined && busy === '' && <p>The wallet is made, but this node has not shown it yet. Tap Refresh below.</p>}
+          {snapshot === undefined && busy !== '' && <p role="status">Reading the wallet...</p>}
           <ul>
             <li>
               Address: {session.address} (<a href={explorerUrl(session.address)} rel="noopener noreferrer" target="_blank">open in explorer</a>)

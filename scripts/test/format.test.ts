@@ -1,0 +1,9 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readyLine } from '../../apps/web/src/lib/format.ts';
+
+test('the ready line under the buttons says what confirming does, the fee against its limit and how many passkey prompts', () => {
+  const line = readyLine('Ready to supply 10 XLM and arm the Standard exit rule.', { fee: 6_076_638, cap: 12_000_000, prompts: 1 });
+  assert.equal(line, 'Ready to supply 10 XLM and arm the Standard exit rule. The network fee is at least 0.6077 lumens (the limit is 1.2000). Confirming shows 1 passkey prompt.');
+  assert.match(readyLine('x', { fee: 1, cap: 2, prompts: 2 }), /Confirming shows 2 passkey prompts\.$/);
+});

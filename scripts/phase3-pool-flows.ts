@@ -157,7 +157,7 @@ async function main(): Promise<void> {
   // a second wallet that holds nothing armed on run 3: the same wallet works too, run 3's pool has its own rule list (findExitRule looks for this pool)
   const plan3 = await planArming(fixtureRead, wallet.address, { symbol: 'PUSDC', amount: 100n * UNIT, level: 0 });
   say(`  backstop on run 3 reads ${fmt(plan3.backstop.threshold)} against ${fmt(plan3.backstop.warningLine)}`);
-  expect(plan3.warning !== undefined && /backstop is small/.test(plan3.warning), 'the backstop warning is shown for run 3');
+  expect(plan3.warning !== undefined && /small backstop/.test(plan3.warning), 'the backstop warning is shown for run 3');
   const sent = { count: 0 };
   const watched: TxSource = { publicKey: () => payer.publicKey(), sign: async () => { sent.count += 1; throw new Error('a transaction was about to be signed in a simulation-only step'); } } as TxSource;
   const reason = await refused('arming while an alarm is on', () => prepareArming({ ...fixtureRead, payer: watched }, wallet, { symbol: 'PUSDC', amount: 100n * UNIT, level: 0 }, { observe: false }), /refused|Nothing was signed/);

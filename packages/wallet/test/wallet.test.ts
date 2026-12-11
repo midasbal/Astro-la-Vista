@@ -183,8 +183,9 @@ test('the signature on an authorization entry expires within a couple of minutes
   }) as typeof chain.send;
   const { signer } = countingSigner();
   await new TestWallet(chain, signer).call(countingSource(calls), HELPER, 'rearm', [], 0, true);
-  // the fake ledger is at 1000
-  assert.deepEqual(seen, [1024]);
+  // the fake ledger is at 1000; the window is 24 ledgers plus one for any time that passed between prepare and confirm (rounded up)
+  assert.equal(seen.length, 1);
+  assert.ok(seen[0] === 1024 || seen[0] === 1025, `expiry ${seen[0]}`);
 });
 
 test('prepare then confirm: nothing is signed at prepare, one prompt at confirm, and the prompt count is known beforehand', async () => {

@@ -102,10 +102,25 @@ export async function guardedFor(env: PoolRead, wallet: string, supplied: string
   return out;
 }
 
-/** The warning for a pool whose backstop is at or under alarm 6's warning line, or undefined. Only a warning: the policy decides whether it arms. */
+/** What the backstop reading means, in one calm sentence, from the threshold and the line alarm 6 uses (both Blend's or the policy's own numbers). */
+export function backstopSentence(threshold: bigint, warningLine: bigint): { small: boolean; text: string } {
+  return threshold > warningLine
+    ? { small: false, text: "This pool's backstop is large enough that alarm 6, the bad debt alarm, is not close." }
+    : { small: true, text: 'This practice pool has a small backstop. If the pool ever had bad debt, the backstop could not cover much of it, and alarm 6 watches for exactly that.' };
+}
+
+/** The calm note for a pool whose backstop is at or under alarm 6's line, or undefined. A fact about the pool, not a stop: the policy decides whether it arms. */
 export function backstopWarning(check: BackstopCheck): string | undefined {
-  if (check.aboveLine) return undefined;
-  return `This pool's backstop is small: it reads ${fmt(check.threshold)} against a warning line of ${fmt(check.warningLine)}. If the pool has bad debt, alarm 6 can turn on soon after you arm. You can still go on; the policy refuses to arm while an alarm is already on.`;
+  const sentence = backstopSentence(check.threshold, check.warningLine);
+  return sentence.small ? sentence.text : undefined;
+}
+
+/** The raw backstop numbers for a details line: they mean something only to someone who knows Blend's threshold, so they are not the headline. */
+export const backstopDetails = (threshold: bigint, warningLine: bigint): string => `Backstop reading ${fmt(threshold)} against alarm 6's line ${fmt(warningLine)} (Blend's backstop threshold units).`;
+
+/** The one sentence that says the prices on a page are practice prices, or undefined for a stack whose prices are not ours. */
+export function priceNote(stack: StackConfig): string | undefined {
+  return stack.adapter === undefined ? undefined : "Prices here are practice prices: our own price feed for this practice pool, kept close to a real reference feed. They are not the market price.";
 }
 
 /** The plain reason when the policy itself refused (an error raised by the policy contract, not by anything else in the transaction). */
@@ -326,6 +341,13 @@ export function ownerMax(position: bigint, withdrawable: bigint): bigint {
   return held < room ? held : room;
 }
 
+/** The refusal for asking above the maximum, worded from the real numbers: the pool's limit is mentioned only when it holds something back. */
+export function overMaxText(max: bigint, position: bigint, symbol: string): string {
+  return max >= position
+    ? `Your position is ${fmt(position, 4)} ${symbol}, so at most ${fmt(max, 4)} ${symbol} can be withdrawn. Ask for that or less.`
+    : `At most ${fmt(max, 4)} ${symbol} can be withdrawn now: your position is ${fmt(position, 4)} ${symbol}, and the pool's limit holds back the rest. Ask for that or less.`;
+}
+
 /** Sizes an owner's withdrawal against what Blend can really pay out. Refuses in plain words; with no amount, takes the most that can be withdrawn. Reads only. */
 export async function planWithdraw(env: PoolRead, wallet: string, symbol: string, amount?: bigint): Promise<WithdrawPlan> {
   const { pool } = partsOf(env.stack);
@@ -337,7 +359,7 @@ export async function planWithdraw(env: PoolRead, wallet: string, symbol: string
   if (max <= 0n) throw new UserError('Nothing can be withdrawn right now: the pool has lent out almost everything it holds, and Blend refuses a withdrawal that would leave it over its limit. Try again later.');
   if (amount !== undefined && amount <= 0n) throw new UserError('The amount to withdraw must be more than 0.');
   if (amount !== undefined && amount > max) {
-    throw new UserError(`At most ${fmt(max, 4)} ${symbol} can be withdrawn now (your position is ${fmt(value, 4)}; the pool's limit holds back the rest). Ask for that or less.`);
+    throw new UserError(overMaxText(max, value, symbol));
   }
   const chosen = amount ?? max;
   return { asset, symbol, position: value, withdrawable: stats.withdrawable, max, amount: chosen, partial: chosen < value };
@@ -381,6 +403,8 @@ export interface PoolStatus {
   watched: WatchedLine[];
   position?: { value: bigint; withdrawable: bigint; canWithdraw: bigint; partial: boolean };
   backstop: BackstopCheck;
+  /** The note that the prices are practice prices, for stacks whose price feed is our own. */
+  priceNote?: string;
   verdict?: { code: number; text: string };
 }
 
@@ -409,7 +433,8 @@ export async function readPoolStatus(env: PoolRead, wallet: string): Promise<Poo
   const symbol = symbolOf(env.stack, asset);
   const view = await readWallet(ctx, wallet, { pool, asset });
   const backstop = await backstopCheck({ chain: env.chain, viewer: viewerOf(env), backstop: env.stack.backstop, own: ctx.own }, pool);
-  const out: PoolStatus = { stack: env.stack.id, symbol, asset, wallet: view, watched: [], backstop };
+  const note = priceNote(env.stack);
+  const out: PoolStatus = { stack: env.stack.id, symbol, asset, wallet: view, watched: [], backstop, ...(note !== undefined ? { priceNote: note } : {}) };
   if (!view.exists) return out;
   const { value, stats } = await positionOf(ctx, pool, wallet, asset);
   if (value > 0n) {

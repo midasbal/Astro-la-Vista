@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createFlow, createStart } from '../src/createflow.ts';
 import type { CreateEvent, CreateState } from '../src/createflow.ts';
-import { settle } from '../src/settle.ts';
+import { readFirst, settle } from '../src/settle.ts';
+import { messages, owns, resultLine } from '../src/messages.ts';
+import type { Messages } from '../src/messages.ts';
 
 const nowait = async () => undefined;
 
@@ -53,4 +55,36 @@ test('creating: "not finished" exists only after a step failed once the passkey 
   assert.equal(createFlow(again, { type: 'finished' }).step, 'done');
   // a second begin while working changes nothing
   assert.equal(createFlow({ step: 'working', signer }, { type: 'begin' }).step, 'working');
+});
+
+test('the first read of a new wallet is tried again by itself and shows no note once one read works; a note only when none did', async () => {
+  let reads = 0;
+  const wallet = await readFirst(
+    async () => {
+      if (++reads < 4) throw new Error('not visible yet');
+      return 'read';
+    },
+    { pause: nowait },
+  );
+  assert.deepEqual([wallet, reads], ['read', 4]);
+  let tries = 0;
+  await assert.rejects(readFirst(async () => { tries += 1; throw new Error('still not'); }, { tries: 3, pause: nowait }), /still not/);
+  assert.equal(tries, 3);
+});
+
+test('each action owns its own messages: starting another hides them, a disarm after an arm shows only the disarm, clearing hides all', () => {
+  let state: Messages = {};
+  const send = (event: Parameters<typeof messages>[1]) => (state = messages(state, event));
+  send({ type: 'start', action: 'arm' });
+  assert.deepEqual([owns(state, 'arm'), owns(state, 'disarm')], [true, false]);
+  send({ type: 'done', action: 'arm', hash: 'aaaa' });
+  assert.deepEqual(state.result, { action: 'arm', hash: 'aaaa' });
+  // the disarm starts: the arming's lines and its Done are no longer anyone's to show
+  send({ type: 'start', action: 'disarm' });
+  assert.deepEqual([owns(state, 'arm'), owns(state, 'disarm'), state.result], [false, true, undefined]);
+  send({ type: 'done', action: 'disarm', hash: 'bbbb' });
+  assert.equal(owns(state, 'arm'), false);
+  assert.match(resultLine(state.result?.action ?? 'arm'), /^Disarmed/);
+  send({ type: 'clear' });
+  assert.deepEqual(state, {});
 });

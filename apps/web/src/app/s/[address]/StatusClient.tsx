@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { STACK_LABELS, fmt } from '@astro/chain';
-import { readPoolStatus } from '@astro/wallet';
+import { backstopDetails, backstopSentence, readPoolStatus } from '@astro/wallet';
 import type { PoolStatus } from '@astro/wallet';
 import { explorerUrl, makeChain, poolRead, stackIds } from '../../../lib/client.ts';
 import type { StackId } from '../../../lib/client.ts';
@@ -44,6 +44,7 @@ export function StatusClient({ address, initialStack }: { address: string; initi
   };
 
   const decimals = status?.armed?.decimals ?? 7;
+  const tag = status?.priceNote !== undefined ? ' (practice price)' : '';
   const alarm = status?.alarm;
   return (
     <section>
@@ -100,12 +101,13 @@ export function StatusClient({ address, initialStack }: { address: string; initi
           {status.watched.length > 0 && (
             <>
               <h3>Prices the rule watches</h3>
+              {status.priceNote !== undefined && <p>{status.priceNote}</p>}
               <table>
                 <thead>
                   <tr>
                     <th>Asset</th>
-                    <th>Anchor (when armed)</th>
-                    <th>Price now</th>
+                    <th>Anchor (when armed){tag}</th>
+                    <th>Price now{tag}</th>
                     <th>Quiet between</th>
                     <th>Price age</th>
                   </tr>
@@ -127,22 +129,21 @@ export function StatusClient({ address, initialStack }: { address: string; initi
             </>
           )}
           <h3>The backstop</h3>
-          <ul>
-            <li>
-              Its size against Blend's line reads {money(status.status?.threshold ?? status.backstop.threshold)}; alarm 6's warning line is {money(status.status?.warning_line ?? status.backstop.warningLine)}.
-              {status.status === undefined && ` ${status.backstop.aboveLine ? 'It is above the line.' : 'It is at or under the line, so alarm 6 is close.'}`}
-            </li>
-            {status.status !== undefined && (
-              <>
-                <li>
-                  After the pool's bad debt is auctioned it would read {money(status.status.threshold_after)}.
-                </li>
-                <li>
-                  Share of the cover queued to leave: {percent(status.status.queued_pct)} (alarm 2 at {percent(status.status.queue_limit)}).
-                </li>
-              </>
-            )}
-          </ul>
+          <p>{backstopSentence(status.status?.threshold ?? status.backstop.threshold, status.status?.warning_line ?? status.backstop.warningLine).text}</p>
+          <details>
+            <summary>Details</summary>
+            <ul>
+              <li>{backstopDetails(status.status?.threshold ?? status.backstop.threshold, status.status?.warning_line ?? status.backstop.warningLine)}</li>
+              {status.status !== undefined && (
+                <>
+                  <li>After the pool's bad debt is auctioned it would read {money(status.status.threshold_after)}.</li>
+                  <li>
+                    Share of the cover queued to leave: {percent(status.status.queued_pct)} (alarm 2 at {percent(status.status.queue_limit)}).
+                  </li>
+                </>
+              )}
+            </ul>
+          </details>
           {status.verdict !== undefined && (
             <>
               <h3>Could a stranger exit this wallet now?</h3>
