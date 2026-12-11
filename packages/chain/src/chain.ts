@@ -3,6 +3,7 @@
 import { Account, Address, Operation, SorobanDataBuilder, TransactionBuilder, hash, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import type { Transaction } from '@stellar/stellar-sdk';
 import { FailedOnChain, UserError } from './errors.ts';
+import { KNOWN } from './network.ts';
 import type { ChainNetwork } from './network.ts';
 
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -12,13 +13,19 @@ export interface TxSource {
   publicKey(): string;
   /** Signs the 32 byte transaction hash. */
   sign(hash: Uint8Array): Uint8Array | Promise<Uint8Array>;
+  /**
+   * Optional: called with the final operation (authorization included) right before `sign`. A source that is only allowed to do some
+   * things (the browser's throwaway) throws here for anything else, and nothing is signed.
+   */
+  approve?(operation: Operation.InvokeHostFunction): void;
 }
 
 /** The kinds of flow that have a fee ceiling. */
-export type Flow = 'arming' | 'observation' | 'exit';
+export type Flow = 'arming' | 'observation' | 'exit' | 'basic';
 
 /** The most a flow may cost, in stroops (notes/23). An exit may cost up to 200M only after `exit_verdict` has returned 0. */
-export const FEE_CEILING = { arming: 12_000_000, observation: 2_000_000, exit: 2_000_000, exitAfterVerdict: 200_000_000 } as const;
+/** `basic` is a deployment, a plain transfer or a read-sized call (measured: deploy 0.4M, transfer 0.4M). */
+export const FEE_CEILING = { arming: 12_000_000, observation: 2_000_000, exit: 2_000_000, basic: 2_000_000, exitAfterVerdict: 200_000_000 } as const;
 
 /** The ceiling of a flow. For an exit, pass the verdict the policy returned for exactly this call: only 0 raises the ceiling. An unknown flow is an error, never "no ceiling". */
 export function ceilingFor(flow: Flow, verdict?: number): number {
@@ -28,12 +35,18 @@ export function ceilingFor(flow: Flow, verdict?: number): number {
   return base;
 }
 
-/** The call an operation makes, or undefined when it is not a contract invocation. */
-export function callOf(op: xdr.Operation): { contract: string; fn: string; args: xdr.ScVal[] } | undefined {
-  const body = op.body as { type?: string; invokeHostFunctionOp?: { hostFunction?: { type?: string; invokeContract?: xdr.InvokeContractArgs } } };
-  const invoke = body.type === 'invokeHostFunction' ? body.invokeHostFunctionOp?.hostFunction?.invokeContract : undefined;
+/** The contract call a host function makes, or undefined when it is not a contract invocation (an upload or a deployment). */
+export function hostCallOf(func: xdr.HostFunction): { contract: string; fn: string; args: xdr.ScVal[] } | undefined {
+  const invoke = (func as unknown as { type?: string; invokeContract?: xdr.InvokeContractArgs }).invokeContract;
   if (!invoke) return undefined;
   return { contract: Address.fromScAddress(invoke.contractAddress).toString(), fn: String(invoke.functionName), args: invoke.args };
+}
+
+/** The call an operation makes, or undefined when it is not a contract invocation. */
+export function callOf(op: xdr.Operation): { contract: string; fn: string; args: xdr.ScVal[] } | undefined {
+  const body = op.body as { type?: string; invokeHostFunctionOp?: { hostFunction?: xdr.HostFunction } };
+  const func = body.type === 'invokeHostFunction' ? body.invokeHostFunctionOp?.hostFunction : undefined;
+  return func ? hostCallOf(func) : undefined;
 }
 
 /** A key that names one call: the contract, the function and the hash of its arguments. */
@@ -89,6 +102,12 @@ export function restoreOnly(contractIds: readonly string[], codeHashes: readonly
     return false;
   };
 }
+
+/**
+ * The standard restore allow-list for a browser flow: the contracts the caller names (the wallet itself, the pool, the policy and so
+ * on) and the one shared account code, which is the same wasm for every wallet. Nothing else is restored for the caller.
+ */
+export const standardRestore = (contractIds: readonly string[]): ((key: xdr.LedgerKey) => boolean) => restoreOnly(contractIds, [KNOWN.accountWasmHash]);
 
 export interface TxResult {
   hash: string;
@@ -169,8 +188,11 @@ export class Chain {
   /** Funds a throwaway account (or contract address) from friendbot. */
   async friendbot(address: string): Promise<void> {
     for (let attempt = 0; attempt < 4; attempt++) {
-      const response = await fetch(`${this.network.friendbotUrl}?addr=${encodeURIComponent(address)}`);
-      if (response.ok) return;
+      // a request that fails outright (offline, blocked) is retried like a refusal
+      const response = await fetch(`${this.network.friendbotUrl}?addr=${encodeURIComponent(address)}`).catch(() => undefined);
+      if (response?.ok) return;
+      // friendbot refuses an account that already exists: nothing is left to do then
+      if ((await this.xlmBalance(address).catch(() => undefined)) !== undefined) return;
       await this.pause(3000);
     }
     throw new UserError(`Friendbot did not fund ${address}. Try again in a minute.`);
@@ -180,8 +202,10 @@ export class Chain {
   async xlmBalance(address: string): Promise<number | undefined> {
     try {
       return Number((await this.server.getAccountEntry(address)).balance) / 1e7;
-    } catch {
-      return undefined;
+    } catch (error) {
+      // only "no such account" means undefined; a network or server error must not look like a missing account
+      if (/not found|does not exist|no such/i.test(error instanceof Error ? error.message : String(error))) return undefined;
+      throw error;
     }
   }
 
@@ -235,6 +259,13 @@ export class Chain {
         throw new UserError(
           `${options.label ?? 'Transaction'} would cost ${prepared.fee} stroops, above the cap of ${maxFee} (resource fee ${sim.minResourceFee}; ${r.instructions} instructions, ${r.readEntries} entries read, ${r.writeEntries} written, ${r.readBytes} bytes read from disk, ${r.writeBytes} bytes written).`,
         );
+      }
+      // the operation as the transaction really carries it (authorization included), seen by the source before it signs
+      const final = prepared.operations[0];
+      // a source that restricts what it signs must see the operation; any other kind of operation is refused for such a source
+      if (source.approve !== undefined) {
+        if (final?.type !== 'invokeHostFunction') throw new UserError(`${options.label ?? 'Transaction'}: this source only signs contract calls.`);
+        source.approve(final);
       }
       await signTx(prepared, source);
       const sent = await this.server.sendTransaction(prepared);
@@ -312,6 +343,7 @@ export class Chain {
 
   /** Sends an ordinary (non-contract) transaction of up to a few operations and waits for it. */
   async sendClassic(source: TxSource, operations: xdr.Operation[], label: string): Promise<string> {
+    if (source.approve !== undefined) throw new UserError(`${label}: this source only signs contract calls, not classic operations.`);
     const account = await this.server.getAccount(source.publicKey());
     const builder = new TransactionBuilder(account, { fee: String(1000 * operations.length), networkPassphrase: this.network.passphrase }).setTimeout(60);
     for (const operation of operations) builder.addOperation(operation);

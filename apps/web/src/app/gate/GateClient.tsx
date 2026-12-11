@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { rpc } from '@stellar/stellar-sdk';
-import { hostMode, rpIdFor, walletAddress, type HostMode } from '@astro/chain';
-import { derToCompactLowS, spkiToRawKey, toBase64Url, toHex } from '@astro/wallet';
+import { walletAddress } from '@astro/chain/deployer';
+import { hostMode, rpIdFor, type HostMode } from '@astro/chain/host';
+import { derToCompactLowS, spkiToRawKey, toBase64Url, toHex } from '@astro/wallet/conversions';
 import { appConfig } from '../../lib/config.ts';
 
 const bytesOf = (buffer: ArrayBuffer): Uint8Array => new Uint8Array(buffer);

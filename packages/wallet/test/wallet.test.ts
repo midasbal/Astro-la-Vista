@@ -4,7 +4,7 @@ import { Address, Keypair, Networks, StrKey, contract, hash, xdr } from '@stella
 import { ExitTicket, UserError } from '@astro/chain';
 import type { Chain, StackConfig } from '@astro/chain';
 import { countingSource, fakeChain } from '../../chain/test/fake.ts';
-import { SmartWallet, signerRecord } from '../src/smart-wallet.ts';
+import { RetryNeeded, SmartWallet, signerRecord } from '../src/smart-wallet.ts';
 import type { PasskeySigner } from '../src/signer.ts';
 import { newSoftPasskey, softSigner } from '../src/soft.ts';
 
@@ -185,4 +185,44 @@ test('the signature on an authorization entry expires within a couple of minutes
   await new TestWallet(chain, signer).call(countingSource(calls), HELPER, 'rearm', [], 0, true);
   // the fake ledger is at 1000
   assert.deepEqual(seen, [1024]);
+});
+
+test('prepare then confirm: nothing is signed at prepare, one prompt at confirm, and the prompt count is known beforehand', async () => {
+  const { chain, calls } = fakeChain({ auth: () => [walletEntry()], minResourceFee: '300000' });
+  const { signer, count } = countingSigner();
+  const prepared = await new TestWallet(chain, signer).prepareCall(countingSource(calls), HELPER, 'rearm', [], 0, true, { flow: 'basic', label: 'payment' });
+  assert.deepEqual([prepared.prompts, count(), calls.signs, calls.sends], [1, 0, 0, 0]);
+  assert.equal(prepared.fee, 400_000);
+  assert.equal(prepared.cap, 2_000_000);
+  const tx = await prepared.confirm();
+  assert.deepEqual([tx.passkeySignatures, count(), calls.sends], [1, 1, 1]);
+});
+
+test('a prepared call that waited too long is refused before the passkey is asked', async () => {
+  const { chain, calls } = fakeChain({ auth: () => [walletEntry()] });
+  const { signer, count } = countingSigner();
+  const prepared = await new TestWallet(chain, signer).prepareCall(countingSource(calls), HELPER, 'rearm', [], 0, true, { flow: 'basic' });
+  const real = Date.now;
+  Date.now = () => real() + 120_000;
+  try {
+    await assert.rejects(prepared.confirm(), /out of date/);
+  } finally {
+    Date.now = real;
+  }
+  assert.deepEqual([count(), calls.sends], [0, 0]);
+});
+
+test('a call the network refuses after a clean check is not retried by confirm: the page is told to prepare again, and the count of signatures is kept', async () => {
+  const { chain, calls } = fakeChain({ auth: () => [walletEntry()], polls: ['FAILED'] });
+  const { signer, count } = countingSigner();
+  const prepared = await new TestWallet(chain, signer).prepareCall(countingSource(calls), HELPER, 'rearm', [], 0, true, { flow: 'basic' });
+  await assert.rejects(prepared.confirm(), (error) => error instanceof RetryNeeded && error.signatures === 1 && /passkey will ask again/.test(error.message));
+  assert.deepEqual([count(), calls.sends], [1, 1]);
+});
+
+test('a call whose fee is over its ceiling is refused at prepare, before any passkey prompt', async () => {
+  const { chain, calls } = fakeChain({ auth: () => [walletEntry()], minResourceFee: '2500000' });
+  const { signer, count } = countingSigner();
+  await assert.rejects(new TestWallet(chain, signer).prepareCall(countingSource(calls), HELPER, 'rearm', [], 0, true, { flow: 'basic' }), /Nothing was signed/);
+  assert.equal(count(), 0);
 });

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Address, Keypair, Operation, xdr } from '@stellar/stellar-sdk';
-import { ExitTicket, FEE_CEILING, capFor, ceilingFor, restoreOnly } from '../src/chain.ts';
+import { Address, Asset, Keypair, Operation, xdr } from '@stellar/stellar-sdk';
+import { ExitTicket, FEE_CEILING, capFor, ceilingFor, restoreOnly, standardRestore } from '../src/chain.ts';
+import { KNOWN, testnetNetwork } from '../src/network.ts';
+import { Chain } from '../src/chain.ts';
 import { FailedOnChain, UserError } from '../src/errors.ts';
 import { countingSource, fakeChain } from './fake.ts';
 
@@ -85,7 +87,7 @@ test('a cap that is not a usable number, or a flow that is not known, is refused
 });
 
 test('ceilings are the recorded ones', () => {
-  assert.deepEqual({ ...FEE_CEILING }, { arming: 12_000_000, observation: 2_000_000, exit: 2_000_000, exitAfterVerdict: 200_000_000 });
+  assert.deepEqual({ ...FEE_CEILING }, { arming: 12_000_000, observation: 2_000_000, exit: 2_000_000, basic: 2_000_000, exitAfterVerdict: 200_000_000 });
   assert.equal(ceilingFor('arming'), 12_000_000);
   assert.equal(ceilingFor('observation'), 2_000_000);
   assert.equal(ceilingFor('exit'), 2_000_000);
@@ -142,4 +144,54 @@ test('the restore itself is capped like the call: a dear restore stops before it
   const { chain, calls } = fakeChain({ restoreKeys: [key(OURS)], restoreFee: '40000000' });
   await assert.rejects(chain.send(countingSource(calls), op(), { flow: 'observation', allowRestore: restoreOnly([OURS]) }), (error) => error instanceof UserError && /Restoring would cost/.test(error.message));
   assert.deepEqual([calls.signs, calls.sends], [0, 0]);
+});
+
+test('a source can refuse an operation before anything is signed', async () => {
+  const { chain, calls } = fakeChain({});
+  const source = { ...countingSource(calls), approve: () => { throw new UserError('not for this source'); } };
+  await assert.rejects(chain.send(source, op(), { flow: 'basic' }), /not for this source/);
+  assert.deepEqual([calls.signs, calls.sends], [0, 0]);
+});
+
+test('the basic flow has its own ceiling and the standard restore list names the shared account code', () => {
+  assert.equal(ceilingFor('basic'), 2_000_000);
+  assert.equal(capFor({ flow: 'basic', maxFee: 99_000_000 }), 2_000_000);
+  const allow = standardRestore([OURS]);
+  const code = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(KNOWN.accountWasmHash, 'hex') }));
+  const other = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.alloc(32, 7) }));
+  assert.equal(allow(code), true);
+  assert.equal(allow(other), false);
+  assert.equal(allow(key(OURS)), true);
+  assert.equal(allow(key(THEIRS)), false);
+});
+
+test('a source that restricts what it signs is refused for classic operations and for any operation that is not a contract call', async () => {
+  const { chain, calls } = fakeChain({});
+  const restricted = { ...countingSource(calls), approve: () => undefined };
+  await assert.rejects(chain.sendClassic(restricted, [Operation.payment({ destination: Keypair.random().publicKey(), asset: Asset.native(), amount: '1' })], 'pay'), /only signs contract calls/);
+  await assert.rejects(chain.send(restricted, Operation.extendFootprintTtl({ extendTo: 100 }), { flow: 'basic' }), /only signs contract calls/);
+  assert.equal(calls.signs, 0);
+});
+
+test('only a missing account reads as "no account"; any other error from the server is not mistaken for one', async () => {
+  const mk = (error: Error) => new Chain(testnetNetwork(), { server: { getAccountEntry: async () => { throw error; } } as never });
+  assert.equal(await mk(new Error('Account not found: GABC')).xlmBalance('GABC'), undefined);
+  await assert.rejects(mk(new Error('network down')).xlmBalance('GABC'), /network down/);
+});
+
+test('friendbot is not asked again for an account that already exists, and a failed request is retried', async () => {
+  let fetches = 0;
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => { fetches += 1; throw new TypeError('offline'); }) as typeof fetch;
+  try {
+    const exists = new Chain(testnetNetwork(), { server: { getAccountEntry: async () => ({ balance: '100000000' }) } as never, pause: async () => undefined });
+    await exists.friendbot('GABC');
+    assert.equal(fetches, 1);
+    fetches = 0;
+    const missing = new Chain(testnetNetwork(), { server: { getAccountEntry: async () => { throw new Error('Account not found'); } } as never, pause: async () => undefined });
+    await assert.rejects(missing.friendbot('GABC'), /did not fund/);
+    assert.equal(fetches, 4);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

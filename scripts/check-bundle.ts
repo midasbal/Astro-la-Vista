@@ -59,6 +59,19 @@ export function bundleProblems(text: string): string[] {
   return problems;
 }
 
+/**
+ * What must not be in any code the browser runs: a use of Node's `Buffer` (the browser has none; reading `globalThis.Buffer` to detect it
+ * is fine), an environment variable other than the build mode, and the names of our secret and state locations.
+ */
+export function clientProblems(text: string): string[] {
+  const problems: string[] = [];
+  if (/(^|[^.\w])Buffer\.(from|alloc|allocUnsafe|concat|isBuffer|byteLength)\b/.test(text)) problems.push('uses Buffer, which the browser does not have');
+  for (const m of text.matchAll(/process\.env\.([A-Za-z0-9_]+)/g)) if (m[1] !== 'NODE_ENV') problems.push(`reads the environment variable ${m[1]}`);
+  for (const name of ['astro-secrets', 'astro-state', 'SECRETS_DIR', '-passkey.json', 'fee-payer.key', 'operator.key', 'pool-admin.key']) if (text.includes(name)) problems.push(`names a secret or state location (${name})`);
+  if (/\/root\/[a-z]/.test(text)) problems.push('contains a path under /root');
+  return problems;
+}
+
 /** Every module specifier a source file imports: static, side-effect, dynamic, `export ... from`, `import x = require()` and `require()`. */
 export function importsOf(text: string): string[] {
   const found: string[] = [];
@@ -92,6 +105,8 @@ export function sourceProblems(root: string): string[] {
       else if (/(^|\/)scripts\/|^@astro\/scripts(\/|$)/.test(specifier) || (rel.startsWith('apps/') || rel.startsWith('packages/')) && /(^|\/)scripts\//.test(specifier)) problems.push(`${rel}: imports code from scripts/ (it uses Node modules and reads secrets)`);
     }
     if (rel !== SOFT_SIGNER && /\brequire\s*\(/.test(text)) problems.push(`${rel}: uses require()`);
+    // a dynamic import of a template literal cannot be read, so it is a problem on its own
+    if (/\bimport\s*\(\s*`/.test(text)) problems.push(`${rel}: imports a module named by a template literal`);
     if (rel !== 'packages/chain/src/host.ts' && /\brp\s*:\s*\{\s*id\s*:\s*['"`]/.test(text)) problems.push(`${rel}: pins an rp id literal`);
   }
   return problems;
@@ -104,6 +119,7 @@ function main(): void {
   for (const file of files) for (const problem of bundleProblems(readFileSync(file, 'utf8'))) problems.push(`${relative(repoRoot, file)}: ${problem}`);
   // The SDK's URL parser has its own "localhost" text, so look only where the host rule lives: next to the canonical host.
   const clientChunks = files.filter((f) => f.includes('/static/chunks/'));
+  for (const file of clientChunks) for (const problem of clientProblems(readFileSync(file, 'utf8'))) problems.push(`${relative(repoRoot, file)}: ${problem}`);
   problems.push(...hostRuleVerdict(clientChunks.map((file) => ({ name: relative(repoRoot, file), text: readFileSync(file, 'utf8') }))).problems);
   problems.push(...sourceProblems(repoRoot));
   if (problems.length > 0) {

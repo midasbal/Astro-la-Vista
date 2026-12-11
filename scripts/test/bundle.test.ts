@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { bundleProblems, hostRuleProblems, sourceProblems } from '../check-bundle.ts';
+import { bundleProblems, clientProblems, hostRuleProblems, sourceProblems } from '../check-bundle.ts';
 
 test('the host rule detector flags a development rule built into a chunk and passes a production one', () => {
   const dev = 'function h(l){return"astro-la-vista.vercel.app"===l.hostname?"canonical":"localhost"===l.hostname?"development":"other"}';
@@ -57,6 +57,7 @@ test('source check: every way of importing a Node module, the soft signer or scr
     'apps/web/src/i.ts': "import { x } from '../../../scripts/lib/keys.ts';\n",
     'apps/web/src/j.ts': "import { x } from '@astro/scripts/lib/keys.ts';\n",
     'apps/web/src/k.ts': "import { events } from 'worker_threads';\n",
+    'apps/web/src/l.ts': 'const m = await import(`./x/${name}.ts`);\n',
   };
   for (const [rel, text] of Object.entries(cases)) {
     mkdirSync(join(root, rel, '..'), { recursive: true });
@@ -70,4 +71,13 @@ test('source check: every way of importing a Node module, the soft signer or scr
   mkdirSync(join(fine, 'apps/web/src'), { recursive: true });
   writeFileSync(join(fine, 'packages/chain/src/ok.ts'), "import { x } from './pathology.ts';\nimport { y } from '@stellar/stellar-sdk';\nimport { z } from './softer.ts';\n");
   assert.deepEqual(sourceProblems(fine), []);
+});
+
+test('client check: Buffer use, other environment variables and secret location names are flagged; feature detection and build mode are not', () => {
+  assert.deepEqual(clientProblems('let c=globalThis.Buffer,d=new TextEncoder;if(process.env.NODE_ENV==="production"){}ArrayBuffer.isView(x)'), []);
+  assert.equal(clientProblems('const b=Buffer.from(x)').length, 1);
+  assert.equal(clientProblems('x=1;Buffer.alloc(32)').length, 1);
+  assert.equal(clientProblems('const k=process.env.SECRET_KEY').length, 1);
+  assert.equal(clientProblems('const p="/root/astro-secrets/fee-payer.key"').length >= 3, true);
+  assert.equal(clientProblems('{node:d,offset:b}').length, 0);
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CANONICAL_HOST, canonicalUrl, hostMode, rpIdFor, type HostMode } from '@astro/chain';
+import { CANONICAL_HOST, canonicalUrl, hostMode, rpIdFor, type HostMode } from '@astro/chain/host';
 
 /** Says which host the page is on and whether wallets may be made here. On any other host it shows a read-only banner. */
 export function HostPanel() {

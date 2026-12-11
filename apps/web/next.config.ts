@@ -1,5 +1,5 @@
 import type { NextConfig } from 'next';
-import { STATIC_HEADERS } from '@astro/chain';
+import { STATIC_HEADERS } from '@astro/chain/headers';
 
 const config: NextConfig = {
   // The workspace packages export TypeScript source, so Next compiles them with the app.

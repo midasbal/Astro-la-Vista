@@ -4,12 +4,20 @@
   "version": "0.1.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./host": "./src/host.ts",
+    "./headers": "./src/headers.ts",
+    "./deployer": "./src/deployer.ts",
+    "./reasons": "./src/reasons.ts",
+    "./network": "./src/network.ts",
+    "./errors": "./src/errors.ts",
+    "./scval": "./src/scval.ts"
   },
   "scripts": {
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "17.5.0"
-  }
+  },
+  "sideEffects": false
 }

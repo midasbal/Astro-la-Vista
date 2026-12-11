@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./conversions": "./src/conversions.ts",
+    "./browser": "./src/browser.ts",
     "./soft": "./src/soft.ts"
   },
   "scripts": {
@@ -13,5 +15,6 @@
   "dependencies": {
     "@astro/chain": "0.1.0",
     "@stellar/stellar-sdk": "17.5.0"
-  }
+  },
+  "sideEffects": false
 }

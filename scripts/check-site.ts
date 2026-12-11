@@ -5,7 +5,7 @@
 // Usage: node scripts/check-site.ts <url> [--development]
 //   --development  expect the policy a `next dev` server serves (eval allowed, no upgrade of insecure requests)
 import { cspProblems, nonceOf, STATIC_HEADERS } from '@astro/chain';
-import { hostRuleVerdict } from './check-bundle.ts';
+import { bundleProblems, clientProblems, hostRuleVerdict } from './check-bundle.ts';
 
 export interface HeaderReport {
   path: string;
@@ -65,7 +65,7 @@ export function scriptUrls(body: string, base: string): string[] {
 }
 
 /**
- * Requests, and what each must show: the two pages (twice, to see a fresh nonce), a page that does not exist, and a prefetch
+ * Requests, and what each must show: the three pages (the gate twice, to see a fresh nonce), a page that does not exist, and a prefetch
  * request, which once slipped past the proxy. Every one must carry the full set of headers.
  */
 const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string> }> = [
@@ -74,6 +74,8 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
   { path: '/gate', status: 200 },
   { path: '/gate', status: 200, headers: { Purpose: 'prefetch' } },
   { path: '/gate', status: 200, headers: { 'next-router-prefetch': '1' } },
+  { path: '/w', status: 200 },
+  { path: '/w', status: 200, headers: { Purpose: 'prefetch' } },
   { path: '/no-such-page', status: 404 },
 ];
 
@@ -96,12 +98,12 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
     }
     reports.push({ path: label, status: response.status, problems });
   }
-  reports.push(await liveBundleReport([...chunkUrls].sort(), fetcher));
+  reports.push(await liveBundleReport([...chunkUrls].sort(), fetcher, development));
   return reports;
 }
 
-/** Downloads each chunk with a plain GET and applies the same host rule as check-bundle. */
-export async function liveBundleReport(urls: string[], fetcher: typeof fetch): Promise<HeaderReport> {
+/** Downloads each chunk with a plain GET and applies the same host rule and content scans as check-bundle. */
+export async function liveBundleReport(urls: string[], fetcher: typeof fetch, development = false): Promise<HeaderReport> {
   const chunks: { name: string; text: string }[] = [];
   const problems: string[] = [];
   for (const url of urls) {
@@ -109,6 +111,8 @@ export async function liveBundleReport(urls: string[], fetcher: typeof fetch): P
     if (response.status !== 200) problems.push(`${url}: status ${response.status}`);
     else chunks.push({ name: new URL(url).pathname, text: await response.text() });
   }
+  // what is served must pass the same scans as the build: no secret shapes, no soft signer, no Buffer or environment reads, no secret paths
+  if (!development) for (const chunk of chunks) for (const problem of [...bundleProblems(chunk.text), ...clientProblems(chunk.text)]) problems.push(`${chunk.name}: ${problem}`);
   const verdict = hostRuleVerdict(chunks);
   problems.push(...verdict.problems);
   return { path: `live bundle (${chunks.length} chunks, ${verdict.withHost} with the host rule)`, status: 200, problems };
