@@ -24,11 +24,11 @@ export function StatusClient({ address, initialStack }: { address: string; initi
 
   const load = useCallback(async () => {
     setReading(true);
-    setProblem('');
     try {
+      // the last good reading stays on screen while the next one is read, and after a failed one (with the failure said beside it)
       setStatus(await readPoolStatus(poolRead(makeChain(), stack), address));
+      setProblem('');
     } catch (error) {
-      setStatus(undefined);
       setProblem(messageOf(error));
     } finally {
       setReading(false);
@@ -40,6 +40,8 @@ export function StatusClient({ address, initialStack }: { address: string; initi
   }, [load]);
 
   const choose = (id: StackId) => {
+    setStatus(undefined);
+    setProblem('');
     setStack(id);
     window.history.replaceState(null, '', `?stack=${id}`);
   };
@@ -49,11 +51,12 @@ export function StatusClient({ address, initialStack }: { address: string; initi
   const alarm = status?.alarm;
   return (
     <section>
-      <StackSwitch ids={ids} value={stack} onChange={choose} disabled={reading} />
+      <StackSwitch ids={ids} value={stack} onChange={choose} disabled={reading && status === undefined} />
       <p>
-        Address: {address} (<a href={explorerUrl(address)} rel="noopener noreferrer" target="_blank">open in explorer</a>) <button disabled={reading} onClick={() => void load()}>Refresh</button>
+        Address: {address} (<a href={explorerUrl(address)} rel="noopener noreferrer" target="_blank">open in explorer</a>) <button disabled={reading && status === undefined} onClick={() => void load()}>Refresh</button>{' '}
+        <span aria-hidden="true" className="refreshing">{reading && status !== undefined ? 'refreshing' : '\u00a0'}</span>
       </p>
-      {reading && <p role="status">Reading from the chain...</p>}
+      {reading && status === undefined && <p role="status">Reading from the chain...</p>}
       {problem !== '' && (
         <p role="alert" className="alert">
           {problem}
@@ -81,7 +84,7 @@ export function StatusClient({ address, initialStack }: { address: string; initi
             </li>
             {status.armed !== undefined && (
               <li>
-                Exit rule {status.armed.rule}, level {status.armed.levelName}, watching {status.armed.guarded.length} reserve{status.armed.guarded.length === 1 ? '' : 's'}.
+                Exit rule {status.armed.rule}, level {status.armed.levelName}. It guards the share rate of {status.armed.guarded.length} reserve{status.armed.guarded.length === 1 ? '' : 's'} you hold and watches the price of {status.watched.length} reserve{status.watched.length === 1 ? '' : 's'}, the ones listed below.
               </li>
             )}
           </ul>
@@ -102,6 +105,7 @@ export function StatusClient({ address, initialStack }: { address: string; initi
           {status.watched.length > 0 && (
             <>
               <h3>Prices the rule watches</h3>
+              <p>These are the pool's reserves that count as collateral, plus the one you supplied. A move in any of them can set the alarm off.</p>
               {status.priceNote !== undefined && <p>{status.priceNote}</p>}
               <table>
                 <thead>

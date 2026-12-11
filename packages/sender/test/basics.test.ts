@@ -8,7 +8,7 @@ import { urgencyOf } from '../src/alarms.ts';
 import { Budget } from '../src/budget.ts';
 import { fileJournal, inflightOf, memoryJournal } from '../src/journal.ts';
 import { loadOrCreateKeys, sourceOf } from '../src/keys.ts';
-import { EVENTS, describe, makeLogger } from '../src/log.ts';
+import { EVENTS, describe, levelOf, makeLogger } from '../src/log.ts';
 import { SourcePool } from '../src/sources.ts';
 
 test('the decision table: 3 and 4 urgent, 6 observe first, 2 and 7 normal, 0 quiet, any other number normal', () => {
@@ -132,6 +132,8 @@ test('every line carries a plain sentence in `message` and the level Railway rea
   assert.equal(parsed[1]?.message, 'heartbeat, 54 wallets watched, 16 paying accounts free, 0.145 lumens spent in the last day');
   assert.match(parsed[2]?.message ?? '', /^exit landed for wallet CBJK\.\.\.VR2 rule 1 on stack1, 2 ledgers after the alarm was read, transaction bbbb\.\.\.bbb, fee 0\.0179 lumens$/);
   assert.deepEqual(parsed.map((p) => p.level), ['info', 'info', 'info', 'warn']);
+  assert.equal(levelOf('skip-busy'), 'info', 'an exit already in flight is normal');
+  assert.equal(describe('skip-busy', { wallet, rule: 3, ledger: 9 }), 'wallet CBJK...VR2 rule 3 is still being handled, skipped at ledger 9');
   for (const event of EVENTS) {
     const sentence = describe(event, { stack: 'stack1', wallet, rule: 1, ledger: 5, alarm: 3, count: 1, reason: 'why' });
     assert.ok(sentence.length > 3 && !/undefined|\[object/.test(sentence), `${event}: ${sentence}`);

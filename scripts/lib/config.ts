@@ -11,7 +11,7 @@ export interface Network {
   passphrase: string;
   /** The primary endpoint (the first of `rpcUrls`). */
   rpcUrl: string;
-  /** Every endpoint, primary first (STELLAR_RPC_URLS, else STELLAR_RPC_URL, else the two public testnet endpoints). */
+  /** Every endpoint, primary first (STELLAR_RPC_URLS, else STELLAR_RPC_URL, else the public testnet endpoint). */
   rpcUrls: string[];
   /** Read-only, for Blend's published oracle adapter bytecode. */
   mainnetRpcUrl: string;

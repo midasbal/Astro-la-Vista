@@ -3,6 +3,7 @@
 import { join } from 'node:path';
 import { KNOWN } from '@astro/chain';
 import type { StackConfig } from '@astro/chain';
+import { urgencyOf } from './alarms.ts';
 import { admit, keyOf, loadList, mergeRefs, saveList, scanArmed, serveOrder } from './discover.ts';
 import type { WalletRef } from './discover.ts';
 import type { Backend, Engine } from './engine.ts';
@@ -47,6 +48,8 @@ const PENDING_MAX = 400;
 const TRIES = 5;
 /** A position under this (in stroops) does not count as a position: it is not worth a fee and must not take a slot from a real wallet. */
 const DUST = 10_000n;
+/** An alarm episode is over when no urgent alarm has been read on the stack for this many ledgers. */
+const EPISODE_GAP = 30;
 
 /** One stack's served wallets and what keeps them current. */
 export class StackRun {
@@ -149,6 +152,23 @@ export class StackRun {
     if (this.o.listPath !== undefined) saveList(this.o.listPath, { version: 1, policy: this.policy, fromLedger: this.fromLedger, wallets: mergeRefs([...this.admitted.values(), ...this.pending, ...this.waiting.values()], []) });
   }
 
+  private episode: { seen: Set<number>; last: number } | undefined;
+
+  /**
+   * One summary line per alarm episode on this stack (and one more when a different alarm number shows up in the same episode): how many
+   * admitted wallets hold a position (read, and exited when they can be) and how many hold nothing (not read at all, see `due`).
+   */
+  noteAlarm(alarm: number, ledger: number, logger: Logger): void {
+    if (!Number.isInteger(alarm) || alarm < 0 || urgencyOf(alarm) === 'quiet') return;
+    if (this.episode === undefined || ledger - this.episode.last > EPISODE_GAP) this.episode = { seen: new Set(), last: ledger };
+    this.episode.last = ledger;
+    if (this.episode.seen.has(alarm)) return;
+    this.episode.seen.add(alarm);
+    const admitted = [...this.admitted.values()];
+    const empty = admitted.filter((ref) => this.position.get(keyOf(this.policy, ref)) === false).length;
+    logger.log('episode', { stack: this.stack.id, alarm, ledger, held: admitted.length - empty, empty });
+  }
+
   /** Applies the cap and its order to the admitted wallets. */
   private reorder(logger: Logger): void {
     const result = serveOrder([...this.admitted.values()], { cap: this.o.cap, hasPosition: (ref) => this.position.get(keyOf(this.policy, ref)), ...(this.o.priority ? { priority: this.o.priority } : {}) });
@@ -208,7 +228,10 @@ export async function runBot(options: BotOptions, signal: AbortSignal): Promise<
         ledger: () => run.backend.latestLedger(),
         due: (ledger) => run.due(ledger, options.logger),
         read: (wallet) => run.backend.alarmOf(wallet),
-        onAlarm: async (wallet, alarm, ledger) => void (await run.engine.onAlarm(run.policy, wallet, alarm, ledger)),
+        onAlarm: async (wallet, alarm, ledger) => {
+          run.noteAlarm(alarm, ledger, options.logger);
+          void (await run.engine.onAlarm(run.policy, wallet, alarm, ledger));
+        },
         onError: (wallet, error, ledger) => options.logger.log('error', { stack: run.stack.id, ...(wallet ? { wallet: wallet.account, rule: wallet.rule } : {}), ledger, reason: reasonOf(error) }),
         ...(options.concurrency !== undefined ? { concurrency: options.concurrency } : {}),
         ...(options.pollMs !== undefined ? { pollMs: options.pollMs } : {}),

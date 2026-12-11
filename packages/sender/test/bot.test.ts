@@ -141,3 +141,23 @@ test('a wallet set aside because the node kept failing is never forgotten: it st
   await stackRun.discover(logger, 1100, true);
   assert.equal(stackRun.served.length, 1);
 });
+
+test('one summary line per alarm episode: who holds a position and who holds nothing, not one line per ledger', async () => {
+  const fake = backend();
+  fake.value = (account) => (account === acct(1) ? 100_000_000n : 0n);
+  const events = [1, 2, 3, 4].map((n) => armedEvent(acct(n), 1, 100 + n));
+  const { stackRun, logger, lines } = run(fake, events);
+  await stackRun.discover(logger, 1000);
+  await stackRun.checkPositions(logger, 1000);
+  for (const ledger of [1001, 1002, 1003]) stackRun.noteAlarm(3, ledger, logger);
+  stackRun.noteAlarm(0, 1004, logger);
+  stackRun.noteAlarm(4, 1005, logger);
+  stackRun.noteAlarm(3, 1100, logger);
+  const episodes = lines.map((l) => JSON.parse(l) as { event: string; message: string; held?: number; empty?: number }).filter((l) => l.event === 'episode');
+  assert.deepEqual(episodes.map((e) => e.message), [
+    'alarm 3 on stack1 at ledger 1001: 1 wallet with a position, 3 with nothing to exit',
+    'alarm 4 on stack1 at ledger 1005: 1 wallet with a position, 3 with nothing to exit',
+    'alarm 3 on stack1 at ledger 1100: 1 wallet with a position, 3 with nothing to exit',
+  ]);
+  assert.deepEqual([episodes[0]?.held, episodes[0]?.empty], [1, 3]);
+});

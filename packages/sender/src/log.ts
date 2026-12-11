@@ -4,11 +4,11 @@
 export const EVENTS = [
   'start', 'stop', 'tick', 'alarm', 'skip-busy', 'no-source', 'budget', 'observe', 'cleared', 'nothing', 'sized', 'prepared',
   'sent', 'landed', 'refused', 'retry', 'error', 'idle', 'overflow', 'dropped', 'admitted', 'heartbeat', 'recovered', 'ticket', 'keys',
-  'liveness', 'keeper', 'shutdown',
+  'liveness', 'keeper', 'shutdown', 'episode',
 ] as const;
 export type EventName = (typeof EVENTS)[number];
 
-export const FIELDS = ['stack', 'ledger', 'wallet', 'rule', 'alarm', 'asset', 'amount', 'hash', 'fee', 'ms', 'count', 'reason', 'source', 'delta'] as const;
+export const FIELDS = ['stack', 'ledger', 'wallet', 'rule', 'alarm', 'asset', 'amount', 'hash', 'fee', 'ms', 'count', 'reason', 'source', 'delta', 'held', 'empty'] as const;
 export type FieldName = (typeof FIELDS)[number];
 export type Fields = Partial<Record<FieldName, string | number | bigint | boolean | undefined>>;
 
@@ -42,10 +42,12 @@ const lumens = (stroops: string | number | bigint | boolean | undefined): string
 
 type Clean = Record<string, string | number | boolean>;
 
-/** The level Railway shows: errors are errors, things the bot declined or retried are warnings, the rest is information. */
+const plural = (n: string | number | boolean | undefined, noun: string): string => `${String(n ?? 0)} ${noun}${Number(n) === 1 ? '' : 's'}`;
+
+/** The level Railway shows: errors are errors, things the bot declined or retried are warnings, the rest is information (an exit already in flight is normal, so it is information). */
 export function levelOf(event: EventName): 'info' | 'warn' | 'error' {
   if (event === 'error') return 'error';
-  if (event === 'refused' || event === 'retry' || event === 'budget' || event === 'no-source' || event === 'overflow' || event === 'dropped' || event === 'skip-busy') return 'warn';
+  if (event === 'refused' || event === 'retry' || event === 'budget' || event === 'no-source' || event === 'overflow' || event === 'dropped') return 'warn';
   return 'info';
 }
 
@@ -73,6 +75,8 @@ export function describe(event: EventName, f: Clean): string {
       return `alarm ${String(f.alarm)} read for ${who}${on}${at}`;
     case 'skip-busy':
       return `${who} is still being handled, skipped${at}`;
+    case 'episode':
+      return `alarm ${String(f.alarm)}${on}${at}: ${plural(f.held, 'wallet')} with a position, ${String(f.empty ?? 0)} with nothing to exit`;
     case 'no-source':
       return `no free paying account for ${who}${on}${why}`;
     case 'budget':

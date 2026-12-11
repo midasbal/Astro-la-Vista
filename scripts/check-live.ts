@@ -10,9 +10,9 @@
 //   3. practice market the practice market is not stuck away from the reference price (a jump that was never put back)
 //   4. entries        every entry our stacks depend on is there and has at least 30 days left
 //   5. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it)
-// Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URLS (comma separated, first is primary) or STELLAR_RPC_URL; default the two public testnet endpoints
+// Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URLS (comma separated, first is primary) or STELLAR_RPC_URL; default the public testnet endpoint
 import { Networks } from '@stellar/stellar-sdk';
-import { HEALTH_LIMITS, READER_ADDRESS, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, u32 } from '@astro/chain';
+import { HEALTH_LIMITS, READER_ADDRESS, isTransportFailure, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, u32 } from '@astro/chain';
 import type { Check, StackConfig } from '@astro/chain';
 import { DirectChain, mapLimit, scanArmed, withRetry } from '@astro/sender';
 import type { WalletRef } from '@astro/sender';
@@ -55,10 +55,43 @@ export function judgeDays(readings: { label: string; days: number | undefined }[
   return pass(name, `${readings.length} entries, the shortest has ${shortest.toFixed(1)} days left (minimum ${min})`);
 }
 
-/** Check 5, pure: the wallets that were in alarm with something to take out at both looks, and how many could not be read at all. A wallet that cannot be read is a failure, never a pass. */
-export function judgeRescues(still: string[], looked: number, unreadable = 0, expected = 1): Check {
+/** What kind of failure a read was, in one word, for the failure line. */
+export type ErrorClass = 'timeout' | 'transport' | 'not found' | 'decode' | 'other';
+
+export function errorClass(error: unknown): ErrorClass {
+  const text = error instanceof Error ? `${error.name} ${error.message} ${String((error as { cause?: unknown }).cause ?? '')}` : String(error);
+  if (/timeout|timed out|ETIMEDOUT|AbortError/i.test(text)) return 'timeout';
+  if ((error as { codes?: number[] } | undefined)?.codes?.includes(NOT_INSTALLED) || /not found|not installed|404/i.test(text)) return 'not found';
+  if (/XDR|decode|parse|Unexpected token|Unexpected end|Cannot convert undefined|invalid (scval|base64)/i.test(text)) return 'decode';
+  if (isTransportFailure(error) || /fetch failed|ECONN|ENOTFOUND|EAI_AGAIN|socket|network|50[0-9]|429/i.test(text)) return 'transport';
+  return 'other';
+}
+
+export interface Unreadable {
+  /** `CABC...XYZ rule 3` */
+  wallet: string;
+  kind: ErrorClass;
+}
+
+/** Runs a read; when it fails, waits a moment and runs it once more before giving up. Whatever the second try throws is thrown. */
+export async function readTwice<T>(work: () => Promise<T>, options: { pauseMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<T> {
+  try {
+    return await work();
+  } catch {
+    await (options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(options.pauseMs ?? 2_000);
+    return await work();
+  }
+}
+
+const shortWallet = (account: string, rule: number): string => `${account.slice(0, 4)}...${account.slice(-3)} rule ${rule}`;
+
+/** Check 5, pure: the wallets that were in alarm with something to take out at both looks, and the wallets that could not be read at all (named, with the kind of failure). A wallet that cannot be read is a failure, never a pass. */
+export function judgeRescues(still: string[], looked: number, unreadable: Unreadable[] = [], expected = 1): Check {
   const name = 'rescues';
-  if (unreadable > 0) return fail(name, `${unreadable} armed wallet(s) could not be read from the chain, so nobody can say whether the bot rescued them`);
+  if (unreadable.length > 0) {
+    const named = unreadable.slice(0, 3).map((u) => `${u.wallet} (${u.kind})`).join(', ');
+    return fail(name, `${unreadable.length} armed wallet(s) could not be read from the chain, even after a second try, so nobody can say whether the bot rescued them: ${named}${unreadable.length > 3 ? ', and more' : ''}`);
+  }
   if (looked < expected) return fail(name, `only ${looked} armed wallet(s) could be looked at (at least ${expected} are known): the list of armed wallets is incomplete`);
   if (still.length > 0) return fail(name, `${still.length} wallet(s) are still in alarm 3 or 4 with a position ${LIMITS.graceSeconds} seconds after being seen so (${still.slice(0, 3).map((w) => w.slice(0, 8)).join(', ')}): the bot did not rescue them`);
   return pass(name, `${looked} armed wallets looked at, none in alarm 3 or 4 with something to take out`);
@@ -70,6 +103,8 @@ interface Context {
   stacks: StackConfig[];
   views: StackView[];
   latest: number;
+  /** Pause before the second try of a wallet's reads (a test sets it to 0). */
+  retryPauseMs?: number;
 }
 
 async function checkLiveness(ctx: Context): Promise<Check> {
@@ -109,33 +144,36 @@ async function checkDays(ctx: Context, wallets: Map<string, WalletRef[]>): Promi
 const NOT_INSTALLED = 4;
 
 /** Wallets that are in alarm 3 or 4 and hold something that can leave. A wallet the policy says is not armed is skipped; any other failed read is counted as unreadable. */
-async function inTrouble(ctx: Context, wallets: Map<string, WalletRef[]>, only?: Set<string>): Promise<{ trouble: string[]; looked: number; unreadable: number }> {
+async function inTrouble(ctx: Context, wallets: Map<string, WalletRef[]>, only?: Set<string>): Promise<{ trouble: string[]; looked: number; unreadable: Unreadable[] }> {
   const trouble: string[] = [];
   let looked = 0;
-  let unreadable = 0;
+  const unreadable: Unreadable[] = [];
   for (const stack of ctx.stacks) {
     if (stack.policy === undefined || stack.pool === undefined) continue;
     const refs = (wallets.get(stack.id) ?? []).filter((w) => only === undefined || only.has(`${w.account}:${w.rule}`));
     const read = readContextFor(ctx.chain as never, stack, READER_ADDRESS);
     await mapLimit(refs, 8, async (ref) => {
-      try {
+      // one wallet's reads are done as a unit: if any fails, the unit is tried once more after a pause, and only then is the wallet called unreadable
+      const readWallet = async (): Promise<{ armed: boolean; trouble: boolean }> => {
         const armed = await withRetry(() => ctx.chain.read<{ pool: string; guarded: string[] }>(stack.policy as string, 'armed', [addr(ref.account), u32(ref.rule)])).catch((error: unknown) => {
           if ((error as { codes?: number[] }).codes?.includes(NOT_INSTALLED)) return undefined;
           throw error;
         });
-        if (armed === undefined) return;
-        looked += 1;
+        if (armed === undefined) return { armed: false, trouble: false };
         const alarm = Number(await withRetry(() => ctx.chain.read<number | bigint>(stack.policy as string, 'alarm', [addr(ref.account), u32(ref.rule)])));
-        if (alarm !== 3 && alarm !== 4) return;
+        if (alarm !== 3 && alarm !== 4) return { armed: true, trouble: false };
         for (const asset of armed.guarded) {
           const held = await withRetry(() => positionOf(read, armed.pool, ref.account, asset));
-          if (held.value > 0n && held.stats.withdrawable > 2n) {
-            trouble.push(`${ref.account}:${ref.rule}`);
-            return;
-          }
+          if (held.value > 0n && held.stats.withdrawable > 2n) return { armed: true, trouble: true };
         }
-      } catch {
-        unreadable += 1;
+        return { armed: true, trouble: false };
+      };
+      try {
+        const result = await readTwice(readWallet, { pauseMs: ctx.retryPauseMs ?? 2_000 });
+        if (result.armed) looked += 1;
+        if (result.trouble) trouble.push(`${ref.account}:${ref.rule}`);
+      } catch (error) {
+        unreadable.push({ wallet: shortWallet(ref.account, ref.rule), kind: errorClass(error) });
       }
     });
   }
@@ -146,7 +184,7 @@ async function checkRescues(ctx: Context, wallets: Map<string, WalletRef[]>): Pr
   // the practice stack's own check wallet is armed and must be found, or the list of armed wallets is not complete
   const expected = ctx.views.filter((v) => v.checkWallet !== undefined).length;
   const first = await inTrouble(ctx, wallets);
-  if (first.unreadable > 0 || first.trouble.length === 0) return judgeRescues([], first.looked, first.unreadable, expected);
+  if (first.unreadable.length > 0 || first.trouble.length === 0) return judgeRescues([], first.looked, first.unreadable, expected);
   await new Promise((resolve) => setTimeout(resolve, LIMITS.graceSeconds * 1000));
   const second = await inTrouble(ctx, wallets, new Set(first.trouble));
   return judgeRescues(second.trouble, first.looked, second.unreadable, expected);

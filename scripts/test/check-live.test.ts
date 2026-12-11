@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LIMITS, judgeDays, judgeKeeper, judgeLiveness, judgeMarket, judgeRescues, render } from '../check-live.ts';
+import { LIMITS, judgeDays, judgeKeeper, judgeLiveness, judgeMarket, judgeRescues, errorClass, readTwice, render } from '../check-live.ts';
 
 test('the bot counts as alive only with a recent record, and never when there is none', () => {
   assert.equal(judgeLiveness(1000, 950).ok, true);
@@ -41,8 +41,10 @@ test('entries pass with enough days; a missing armed record is a disarmed wallet
 
 test('a wallet still in alarm after the grace time is reported; the output has one line per check and a verdict', () => {
   assert.equal(judgeRescues([], 5).ok, true);
-  assert.equal(judgeRescues([], 5, 1).ok, false, 'a wallet that cannot be read is a failure, never a pass');
-  assert.equal(judgeRescues([], 0, 0, 1).ok, false, 'no armed wallet found at all means the list is incomplete');
+  const unread = judgeRescues([], 5, [{ wallet: 'CB5X...Q5A rule 3', kind: 'timeout' }]);
+  assert.equal(unread.ok, false, 'a wallet that cannot be read is a failure, never a pass');
+  assert.match(unread.reason, /1 armed wallet\(s\) could not be read.*second try.*CB5X\.\.\.Q5A rule 3 \(timeout\)/);
+  assert.equal(judgeRescues([], 0, [], 1).ok, false, 'no armed wallet found at all means the list is incomplete');
   assert.equal(judgeLiveness(1000, Number.NaN).ok, false);
   const bad = judgeRescues(['CABCDEFGHIJ:1'], 5);
   assert.equal(bad.ok, false);
@@ -50,4 +52,20 @@ test('a wallet still in alarm after the grace time is reported; the output has o
   const lines = render([judgeRescues([], 5), bad]);
   assert.equal(lines.length, 3);
   assert.match(lines[2] ?? '', /1 of 2 checks FAILED/);
+});
+
+test('a wallet read is tried once more after a pause; a second failure is thrown and named by kind', async () => {
+  let calls = 0;
+  const pauses: number[] = [];
+  const sleep = async (ms: number): Promise<void> => void pauses.push(ms);
+  assert.equal(await readTwice(async () => (++calls === 1 ? Promise.reject(new Error('fetch failed')) : 'ok'), { pauseMs: 1500, sleep }), 'ok');
+  assert.deepEqual([calls, pauses], [2, [1500]]);
+  calls = 0;
+  await assert.rejects(readTwice(async () => Promise.reject(new Error(`try ${++calls}: timeout of 10000ms exceeded`)), { sleep }), /try 2/);
+  assert.equal(calls, 2, 'exactly two tries');
+  assert.equal(errorClass(new Error('timeout of 10000ms exceeded')), 'timeout');
+  assert.equal(errorClass(new Error('fetch failed')), 'transport');
+  assert.equal(errorClass(Object.assign(new Error('x'), { codes: [4] })), 'not found');
+  assert.equal(errorClass(new Error('Unexpected token < in JSON')), 'decode');
+  assert.equal(errorClass(new Error('something else')), 'other');
 });

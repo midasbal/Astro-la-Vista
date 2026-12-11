@@ -8,7 +8,7 @@ import type { BudgetLimits } from './budget.ts';
 export interface SenderConfig {
   /** The primary endpoint (the first of `rpcUrls`). */
   rpcUrl: string;
-  /** Every endpoint, primary first (STELLAR_RPC_URLS, else STELLAR_RPC_URL, else the two public testnet endpoints). */
+  /** Every endpoint, primary first (STELLAR_RPC_URLS, else STELLAR_RPC_URL, else the public testnet endpoint). */
   rpcUrls: string[];
   friendbotUrl: string;
   /** Where the bot's wallet lists and journal live (a volume on a hosting service). */
