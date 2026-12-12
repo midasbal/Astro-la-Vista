@@ -145,7 +145,7 @@ const cursorLedger = (cursor: string): number => {
  * Every event that matches `filters` from `start` to the newest ledger. The node looks through a limited run of ledgers per request and
  * answers with a cursor, so an empty or short page does not mean the end: the end is a cursor that has reached the newest ledger.
  */
-async function eventsFrom(chain: Chain, filters: rpc.Api.EventFilter[], start: number, latest: number): Promise<rpc.Api.EventResponse[]> {
+export async function eventsFrom(chain: Chain, filters: rpc.Api.EventFilter[], start: number, latest: number): Promise<rpc.Api.EventResponse[]> {
   const found: rpc.Api.EventResponse[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {

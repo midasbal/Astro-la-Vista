@@ -4,7 +4,7 @@
 export const EVENTS = [
   'start', 'stop', 'tick', 'alarm', 'skip-busy', 'no-source', 'budget', 'observe', 'cleared', 'nothing', 'sized', 'prepared',
   'sent', 'landed', 'refused', 'retry', 'error', 'idle', 'overflow', 'dropped', 'admitted', 'heartbeat', 'recovered', 'ticket', 'keys',
-  'liveness', 'keeper', 'shutdown', 'episode', 'aside',
+  'liveness', 'keeper', 'shutdown', 'episode', 'aside', 'cover',
 ] as const;
 export type EventName = (typeof EVENTS)[number];
 
@@ -56,6 +56,8 @@ export function levelOf(event: EventName, reason?: string | number | boolean): '
   // a wallet that is no longer armed (its owner disarmed it) is a normal end; any other reason for dropping a wallet is worth a look
   // a keeper pass that failed, or the last lines of its output after a failure, is worth a look; a pass that ended well is information
   if (event === 'keeper') return typeof reason === 'string' && (/^output: /.test(reason) || /^pass stopped/.test(reason) || /^pass ended with exit code (?!0$)/.test(reason)) ? 'warn' : 'info';
+  // the second cover: a queue put back, or noted, is information; a key that is missing or a failed check is worth a look
+  if (event === 'cover') return typeof reason === 'string' && /^(could not|COVER2_SECRET)/.test(reason) ? 'warn' : 'info';
   if (event === 'dropped') return typeof reason === 'string' && NORMAL_DROP.test(reason) ? 'info' : 'warn';
   if (event === 'refused' || event === 'retry' || event === 'budget' || event === 'no-source' || event === 'overflow') return 'warn';
   return 'info';
@@ -125,6 +127,8 @@ export function describe(event: EventName, f: Clean): string {
       return `proof of life written${on}${at}, reserve ${short(f.asset)}`;
     case 'keeper':
       return `keeper ${String(f.reason ?? '')}${f.ms !== undefined ? ` (${Math.round(Number(f.ms) / 1000)} s)` : ''}`;
+    case 'cover':
+      return `second cover: ${String(f.reason ?? '')}${at}${f.hash !== undefined ? `, transaction ${short(f.hash)}` : ''}`;
     case 'error':
       return `error${f.wallet !== undefined ? ` for ${who}` : ''}${on}${at}${why}`;
     case 'tick':

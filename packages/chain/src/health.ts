@@ -5,6 +5,8 @@ import { Asset, Keypair, xdr as xdrTypes } from '@stellar/stellar-sdk';
 import type { xdr } from '@stellar/stellar-sdk';
 import type { Chain } from './chain.ts';
 import { DEPLOYER_ADDRESS } from './deployer.ts';
+import { judgeCover, readCoverFacts } from './cover.ts';
+import type { CoverTarget } from './cover.ts';
 import { ledgersText } from './format.ts';
 import { KNOWN } from './network.ts';
 import { addr, sym, u32, vec } from './scval.ts';
@@ -183,7 +185,7 @@ export async function readMarketPrices(chain: Chain, market: string): Promise<{ 
 
 /** One line of the site's health: `status` is "unknown" whenever the chain could not be read. */
 export interface HealthItem {
-  name: 'bot' | 'keeper' | 'market' | 'deployer';
+  name: 'bot' | 'keeper' | 'market' | 'deployer' | 'cover';
   status: 'ok' | 'bad' | 'unknown';
   /** A plain sentence. */
   text: string;
@@ -200,13 +202,13 @@ export interface HealthReport {
 const firstLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split('\n')[0]?.replace(/S[A-Z2-7]{55}/g, '[removed]').slice(0, 160) ?? 'unknown error';
 
 /** Reads the bot, keeper and market facts. Each failure is that item's "unknown"; nothing is guessed. */
-export async function readHealth(chain: Chain, stacks: readonly StackConfig[]): Promise<HealthReport> {
+export async function readHealth(chain: Chain, stacks: readonly StackConfig[], options: { cover?: CoverTarget } = {}): Promise<HealthReport> {
   const unknown = (name: HealthItem['name'], why: string): HealthItem => ({ name, status: 'unknown', text: `unknown: ${why}` });
   let latest: number;
   try {
     latest = await chain.latestLedger();
   } catch (error) {
-    return { items: (['bot', 'keeper', 'market', 'deployer'] as const).map((name) => unknown(name, `the network could not be read (${firstLine(error)})`)) };
+    return { items: ([...['bot', 'keeper', 'market', 'deployer'], ...(options.cover !== undefined ? ['cover'] : [])] as HealthItem['name'][]).map((name) => unknown(name, `the network could not be read (${firstLine(error)})`)) };
   }
   const items: HealthItem[] = [];
   const stack1 = stacks.find((s) => s.id === 'stack1');
@@ -241,6 +243,15 @@ export async function readHealth(chain: Chain, stacks: readonly StackConfig[]): 
     items.push({ name: 'deployer', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Wallet creation: deployer account intact${verdict.low ? ` (only ${verdict.lumens} lumens, worth topping up)` : ''}` : 'Wallet creation: the deployer account was changed, new wallets may not be created' });
   } catch (error) {
     items.push(unknown('deployer', firstLine(error)));
+  }
+  if (options.cover !== undefined) {
+    try {
+      const facts = await readCoverFacts(chain, options.cover, { pulls: false });
+      const verdict = judgeCover(facts);
+      items.push({ name: 'cover', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Second cover (Stack 2): ${verdict.text}` : `Second cover (Stack 2): ${verdict.reason}` });
+    } catch (error) {
+      items.push(unknown('cover', firstLine(error)));
+    }
   }
   return { ledger: latest, items };
 }

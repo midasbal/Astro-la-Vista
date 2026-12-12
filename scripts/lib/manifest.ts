@@ -95,7 +95,7 @@ export interface Manifest {
   practice?: PracticeRecord;
   stack2?: Stack2Record;
   /** The two practice accounts the site's server signs with (public keys only; their secrets live in the hosting service's variables). */
-  practiceControls?: { jumper: string; dispenser: string };
+  practiceControls?: { jumper: string; dispenser: string; cover2?: string };
 }
 
 /** The served runs of Stack 2, checked: a list, no repeats, every run has a pool, the default run is in it. Throws a plain message otherwise. */

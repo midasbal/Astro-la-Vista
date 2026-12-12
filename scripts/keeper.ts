@@ -13,6 +13,8 @@
 // ceiling of the relay; observations and restores are held to 5M, the ceiling for exits and observations).
 // Usage: node scripts/keeper.ts [--dry-run] [--force] [--no-observe] [--no-keepalive] [--min-gap N] [--stack stack1|stack2]
 //   --force      observes even a reserve observed within the last N ledgers (default N is 600, about 50 minutes)
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Operation } from '@stellar/stellar-sdk';
 import type { Keypair, xdr } from '@stellar/stellar-sdk';
 import { ensureFunded } from './lib/accounts.ts';
@@ -26,6 +28,8 @@ import { readManifest } from './lib/manifest.ts';
 import type { Manifest } from './lib/manifest.ts';
 import { newTally, summaryLine } from './lib/keeper-summary.ts';
 import type { Tally } from './lib/keeper-summary.ts';
+import { judgeCover, readCoverFacts } from '@astro/chain';
+import { coverGuardFor } from '@astro/sender';
 import { isOwnKey, keepAlive, option, ownCode, ownIds, ownWallets, stackViews } from './ttl-keeper.ts';
 import type { StackView, WalletRef, WalletsByStack } from './ttl-keeper.ts';
 
@@ -219,6 +223,38 @@ async function serveStack(chain: Chain, manifest: Manifest, view: StackView, pay
   return { wallets, observed };
 }
 
+/**
+ * Step 6, the second line of the stuck-queue guard (the first is the bot service's own loop, every minute): a queue of the second cover
+ * that has stood longer than COVER_LIMITS.maxStanding is put back. Needs the cover's key (COVER2_SECRET, or cover2.secret in the secrets
+ * directory); without it the step says so and does nothing. A dry run only says what it would do.
+ */
+async function coverLine(chain: Chain, manifest: Manifest, dry: boolean, tally: Tally): Promise<void> {
+  step('6. The second cover: a queue that stands too long is put back');
+  const stack2 = manifest.stack2;
+  const cover2 = manifest.practiceControls?.cover2;
+  if (!stack2 || !cover2) {
+    say('  the deployment record has no second cover; nothing to look at');
+    return;
+  }
+  const pool = stack2.pools.find((entry) => entry.run === stack2.run)?.id;
+  const file = join(chain.network.secretsDir, 'cover2.secret');
+  const env = { ...process.env, ...(process.env['COVER2_SECRET'] === undefined && existsSync(file) ? { COVER2_SECRET: readFileSync(file, 'utf8').trim() } : {}) };
+  const app = { stacks: [{ id: 'stack2', backstop: stack2.blend.backstop, ...(pool !== undefined ? { pool } : {}) }], practiceControls: { cover2 } };
+  if (dry) {
+    // a dry run looks and says; it never sends
+    if (pool === undefined) return;
+    const facts = await readCoverFacts(chain, { backstop: stack2.blend.backstop, pool, who: cover2 }, { pulls: false });
+    const verdict = judgeCover(facts);
+    say(`  ${verdict.ok ? verdict.text : verdict.reason} (dry run: nothing sent)`);
+    return;
+  }
+  const guard = coverGuardFor(app as never, chain, env, (reason) => say(`  ${reason}`), (reason) => say(`  ${reason}`));
+  if (guard === undefined) return;
+  const result = await guard.tick();
+  if (result === 'failed') problem(tally);
+  else if (result === 'quiet') say('  no queue of the second cover stands');
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const dry = args.includes('--dry-run');
@@ -260,6 +296,8 @@ async function main(): Promise<void> {
     tally.feeStroops += result.feeStroops ?? 0;
     if (result.tooShort || result.externalLow.length > 0 || result.ownMissing.length > 0) problem(tally);
   }
+
+  if (only === undefined || only === 'stack2') await coverLine(chain, manifest, dry, tally);
 
   step('Result');
   say(views.map((view) => `${view.name}: ${(byStack[view.stateName] ?? []).length} wallets listed`).join('; ') + `; ${observed} reserves observed.`);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LIMITS, judgeDays, splitServed, judgeKeeper, judgeLiveness, judgeMarket, judgeRescues, errorClass, readTwice, render } from '../check-live.ts';
+import { LIMITS, checkCover, judgeDays, splitServed, judgeKeeper, judgeLiveness, judgeMarket, judgeRescues, errorClass, readTwice, render } from '../check-live.ts';
 
 test('the bot counts as alive only with a recent record, and never when there is none', () => {
   assert.equal(judgeLiveness(1000, 950).ok, true);
@@ -101,4 +101,22 @@ test('entries: only the wallets the keeper is responsible for are counted, and t
   assert.match(skipped.reason, /1 entries, the shortest has 85\.0 days left \(minimum 30\); 2 armed records on pools the keeper does not serve were not counted, because the keeper does not extend them/);
   assert.match(judgeDays(readings, undefined, 1).reason, /1 armed record on pools the keeper does not serve was not counted, because the keeper does not extend it/);
   assert.doesNotMatch(judgeDays(readings).reason, /not counted/);
+});
+
+test('the cover check passes with no second cover and with no queue, and fails on a queue that stood longer than 150 plus 60 ledgers', async () => {
+  const BACKSTOP = 'CAX5Q5SMHLT264TJ3BEAPCIU7XMQ53RZBHLN7XRVK25VW5DFVTYZFLSD';
+  const POOL = 'CAZ73SIAPU3O5Y4TYLLRBBJFYUPFBS5BTFSYTZKGYKNZNEHMKUPD5SGH';
+  const WHO = 'GDMBBYAQRZYWNH6TW6LAY4DRLFTJLY2652PRQXLTM6LVUHVOTM52RAQE';
+  const chainWith = (queued: bigint, lastChange: number | undefined) => ({
+    latestLedger: async () => 5_000,
+    read: async (_c: string, fn: string) => (fn === 'pool_data' ? { shares: 2_000_000_000n, q4w_pct: 0n } : { shares: 1_000_000_000n, q4w: queued > 0n ? [{ amount: queued, exp: 1 }] : [] }),
+    server: { getLedgerEntries: async () => ({ entries: lastChange === undefined ? [] : [{ lastModifiedLedgerSeq: lastChange }] }) },
+  });
+  const ctx = (practiceControls: unknown, queued = 0n, lastChange: number | undefined = undefined) => ({ chain: chainWith(queued, lastChange), manifest: { practiceControls }, stacks: [{ id: 'stack2', backstop: BACKSTOP, pool: POOL }], views: [], latest: 5_000 }) as never;
+  assert.equal((await checkCover(ctx(undefined))).ok, true);
+  assert.equal((await checkCover(ctx({ cover2: WHO }))).ok, true);
+  assert.equal((await checkCover(ctx({ cover2: WHO }, 8n, 5_000 - 200))).ok, true);
+  const stuck = await checkCover(ctx({ cover2: WHO }, 8n, 5_000 - 211));
+  assert.equal(stuck.ok, false);
+  assert.match(stuck.reason, /has stood 211 ledgers \(limit 210\)/);
 });

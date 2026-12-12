@@ -5,31 +5,16 @@
 // limit from the chain. The state shown is read from the chain by this page, as everything else is.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ALARM_3_SHORT, PRACTICE_LIMITS, exitCauseText, judgeJump, ledgersText, judgeRestore, readExits, readMoveFacts } from '@astro/chain';
-import type { MoveFacts } from '@astro/chain';
+import type { MoveFacts, Said } from '@astro/chain';
 import { appConfig } from '../../lib/config.ts';
+import { CoverPanel } from './CoverPanel.tsx';
+import { post } from './practiceCalls.ts';
 import { makeChain, stack1, stackIds, txUrl } from '../../lib/client.ts';
 import type { StackId } from '../../lib/client.ts';
 
 type Facts = MoveFacts & { price: bigint | undefined; reference: bigint | undefined; displaced: bigint };
-interface Said {
-  ok: boolean;
-  what: string;
-  hash?: string;
-  limit?: string;
-  pending?: boolean;
-}
-
 /** Prices carry 14 decimals. */
 const priceOf = (value: bigint | undefined): string => (value === undefined ? 'not read' : (Number(value) / 1e14).toFixed(5));
-
-async function post(path: string, body?: unknown): Promise<Said> {
-  try {
-    const response = await fetch(path, { method: 'POST', cache: 'no-store', ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-    return (await response.json()) as Said;
-  } catch {
-    return { ok: false, what: 'The site could not be reached. Nothing was changed. Try again.' };
-  }
-}
 
 export interface PracticePanelProps {
   /** The wallet that gets practice funds, and whose exit is watched. */
@@ -42,7 +27,12 @@ export interface PracticePanelProps {
   onWatch?: () => void;
 }
 
-export function PracticePanel({ address, stack, alarm, onWatch }: PracticePanelProps) {
+/** The practice controls of Stack 1: the price of the practice market. Stack 2 has its own, the second cover (CoverPanel). */
+export function PracticePanel(props: PracticePanelProps) {
+  return props.stack === 'stack2' && appConfig.practiceControls?.cover2 !== undefined ? <CoverPanel {...props} /> : <PricePanel {...props} />;
+}
+
+function PricePanel({ address, stack, alarm, onWatch }: PracticePanelProps) {
   const controls = appConfig.practiceControls;
   const [facts, setFacts] = useState<Facts | undefined>();
   const [problem, setProblem] = useState('');

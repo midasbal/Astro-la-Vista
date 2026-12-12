@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ALARM_3_NOTE, ALARM_6_NOTE, STACK_LABELS, fmt, unservedRunText } from '@astro/chain';
+import { ALARM_2_NOTE, ALARM_3_NOTE, ALARM_6_NOTE, STACK_LABELS, fmt, unservedRunText } from '@astro/chain';
 import { backstopDetails, backstopSentence, readLastExit, readPoolStatus } from '@astro/wallet';
 import type { PoolStatus } from '@astro/wallet';
 import { explorerUrl, makeChain, poolRead, stackIds } from '../../../lib/client.ts';
@@ -84,6 +84,7 @@ export function StatusClient({ address, initialStack }: { address: string; initi
               <span aria-hidden="true" className={alarm === 0 ? 'light quiet' : 'light on'}>●</span> {alarm === 0 ? 'Quiet' : `Alarm ${alarm} is on`}: {status.alarmText}
             </p>
           )}
+          {alarm === 2 && <p>{ALARM_2_NOTE}</p>}
           {alarm === 3 && <p>{ALARM_3_NOTE}</p>}
           {alarm === 6 && <p>{ALARM_6_NOTE}</p>}
           {lastExit !== undefined && <p>{lastExit}</p>}

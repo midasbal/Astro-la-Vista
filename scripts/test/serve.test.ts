@@ -28,6 +28,13 @@ test('the keeper child gets its directories and the network, and no other settin
   assert.deepEqual(env, { HOME: '/data/state/keeper', SECRETS_DIR: '/data/keys', KEEPER_STATE_DIR: '/data/state/keeper', STELLAR_RPC_URLS: 'https://rpc.example,https://rpc2.example', FRIENDBOT_URL: 'https://friendbot.stellar.org', PATH: '/bin' });
 });
 
+test('the keeper child gets the second cover key when the service has it, and still no other secret', () => {
+  const config = loadConfig({ BOT_STATE_DIR: '/data/state', BOT_SECRETS_DIR: '/data/keys' });
+  assert.equal(keeperEnv(config, { PATH: '/bin', COVER2_SECRET: 'SX', RAILWAY_TOKEN: 'y' })['COVER2_SECRET'], 'SX');
+  assert.equal(keeperEnv(config, { PATH: '/bin', RAILWAY_TOKEN: 'y' })['COVER2_SECRET'], undefined);
+  assert.equal(keeperEnv(config, { PATH: '/bin', COVER2_SECRET: 'SX', RAILWAY_TOKEN: 'y' })['RAILWAY_TOKEN'], undefined);
+});
+
 test('--help prints the usage and exits 0; an unknown option exits 1 with one line; --check makes the keys and prints only public keys', () => {
   const dir = scratch();
   const run = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [fileURLToPath(new URL('../serve.ts', import.meta.url)), ...args], { encoding: 'utf8', cwd: fileURLToPath(new URL('../..', import.meta.url)), env: { PATH: process.env.PATH ?? '', ...env } });

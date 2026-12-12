@@ -5,17 +5,19 @@
 //
 // The checks (thresholds are the constants in LIMITS):
 //   1. bot alive      the observer's record of one reserve of the practice pool, which the bot writes every 5 minutes (anyone can, so it is a
-//                     sign of life, and check 6 is the proof that it acts), is at most 120 ledgers old (about 10 minutes)
+//                     sign of life, and check 7 is the proof that it acts), is at most 120 ledgers old (about 10 minutes)
 //   2. keeper         every reserve of every pool we watch has been observed in the last 1,200 ledgers (about 100 minutes)
 //   3. practice market the practice market is not stuck away from the reference price (a jump that was never put back)
 //   4. deployer       the public deployer account (it signs every new wallet) exists and is exactly as friendbot made it: master weight 1, no other
 //                     signer, thresholds 0, no flags (its balance is only reported; a payer pays the fees)
-//   5. entries        every entry our stacks depend on is there and has at least 30 days left
-//   6. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it);
+//   5. cover          a queue of the second cover (alarm 2 for judges on Stack 2) has not stood longer than 210 ledgers (about 17 minutes): the service
+//                     puts it back after 150, so a longer one means the service and the keeper both failed. No queue is the normal state
+//   6. entries        every entry our stacks depend on is there and has at least 30 days left
+//   7. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it);
 //                     every run of Stack 2 is looked at, and a wallet with a position on a run that is not served fails at once, named
 // Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URLS (comma separated, first is primary) or STELLAR_RPC_URL; default the public testnet endpoint
 import { Networks } from '@stellar/stellar-sdk';
-import { HEALTH_LIMITS, READER_ADDRESS, isTransportFailure, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
+import { HEALTH_LIMITS, READER_ADDRESS, isTransportFailure, judgeCover, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readCoverFacts, coverTargetOf, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
 import type { Check, StackConfig } from '@astro/chain';
 import { DirectChain, mapLimit, scanArmed, withRetry } from '@astro/sender';
 import type { WalletRef } from '@astro/sender';
@@ -133,6 +135,16 @@ async function checkLiveness(ctx: Context): Promise<Check> {
 
 async function checkKeeper(ctx: Context): Promise<Check> {
   return judgeKeeper(ctx.latest, await readKeeperReadings(ctx.chain, ctx.stacks));
+}
+
+export async function checkCover(ctx: Context): Promise<Check> {
+  const cover2 = ctx.manifest.practiceControls?.cover2;
+  if (cover2 === undefined) return pass('cover', 'no second cover is set up');
+  const two = ctx.stacks.find((stack) => stack.id === 'stack2');
+  const target = two === undefined ? undefined : coverTargetOf(two, cover2);
+  if (target === undefined) return fail('cover', 'the second cover is recorded but Stack 2 has no default pool');
+  const verdict = judgeCover(await readCoverFacts(ctx.chain, target, { pulls: false }));
+  return verdict.ok ? pass('cover', verdict.text) : fail('cover', verdict.reason);
 }
 
 async function checkMarket(ctx: Context): Promise<Check> {
@@ -283,6 +295,7 @@ export async function runChecks(rpcUrls: string | readonly string[]): Promise<Ch
   checks.push(await attempt('keeper', () => checkKeeper(ctx)));
   checks.push(await attempt('practice market', () => checkMarket(ctx)));
   checks.push(await attempt('deployer', async () => judgeDeployer(await readDeployerFacts(chain))));
+  checks.push(await attempt('cover', () => checkCover(ctx)));
   let wallets: Map<string, WalletRef[]> | undefined;
   try {
     wallets = await armedWallets(ctx);

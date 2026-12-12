@@ -45,7 +45,7 @@ export function verdictText(verdict: number): string {
 
 /** What an exit was for, one clause per alarm number, for the sentence that names the cause of an exit. */
 const EXIT_CAUSES: Readonly<Record<number, string>> = {
-  2: "the pool's backstop cover was leaving or had shrunk a lot",
+  2: "the pool's insurance cover (the backstop) was leaving or had shrunk a lot",
   3: 'the price feed gave no price',
   4: 'a watched price had moved outside its limits',
   5: "the pool's price differed from the independent price feed",
@@ -76,3 +76,6 @@ export const ALARM_6_NOTE = 'Alarm 6 can be a leftover record after an auction. 
 /** The status page's sentence for a wallet armed on a run our bot does not serve. */
 export const unservedRunText = (run: number): string =>
   `This wallet is armed on run ${run} of Stack 2. Our exit bot does not watch that pool, so we will not send the exit for you. If an alarm goes on, anyone can still send the exit with any Stellar tool; no key of yours is needed, and the policy only lets them move your funds back into your own wallet.`;
+
+/** What alarm 2 means, in plain words, where the cover is pulled and where an alarm 2 is shown. */
+export const ALARM_2_NOTE = "Alarm 2 means the pool's insurance cover (the backstop) is leaving, so suppliers would carry more of any loss.";

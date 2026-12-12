@@ -17,7 +17,7 @@
 import { accessSync, constants, lchownSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadConfig, loadOrCreateKeys, loadStacks, makeLogger, reasonOf, runChild, runEvery, servable, startService } from '@astro/sender';
+import { coverGuardFor, loadConfig, loadOrCreateKeys, loadStacks, makeLogger, reasonOf, runChild, runEvery, servable, startService } from '@astro/sender';
 import type { ChildResult, Logger, SenderConfig } from '@astro/sender';
 import { describeSummary, parseSummary } from './lib/keeper-summary.ts';
 import { ensureKey } from './lib/keys.ts';
@@ -132,6 +132,10 @@ function isAlive(pid: number): boolean {
   }
 }
 
+/** The stuck-queue loop looks at the chain this often (about 5 ledgers short of a minute), the first time shortly after the start. */
+export const COVER_EVERY_MS = 55_000;
+export const COVER_FIRST_MS = 20_000;
+
 /** What is kept of the keeper's words: its last line of the fixed summary shape, and its last five lines to show after a failure. */
 export const KEEPER_CAPTURE = { match: /^summary reserves=/, tail: 5 } as const;
 
@@ -153,6 +157,8 @@ export function logKeeperPass(logger: Logger, result: ChildResult): void {
 export function keeperEnv(config: SenderConfig, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { HOME: resolve(config.keeper.stateDir), SECRETS_DIR: resolve(config.secretsDir), KEEPER_STATE_DIR: resolve(config.keeper.stateDir), STELLAR_RPC_URLS: config.rpcUrls.join(','), FRIENDBOT_URL: config.friendbotUrl };
   for (const name of ['PATH', 'TMPDIR', 'NODE_OPTIONS', 'TZ']) if (base[name] !== undefined) env[name] = base[name];
+  // the keeper's second line for the stuck-queue guard signs with the second cover's key, so that one key is passed on (and no other secret)
+  if (base['COVER2_SECRET'] !== undefined && base['COVER2_SECRET'] !== '') env['COVER2_SECRET'] = base['COVER2_SECRET'];
   return env;
 }
 
@@ -224,7 +230,17 @@ async function main(): Promise<void> {
     },
     { firstMs: config.keeper.firstSec * 1000, everyMs: config.keeper.everySec * 1000, signal: controller.signal, onError: (error) => logger.log('error', { reason: `keeper: ${reasonOf(error)}` }) },
   );
-  await Promise.all([service.run(controller.signal), keeper]);
+  // the stuck-queue guard: a queue of the second cover is put back by this service after COVER_LIMITS.maxStanding ledgers. Without
+  // COVER2_SECRET it says so once and goes on without the loop (the keeper's pass is then the only guard, and check-live says when that fails).
+  const guard = coverGuardFor(
+    loadStacks(config.stacksFile) as never,
+    service.chain,
+    process.env,
+    (reason, extra) => logger.log('cover', { reason, ...extra }),
+    (reason) => logger.log('cover', { reason }),
+  );
+  const cover = guard === undefined ? Promise.resolve() : runEvery(async () => void (await guard.tick()), { firstMs: COVER_FIRST_MS, everyMs: COVER_EVERY_MS, signal: controller.signal, onError: (error) => logger.log('error', { reason: `cover: ${reasonOf(error)}` }) });
+  await Promise.all([service.run(controller.signal), keeper, cover]);
 }
 
 if (import.meta.main) {

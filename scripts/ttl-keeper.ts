@@ -21,6 +21,7 @@
 //   which is for Midas to give.
 //   --probe-max   finds the longest extension the network really accepts, by trying it on the practice market.
 import { Address, Asset, Operation, xdr } from '@stellar/stellar-sdk';
+import { userBalanceKey } from '@astro/chain';
 import { ensureFunded } from './lib/accounts.ts';
 import { ensureKey } from './lib/keys.ts';
 import { Chain, SimulationError, addr, persistentKey, sym, u32, instanceKey, codeKey } from './lib/chain.ts';
@@ -338,6 +339,10 @@ export async function collect(chain: Chain, manifest: Manifest, source: string, 
     }
     await addWalletRecords(chain, items, view, source, view.name === 'stack 1' ? stack1Wallets : stack2Wallets, ids, code);
   }
+  // the second cover's own record in our backstop (the queue and dequeue of the practice panel read and write it)
+  const cover2 = manifest.practiceControls?.cover2;
+  const defaultRun = stack2?.pools.find((pool) => pool.run === stack2.run);
+  if (cover2 !== undefined && stack2 !== undefined && defaultRun !== undefined) items.add('stack 2: second cover balance in the backstop', userBalanceKey({ backstop: stack2.blend.backstop, pool: defaultRun.id, who: cover2 }));
   return items.all();
 }
 

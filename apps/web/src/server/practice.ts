@@ -1,6 +1,6 @@
 // The server side of the practice controls. Only the route files under app/api/practice import this file, and nothing else in the app
-// does, so the two practice keys (JUMPER_SECRET, DISPENSER_SECRET: environment variables of the hosting service, testnet practice
-// accounts that hold practice money only) cannot reach any page or client file. check-bundle fails the build if a client chunk
+// does, so the three practice keys (JUMPER_SECRET, DISPENSER_SECRET, COVER2_SECRET: environment variables of the hosting service, testnet
+// practice accounts that hold practice money only; COVER2 has no authority over anything, only its own backstop shares in our pool) cannot reach any page or client file. check-bundle fails the build if a client chunk
 // ever holds anything shaped like a secret key.
 //
 // Every limit comes from the chain (see packages/chain/src/practice.ts), never from memory of this process: an instance that has just
@@ -13,6 +13,11 @@ import type { xdr } from '@stellar/stellar-sdk';
 import {
   Chain,
   FailedOnChain,
+  coverCall,
+  coverTargetOf,
+  judgePull,
+  judgeReplace,
+  readCoverFacts,
   GUARD_LIMITS,
   PRACTICE_LIMITS,
   TtlCache,
@@ -30,7 +35,7 @@ import {
   rpcUrlsFrom,
   testnetNetwork,
 } from '@astro/chain';
-import type { DripKind, StackConfig, Verdict } from '@astro/chain';
+import type { CoverAction, CoverFacts, DripKind, StackConfig, Verdict } from '@astro/chain';
 import { readRuleZero } from '@astro/wallet';
 import { appConfig } from '../lib/config';
 
@@ -62,9 +67,9 @@ class Busy extends Error {}
 const serverChain = (): Chain => new Chain(testnetNetwork(rpcUrlsFrom(process.env)), { log: () => undefined });
 
 /** The practice key named by `variable`, only if it is the account the deployment record names. A missing or wrong key means the controls are off. */
-function signer(variable: 'JUMPER_SECRET' | 'DISPENSER_SECRET'): Keypair | undefined {
+function signer(variable: 'JUMPER_SECRET' | 'DISPENSER_SECRET' | 'COVER2_SECRET'): Keypair | undefined {
   const text = process.env[variable]?.trim();
-  const expected = appConfig.practiceControls?.[variable === 'JUMPER_SECRET' ? 'jumper' : 'dispenser'];
+  const expected = appConfig.practiceControls?.[variable === 'JUMPER_SECRET' ? 'jumper' : variable === 'DISPENSER_SECRET' ? 'dispenser' : 'cover2'];
   if (!text || !expected || !StrKey.isValidEd25519SecretSeed(text)) return undefined;
   const key = Keypair.fromSecret(text);
   return key.publicKey() === expected ? key : undefined;
@@ -129,6 +134,40 @@ async function move(route: 'jump' | 'restore'): Promise<PracticeReply> {
   }
 }
 
+/**
+ * Pull the second cover (queue its own backstop shares) or put it back (dequeue them). cover2 is an ordinary account: the call is
+ * fixed in code (`coverCall`: its own shares, the default run's pool, an amount read from the chain), and nothing in the request decides
+ * it beyond which of the two routes was called. Same shape as the price moves: the cheapest refusals first, one fresh read, the send.
+ */
+async function cover(route: CoverAction): Promise<PracticeReply> {
+  const key = signer('COVER2_SECRET');
+  const two = allStacks().find((s) => s.id === 'stack2');
+  const target = key !== undefined && two !== undefined ? coverTargetOf(two, key.publicKey()) : undefined;
+  if (key === undefined || target === undefined) return off();
+  const chain = serverChain();
+  let facts: CoverFacts | undefined;
+  const gate = await refusalGate(refusals, route, now, GUARD_LIMITS.refusalMs, async () => {
+    try {
+      facts = await readCoverFacts(chain, target, { pulls: route === 'pull' });
+    } catch {
+      return { refusal: unreadable(), remember: false };
+    }
+    const verdict = route === 'pull' ? judgePull(facts) : judgeReplace(facts);
+    if (!verdict.ok) return { refusal: refusal(verdict), remember: true };
+    return 'proceed';
+  });
+  if (gate !== 'proceed' || facts === undefined) return gate === 'proceed' ? unreadable() : gate.refusal;
+  try {
+    const call = coverCall(route, target, facts);
+    return await send(chain, key, call.contract, call.fn, call.args, route === 'pull' ? 'The cover was pulled' : 'The cover was put back');
+  } finally {
+    refusals.delete('pull');
+    refusals.delete('replace');
+  }
+}
+
+export const pull = (): Promise<PracticeReply> => cover('pull');
+export const replace = (): Promise<PracticeReply> => cover('replace');
 export const jump = (): Promise<PracticeReply> => move('jump');
 export const restore = (): Promise<PracticeReply> => move('restore');
 

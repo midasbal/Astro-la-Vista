@@ -26,7 +26,7 @@ export interface AppConfig {
   build: BuildInfo;
   stacks: StackConfig[];
   /** The two practice accounts the site's server signs with: public keys only, so the page can read their state from the chain. */
-  practiceControls?: { jumper: string; dispenser: string };
+  practiceControls?: { jumper: string; dispenser: string; cover2?: string };
 }
 
 /** Token symbol to contract address, copied entry by entry; anything that is not a contract address stops the build. */
@@ -152,7 +152,7 @@ export function buildAppConfig(manifest: Manifest, build: BuildInfo): AppConfig 
   if (controls !== undefined) {
     for (const [name, key] of Object.entries(controls)) if (!StrKey.isValidEd25519PublicKey(key)) throw new UserError(`The practice account ${name} in the deployment record is not a public account key.`);
   }
-  return { network: { name: manifest.network, passphrase: manifest.passphrase, rpc: RPC_URL, rpcs: [...DEFAULT_RPC_URLS] }, ...(controls !== undefined ? { practiceControls: { jumper: controls.jumper, dispenser: controls.dispenser } } : {}), build, stacks };
+  return { network: { name: manifest.network, passphrase: manifest.passphrase, rpc: RPC_URL, rpcs: [...DEFAULT_RPC_URLS] }, ...(controls !== undefined ? { practiceControls: { jumper: controls.jumper, dispenser: controls.dispenser, ...(controls.cover2 !== undefined ? { cover2: controls.cover2 } : {}) } } : {}), build, stacks };
 }
 
 export function main(argv: string[]): void {

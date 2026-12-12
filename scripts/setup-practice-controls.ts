@@ -22,7 +22,7 @@ const UNIT = 10_000_000n;
 export const TARGETS = { jumperQusd: 2_000n, dispenserPusd: 2_000_000n, dispenserXlm: 6_000 } as const;
 
 /** Reads a `.secret` file (one key and a newline) or makes it, mode 600. Returns the keypair; the secret itself never leaves this function except in the file. */
-export function ensureSecretFile(dir: string, name: 'jumper' | 'dispenser'): { keypair: Keypair; created: boolean } {
+export function ensureSecretFile(dir: string, name: 'jumper' | 'dispenser' | 'cover2'): { keypair: Keypair; created: boolean } {
   const path = join(dir, `${name}.secret`);
   if (existsSync(path)) {
     const mode = statSync(path).mode & 0o777;
@@ -35,7 +35,7 @@ export function ensureSecretFile(dir: string, name: 'jumper' | 'dispenser'): { k
 }
 
 /** A classic account holds a practice token only through a trustline; the asset must be the operator's, and its contract id the manifest's. */
-async function ensureTrust(chain: Chain, account: Keypair, operator: Keypair, symbol: string, contract: string): Promise<void> {
+export async function ensureTrust(chain: Chain, account: Keypair, operator: Keypair, symbol: string, contract: string): Promise<void> {
   const asset = new Asset(symbol, operator.publicKey());
   if (asset.contractId(chain.network.passphrase) !== contract) throw new UserError(`${symbol} is not issued by the operator: its contract id differs from the manifest's.`);
   const key = xdr.LedgerKey.trustline(new xdr.LedgerKeyTrustLine({ accountId: account.xdrAccountId(), asset: asset.toTrustLineXDRObject() }));
@@ -62,7 +62,7 @@ async function main(): Promise<void> {
   }
 
   step('Recording the two public keys in the deployment record');
-  manifest.practiceControls = { jumper: jumper.keypair.publicKey(), dispenser: dispenser.keypair.publicKey() };
+  manifest.practiceControls = { ...manifest.practiceControls, jumper: jumper.keypair.publicKey(), dispenser: dispenser.keypair.publicKey() };
   say(writeManifest(manifest) ? '  deployments/testnet.json updated (public keys only)' : '  deployments/testnet.json already has them');
 
   step('Practice QUSD for the jumper (issued by our operator; the jumper needs trustlines for QUSD and PRAC)');

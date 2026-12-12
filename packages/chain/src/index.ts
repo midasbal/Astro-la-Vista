@@ -7,6 +7,8 @@ export * from './network.ts';
 export * from './rpc.ts';
 export * from './health.ts';
 export * from './practice.ts';
+export * from './cover.ts';
+export * from './reply.ts';
 export * from './scval.ts';
 export * from './chain.ts';
 export * from './format.ts';
