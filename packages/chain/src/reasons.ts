@@ -42,3 +42,37 @@ export function verdictText(verdict: number): string {
   if (verdict === 0) return 'The policy would accept this call. That is not a promise that the transaction will succeed.';
   return POLICY_ERRORS[verdict]?.text ?? `Unknown policy error number ${verdict}.`;
 }
+
+/** What an exit was for, one clause per alarm number, for the sentence that names the cause of an exit. */
+const EXIT_CAUSES: Readonly<Record<number, string>> = {
+  2: "the pool's backstop cover was leaving or had shrunk a lot",
+  3: 'the price feed gave no price',
+  4: 'a watched price had moved outside its limits',
+  5: "the pool's price differed from the independent price feed",
+  6: 'bad debt that the pool may pass on to suppliers had been seen',
+  7: 'suppliers in this pool had lost value',
+};
+
+/** "Exited at ledger 123 under alarm 3: the price feed gave no price." The alarm number is the one the policy recorded in its exit event. */
+export function exitCauseText(ledger: number, alarm: number): string {
+  if (!(alarm > 0)) return `Exited at ledger ${ledger}. The exit did not record an alarm number.`;
+  const cause = EXIT_CAUSES[alarm];
+  return cause === undefined ? `Exited at ledger ${ledger} under alarm ${alarm}.` : `Exited at ledger ${ledger} under alarm ${alarm}: ${cause}.`;
+}
+
+/**
+ * Why alarm 3 exists, said plainly where it is explained. A large legitimate price move can leave the price feed without a price for a
+ * round; that is deliberate, because a price nobody can use is treated as danger, and an exit only ever moves funds back to the owner.
+ */
+export const ALARM_3_NOTE =
+  "A large, legitimate price move can leave the price feed without a price for a round. That sets off alarm 3 and can lead to an exit. This is deliberate: a price nobody can use is treated as danger, and an exit only ever moves your funds back into your own wallet.";
+
+/** A short form of the same for a place with little room. */
+export const ALARM_3_SHORT = 'A big price move can leave the feed without a price for a round; that sets off alarm 3 and can lead to an exit. It is deliberate: an unusable price counts as danger, and an exit only moves funds back to your wallet.';
+
+/** Alarm 6 can outlive the thing it reports: the record of a bad debt stays until the next observation. */
+export const ALARM_6_NOTE = 'Alarm 6 can be a leftover record after an auction. Our bot observes the pool and reads the alarm again before it moves anyone.';
+
+/** The status page's sentence for a wallet armed on a run our bot does not serve. */
+export const unservedRunText = (run: number): string =>
+  `This wallet is armed on run ${run} of Stack 2. Our exit bot does not watch that pool, so we will not send the exit for you. If an alarm goes on, anyone can still send the exit with any Stellar tool; no key of yours is needed, and the policy only lets them move your funds back into your own wallet.`;

@@ -14,6 +14,16 @@ export const deployerKeypair = (): Keypair => Keypair.fromRawEd25519Seed(hash(ne
 /** Its address, pinned: a test recomputes it from the seed text. */
 export const DEPLOYER_ADDRESS = 'GBGYJFZTHJHLVZQ7FWUVU4BV5AREFA4VDX3GIMP7KGXEYKGTOWET6LZK';
 
+/**
+ * Deployers that wallets were made under before the current one, newest first: addresses only, nothing is signed with them. Empty today.
+ * When the current deployer has to be replaced (it was taken over so that its key can no longer sign), its address goes to the front of
+ * this list and the two constants above change; wallets made under it keep signing in.
+ */
+export const EARLIER_DEPLOYERS: readonly string[] = [];
+
+/** Every deployer a wallet may have been made under, the current one first. New wallets are always made under the first. */
+export const DEPLOYERS: readonly string[] = [DEPLOYER_ADDRESS, ...EARLIER_DEPLOYERS];
+
 export const walletSalt = (credentialId: Uint8Array): Uint8Array => hash(credentialId);
 
 /** The contract id of a contract created by `deployer` with `salt` on the network with `passphrase`. */
@@ -31,4 +41,10 @@ export function contractIdFor(passphrase: string, deployer: string, salt: Uint8A
 export function walletAddress(passphrase: string, credentialId: Uint8Array): string {
   if (credentialId.length === 0) throw new Error('A credential id is needed to derive an address.');
   return contractIdFor(passphrase, DEPLOYER_ADDRESS, walletSalt(credentialId));
+}
+
+/** The address a credential id derives to under each deployer, in the order of `deployers` (the current one first). */
+export function walletAddresses(passphrase: string, credentialId: Uint8Array, deployers: readonly string[] = DEPLOYERS): string[] {
+  if (credentialId.length === 0) throw new Error('A credential id is needed to derive an address.');
+  return deployers.map((deployer) => contractIdFor(passphrase, deployer, walletSalt(credentialId)));
 }

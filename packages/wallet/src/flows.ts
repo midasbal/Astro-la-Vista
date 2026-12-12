@@ -1,7 +1,7 @@
 // The browser flows as plain functions over a chain, a fee source and a signer, so the page and the Node test run the very same code:
 // deploy a wallet, resolve a sign-in, fund a wallet, prepare a payment. Each stays inside the fee ceiling of the library's `basic` flow.
 import { StrKey } from '@stellar/stellar-sdk';
-import { DEPLOYER_ADDRESS, UserError, addr, i128, standardRestore, walletAddress } from '@astro/chain';
+import { DEPLOYER_ADDRESS, DEPLOYERS, UserError, addr, i128, standardRestore, walletAddress, walletAddresses } from '@astro/chain';
 import type { Chain, TxResult, TxSource } from '@astro/chain';
 import { verifyAssertion, assertionProblems } from './assertion.ts';
 import type { Assertion } from './assertion.ts';
@@ -27,6 +27,8 @@ export interface FlowEnv {
 export interface ReadEnv {
   chain: Chain;
   viewer?: string;
+  /** The deployers wallets may have been made under, the current one first (the library's list unless a test names its own). */
+  deployers?: readonly string[];
 }
 
 /** Lumens typed by a person ("1", "0.5", "12.3456789") as stroops. Only plain decimals with at most 7 places; anything else is refused. */
@@ -60,17 +62,42 @@ export async function deployWallet(env: FlowEnv, deployer: TxSource, signer: Pas
   return await SmartWallet.deploy(env.chain, deployer, signer, { payer: env.payer, flow: 'basic' });
 }
 
+const NO_WALLET = 'There is no wallet at this address.';
+const KEY_MISMATCH = 'The passkey does not match the wallet it points to.';
+
+/**
+ * The wallet of a credential: the address under each known deployer is tried in order, the current deployer first, and the first one
+ * where a wallet of ours exists whose rule 0 names exactly this credential is used. An address that holds something else (a contract
+ * someone else put there, a wallet with another signer) does not hide a wallet of the owner under another deployer; if no address works,
+ * the first refusal other than "no wallet" is the answer, else the answer is that there is no wallet.
+ */
+export async function findWallet(
+  env: ReadEnv,
+  credentialId: Uint8Array,
+  /** Judges the key rule 0 holds (sign-in checks the assertion against it); a wallet whose key is not accepted is a refusal like any other. */
+  accept: (publicKey: Uint8Array) => Promise<boolean> = async () => true,
+): Promise<{ address: string; verdict: Awaited<ReturnType<typeof readRuleZero>> }> {
+  const addresses = walletAddresses(env.chain.network.passphrase, credentialId, env.deployers ?? DEPLOYERS);
+  let refusal: { address: string; verdict: Awaited<ReturnType<typeof readRuleZero>> } | undefined;
+  for (const address of addresses) {
+    const verdict = await readRuleZero(env.chain, env.viewer ?? DEPLOYER_ADDRESS, address, { credentialId });
+    if (verdict.ok && (await accept(verdict.publicKey))) return { address, verdict };
+    const seen = verdict.ok ? { address, verdict: { ok: false as const, reason: KEY_MISMATCH } } : verdict.reason === NO_WALLET ? undefined : { address, verdict };
+    refusal ??= seen;
+  }
+  return refusal ?? { address: addresses[0] as string, verdict: { ok: false, reason: NO_WALLET } };
+}
+
 /**
  * Signs in: the credential the user picked derives to an address; the wallet must exist and rule 0 must name exactly that credential;
  * the assertion must verify against the public key rule 0 holds. Returns the address and the key; nothing else is trusted.
  */
 export async function resolveSignIn(env: ReadEnv, signIn: { credentialId: Uint8Array; challenge: Uint8Array; rpId: string; assertion: Assertion }): Promise<{ address: string; publicKey: Uint8Array }> {
-  const address = addressOf(env.chain, signIn.credentialId);
-  const verdict = await readRuleZero(env.chain, env.viewer ?? DEPLOYER_ADDRESS, address, { credentialId: signIn.credentialId });
-  if (!verdict.ok) throw new UserError(verdict.reason === 'There is no wallet at this address.' ? 'There is no wallet for this passkey yet. Create one first.' : verdict.reason);
+  const { address, verdict } = await findWallet(env, signIn.credentialId, (publicKey) => verifyAssertion(signIn.assertion, publicKey));
+  if (!verdict.ok) throw new UserError(verdict.reason === NO_WALLET ? 'There is no wallet for this passkey yet. Create one first.' : verdict.reason);
   const problems = await assertionProblems(signIn.assertion, { challenge: signIn.challenge, rpId: signIn.rpId });
   if (problems.length > 0) throw new UserError(`The sign-in was refused: ${problems.join('; ')}.`);
-  if (!(await verifyAssertion(signIn.assertion, verdict.publicKey))) throw new UserError('The passkey does not match the wallet it points to.');
+  if (!(await verifyAssertion(signIn.assertion, verdict.publicKey))) throw new UserError(KEY_MISMATCH);
   return { address, publicKey: verdict.publicKey };
 }
 

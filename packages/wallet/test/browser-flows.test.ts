@@ -8,7 +8,7 @@ import { checkRuleZero } from '../src/rule0.ts';
 import { signerRecord, SmartWallet } from '../src/smart-wallet.ts';
 import { MAX_FUNDING_STROOPS, Throwaway, planThrowaway, THROWAWAY_STORAGE_KEY } from '../src/throwaway.ts';
 import { start, twoTap } from '../src/twotap.ts';
-import { deployWallet, fundWallet, resolveSignIn, preparePayment } from '../src/flows.ts';
+import { deployWallet, findWallet, fundWallet, resolveSignIn, preparePayment } from '../src/flows.ts';
 import { browserSigner, createPasskey, signIn } from '../src/browser.ts';
 import { fakeBrowser } from './fakebrowser.ts';
 
@@ -296,4 +296,51 @@ test('an authorization of the throwaway that covers more than the plain transfer
   assert.throws(() => t.approve({ type: 'invokeHostFunction', func, auth: [entry(true)] } as Operation.InvokeHostFunction), /nothing under it/);
   const extra = xdr.HostFunction.hostFunctionTypeInvokeContract(call('transfer', [addr(me), addr(OTHER), i128(5n), i128(1n)]));
   assert.throws(() => t.approve({ type: 'invokeHostFunction', func: extra, auth: [entry(false)] } as Operation.InvokeHostFunction), UserError);
+});
+
+test('two deployers: a wallet made under the earlier one signs in, a new wallet goes to the current one, a squatter at the new address hides nothing', async () => {
+  const earlier = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 7)).publicKey();
+  const current = DEPLOYER_ADDRESS;
+  const deployers = [current, earlier];
+  const b = await fakeBrowser();
+  const key4 = await createPasskey(b.env);
+  const stub = stubChain();
+  const underEarlier = SmartWallet.addressFor(PASSPHRASE, earlier, key4.credentialId);
+  const underCurrent = SmartWallet.addressFor(PASSPHRASE, current, key4.credentialId);
+  assert.notEqual(underEarlier, underCurrent);
+  const result = await signIn(b.env);
+  // nothing anywhere: no wallet
+  await assert.rejects(resolveSignIn({ ...env(stub.chain), deployers }, result), /no wallet for this passkey yet/);
+  // only under the earlier deployer: found there
+  stub.exists.add(underEarlier);
+  stub.rules.set(underEarlier, ruleFor(key4.publicKey, key4.credentialId));
+  assert.equal((await resolveSignIn({ ...env(stub.chain), deployers }, result)).address, underEarlier);
+  // with one deployer in the list nothing is found there: behaviour as before the list existed
+  await assert.rejects(resolveSignIn({ ...env(stub.chain), deployers: [current] }, result), /no wallet for this passkey yet/);
+  // under both: the current one is used
+  stub.exists.add(underCurrent);
+  stub.rules.set(underCurrent, ruleFor(key4.publicKey, key4.credentialId));
+  assert.equal((await findWallet({ ...env(stub.chain), deployers }, key4.credentialId)).address, underCurrent);
+  // a wallet with another signer squatting the current address does not hide the owner's wallet under the earlier one
+  stub.rules.set(underCurrent, ruleFor(new Uint8Array(65).fill(2).map((v, i) => (i === 0 ? 4 : v)), key4.credentialId));
+  assert.equal((await resolveSignIn({ ...env(stub.chain), deployers }, result)).address, underEarlier);
+  // and when only the squatter exists, the refusal is the squatter's, in words
+  stub.exists.delete(underEarlier);
+  stub.rules.delete(underEarlier);
+  await assert.rejects(resolveSignIn({ ...env(stub.chain), deployers }, result), /does not match the wallet/);
+  // a new wallet is always made under the current deployer (the first of the list)
+  const fresh = await createPasskey(b.env);
+  const stub2 = stubChain();
+  const signer2 = browserSigner(b.env, fresh);
+  const expected = SmartWallet.addressFor(PASSPHRASE, current, fresh.credentialId);
+  const send2 = stub2.chain.send.bind(stub2.chain) as unknown as (source: TxSource, op: xdr.Operation, o: unknown) => Promise<unknown>;
+  stub2.chain.send = (async (source: TxSource, op: xdr.Operation, o: unknown) => {
+    const result = await send2(source, op, o);
+    stub2.exists.add(expected);
+    stub2.rules.set(expected, ruleFor(signer2.publicKey, signer2.credentialId));
+    return result;
+  }) as unknown as typeof stub2.chain.send;
+  const made = await deployWallet(env(stub2.chain), deployerKeypair(), signer2);
+  assert.equal(made.wallet.address, expected);
+  assert.notEqual(made.wallet.address, SmartWallet.addressFor(PASSPHRASE, earlier, fresh.credentialId));
 });

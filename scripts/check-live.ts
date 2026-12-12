@@ -45,7 +45,7 @@ const fail = (name: string, reason: string): Check => ({ name, ok: false, reason
 const isArmedRecord = (label: string): boolean => / armed record of /.test(label);
 
 /** Check 4, pure. `days` is undefined for an entry that was not found. An armed record that is not there is a disarmed wallet; one that is there must have its days. */
-export function judgeDays(readings: { label: string; days: number | undefined }[], min: number = LIMITS.minDays): Check {
+export function judgeDays(readings: { label: string; days: number | undefined }[], min: number = LIMITS.minDays, skipped: number = 0): Check {
   const name = 'entries';
   const listed = readings.length;
   readings = readings.filter((r) => r.days !== undefined || !isArmedRecord(r.label));
@@ -55,7 +55,8 @@ export function judgeDays(readings: { label: string; days: number | undefined }[
   const low = readings.filter((r) => (r.days as number) < min);
   if (low.length > 0) return fail(name, `${low.length} entries have fewer than ${min} days left (${low.slice(0, 3).map((r) => `${r.label}: ${(r.days as number).toFixed(1)}`).join('; ')})`);
   const shortest = Math.min(...readings.map((r) => r.days as number));
-  return pass(name, `${readings.length} entries, the shortest has ${shortest.toFixed(1)} days left (minimum ${min})`);
+  const left = skipped === 0 ? '' : `; ${skipped} armed record${skipped === 1 ? '' : 's'} on pools the keeper does not serve ${skipped === 1 ? 'was' : 'were'} not counted, because the keeper does not extend ${skipped === 1 ? 'it' : 'them'}`;
+  return pass(name, `${readings.length} entries, the shortest has ${shortest.toFixed(1)} days left (minimum ${min})${left}`);
 }
 
 /** What kind of failure a read was, in one word, for the failure line. */
@@ -152,12 +153,50 @@ async function armedWallets(ctx: Context): Promise<Map<string, WalletRef[]>> {
   return found;
 }
 
-async function checkDays(ctx: Context, wallets: Map<string, WalletRef[]>): Promise<Check> {
+/** Splits wallets by whether the pool they are armed on is one the keeper serves. A wallet whose rule is not installed (disarmed) stays with the kept ones: its record is simply absent. */
+export function splitServed<T>(items: { ref: T; pool: string | undefined }[], served: ReadonlySet<string>): { kept: T[]; skipped: number } {
+  const kept: T[] = [];
+  let skipped = 0;
+  for (const item of items) {
+    if (item.pool === undefined || served.has(item.pool)) kept.push(item.ref);
+    else skipped += 1;
+  }
+  return { kept, skipped };
+}
+
+/** The wallets of each stack that the keeper is responsible for (armed on a served pool, or not armed at all), and how many were left out. */
+async function keeperWallets(ctx: Context, wallets: Map<string, WalletRef[]>): Promise<{ wallets: Map<string, WalletRef[]>; skipped: number }> {
+  const out = new Map<string, WalletRef[]>();
+  let skipped = 0;
+  for (const stack of ctx.stacks) {
+    const refs = wallets.get(stack.id) ?? [];
+    if (stack.policy === undefined) {
+      out.set(stack.id, refs);
+      continue;
+    }
+    const served = new Set(servedPools(stack));
+    const items: { ref: WalletRef; pool: string | undefined }[] = [];
+    await mapLimit(refs, 8, async (ref) => {
+      const armed = await withRetry(() => ctx.chain.read<{ pool: string }>(stack.policy as string, 'armed', [addr(ref.account), u32(ref.rule)])).catch((error: unknown) => {
+        if ((error as { codes?: number[] }).codes?.includes(NOT_INSTALLED)) return undefined;
+        throw error;
+      });
+      items.push({ ref, pool: armed?.pool });
+    });
+    const split = splitServed(items, served);
+    out.set(stack.id, split.kept);
+    skipped += split.skipped;
+  }
+  return { wallets: out, skipped };
+}
+
+async function checkDays(ctx: Context, all: Map<string, WalletRef[]>): Promise<Check> {
   const viewer = READER_ADDRESS;
+  const { wallets, skipped } = await keeperWallets(ctx, all);
   const refs = (id: string) => (wallets.get(id) ?? []).map((w) => ({ account: w.account, rule: w.rule }));
   const items = await collect(ctx.chain as never, ctx.manifest, viewer, refs('stack1'), { stack1: refs('stack1'), stack2: refs('stack2') });
   const readings = await readTtls(ctx.chain as never, items);
-  return judgeDays(readings.map((r) => ({ label: r.label, days: r.liveUntil === undefined ? undefined : daysLeft(r.liveUntil, ctx.latest) })));
+  return judgeDays(readings.map((r) => ({ label: r.label, days: r.liveUntil === undefined ? undefined : daysLeft(r.liveUntil, ctx.latest) })), undefined, skipped);
 }
 
 const NOT_INSTALLED = 4;

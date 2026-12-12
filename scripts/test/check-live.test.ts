@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LIMITS, judgeDays, judgeKeeper, judgeLiveness, judgeMarket, judgeRescues, errorClass, readTwice, render } from '../check-live.ts';
+import { LIMITS, judgeDays, splitServed, judgeKeeper, judgeLiveness, judgeMarket, judgeRescues, errorClass, readTwice, render } from '../check-live.ts';
 
 test('the bot counts as alive only with a recent record, and never when there is none', () => {
   assert.equal(judgeLiveness(1000, 950).ok, true);
@@ -77,4 +77,28 @@ test('a funded wallet on a pool that no bot serves fails the rescues check at on
   assert.match(judgeRescues([], 63, [], 1, [{ wallet: 'CAAA...BBB rule 2', run: undefined, amount: '5.00' }]).reason, /on a pool that is not one of the stack's runs holds 5\.00/);
   assert.equal(judgeRescues([], 63, [], 1, []).ok, true);
   assert.equal(judgeRescues([], 63, [{ wallet: 'CAAA...BBB rule 2', kind: 'timeout' }], 1, [{ wallet: 'CDZS...4QZ rule 1', run: 1, amount: '1.00' }]).reason.includes('could not be read'), true, 'an unreadable wallet is reported first');
+});
+
+test('entries: only the wallets the keeper is responsible for are counted, and the OK line says how many were left out and why', () => {
+  const served = new Set(['POOL_A', 'POOL_B']);
+  const split = splitServed(
+    [
+      { ref: 'w1', pool: 'POOL_A' },
+      { ref: 'w2', pool: 'POOL_UNSERVED_2' },
+      { ref: 'w3', pool: 'POOL_UNSERVED_3' },
+      { ref: 'w4', pool: undefined }, // not armed any more: its record is simply absent
+      { ref: 'w5', pool: 'POOL_B' },
+    ],
+    served,
+  );
+  assert.deepEqual(split, { kept: ['w1', 'w4', 'w5'], skipped: 2 });
+  // an unserved record that is about to run out does not fail the check; the same record counted would
+  const readings = [{ label: 'x', days: 85 }];
+  const counted = judgeDays([...readings, { label: 'stack 2: armed record of CAZV rule 1', days: 20 }]);
+  assert.equal(counted.ok, false);
+  const skipped = judgeDays(readings, undefined, 2);
+  assert.equal(skipped.ok, true);
+  assert.match(skipped.reason, /1 entries, the shortest has 85\.0 days left \(minimum 30\); 2 armed records on pools the keeper does not serve were not counted, because the keeper does not extend them/);
+  assert.match(judgeDays(readings, undefined, 1).reason, /1 armed record on pools the keeper does not serve was not counted, because the keeper does not extend it/);
+  assert.doesNotMatch(judgeDays(readings).reason, /not counted/);
 });

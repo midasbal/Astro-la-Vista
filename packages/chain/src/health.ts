@@ -120,7 +120,7 @@ export async function readKeeperReadings(chain: Chain, stacks: readonly StackCon
  */
 export interface DeployerFacts {
   /** `undefined` when the account does not exist. */
-  account?: { balance: bigint; signers: number; thresholds: number[]; flags: number };
+  account?: { balance: bigint; signers: number; thresholds: number[]; flags: number; /** The extra signers themselves, when read from the chain (the restore script removes them). */ signerKeys?: SignerFact[] };
 }
 
 /** Check "deployer", pure. A low balance is a remark, never a failure: the payer pays the fees, not the deployer. */
@@ -143,6 +143,14 @@ export function judgeDeployer(facts: DeployerFacts, lowLumens: number = HEALTH_L
   return { ...pass(name, `the public deployer account is as it was made (${lumens.toLocaleString('en-US')} lumens${low_ ? `, under ${lowLumens}: worth topping up, though creating a wallet does not spend it` : ''})`), lumens, low: low_ };
 }
 
+/** One extra signer of the account: its kind and its 32 bytes (a signed-payload signer is only named: the restore script does not remove it). */
+export interface SignerFact {
+  kind: 'ed25519' | 'preAuthTx' | 'hashX' | 'signedPayload';
+  bytes: Uint8Array;
+}
+
+const signerKind = (type: string): SignerFact['kind'] => (type === 'signerKeyTypeEd25519' ? 'ed25519' : type === 'signerKeyTypePreAuthTx' ? 'preAuthTx' : type === 'signerKeyTypeHashX' ? 'hashX' : 'signedPayload');
+
 /** The deployer account's facts, from one ledger entry read. */
 export async function readDeployerFacts(chain: Chain, address: string = DEPLOYER_ADDRESS): Promise<DeployerFacts> {
   const key = xdrTypes.LedgerKey.account(new xdrTypes.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() }));
@@ -150,7 +158,7 @@ export async function readDeployerFacts(chain: Chain, address: string = DEPLOYER
   if (found === undefined) return {};
   if (found.value.type !== 'account') throw new Error('The deployer address holds something that is not an account.');
   const account = found.value.account;
-  return { account: { balance: BigInt(account.balance), signers: account.signers.length, thresholds: bytesOf(account.thresholds), flags: Number(account.flags) } };
+  return { account: { balance: BigInt(account.balance), signers: account.signers.length, thresholds: bytesOf(account.thresholds), flags: Number(account.flags), signerKeys: account.signers.map((signer): SignerFact => ({ kind: signerKind(signer.key.type), bytes: signer.key.type === 'signerKeyTypeEd25519SignedPayload' ? new Uint8Array() : signer.key.value.toBytes() })) } };
 }
 
 /** The bytes of a value the SDK gives as a buffer, a byte array, a wrapper with a `value`, or a hex string. */

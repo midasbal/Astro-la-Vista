@@ -1,7 +1,7 @@
-// Whose messages are on the screen. Each action of the pool panel (arm, re-arm, disarm, withdraw) owns its own messages: starting one
+// Whose messages are on the screen. Each action of the pool panel (arm, re-arm, disarm, withdraw, exit now) owns its own messages: starting one
 // action hides what another said, and the result of the last action that finished is one line that belongs to it alone.
 
-export type ActionName = 'arm' | 'rearm' | 'disarm' | 'withdraw';
+export type ActionName = 'arm' | 'rearm' | 'disarm' | 'withdraw' | 'exit';
 
 export interface Messages {
   /** The action whose lines, ready sentence and result are shown. */
@@ -32,6 +32,7 @@ const DONE: Readonly<Record<ActionName, string>> = {
   rearm: 'Re-armed.',
   disarm: 'Disarmed: the exit rule is removed. Your passkey rule stays.',
   withdraw: 'Withdrawn to your wallet.',
+  exit: 'A round of Exit now went through: funds are back in your wallet.',
 };
 
 /** The one line for the result of the last action. */

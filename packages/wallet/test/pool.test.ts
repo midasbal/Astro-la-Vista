@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Keypair, StrKey, scValToNative, type xdr } from '@stellar/stellar-sdk';
+import { Keypair, StrKey, nativeToScVal, scValToNative, xdr as xdrValues, type xdr } from '@stellar/stellar-sdk';
 import { KNOWN, SimulationError, fmt } from '@astro/chain';
 import type { Chain, StackConfig, TxSource } from '@astro/chain';
-import { LEVELS, ownerMax, backstopWarning, defaultSymbol, observeReserves, planArming, planWithdraw, policyRefusal, prepareArming, prepareDisarm, prepareRearm, prepareRemoval, prepareWithdraw, readPoolStatus, readRule, reserveAsset, suppliedSymbols } from '../src/pool.ts';
+import { EXIT_DUST, EXIT_MAX_ROUNDS, LEVELS, readLastExit, nextExitRound, ownerMax, backstopWarning, defaultSymbol, observeReserves, planArming, planWithdraw, policyRefusal, prepareArming, prepareDisarm, prepareRearm, prepareRemoval, prepareWithdraw, readPoolStatus, readRule, reserveAsset, suppliedSymbols } from '../src/pool.ts';
 import type { PoolEnv } from '../src/pool.ts';
 import { parseAmount } from '../src/flows.ts';
 import { backstopDetails, backstopSentence, overMaxText, priceNote } from '../src/pool.ts';
@@ -362,4 +362,88 @@ test('a stack whose prices come from our own feed says so once; any other stack 
   const { env } = make(w);
   assert.equal((await readPoolStatus({ ...env, stack: { ...stack1, adapter: c(50) } }, WALLET)).priceNote !== undefined, true);
   assert.equal((await readPoolStatus(env, WALLET)).priceNote, undefined);
+});
+
+test('Exit now: rounds take the owner maximum each time until under the dust line, and it never disarms anything', async () => {
+  const w = world();
+  w.supply.set(0, 1500n * UNIT);
+  const { env, prepared } = make(w);
+  let round = 1;
+  let took: { amount: bigint; symbol: string } | undefined;
+  const lines: string[] = [];
+  for (; round < 20; round++) {
+    const next = await nextExitRound(env, WALLET, round, took);
+    lines.push(next.line);
+    if (next.kind !== 'take') {
+      assert.equal(next.kind, 'done');
+      break;
+    }
+    assert.equal(next.plan.amount, next.plan.max);
+    // what the withdrawal does to the position (the pool's room stays as it is in this world)
+    w.supply.set(0, (w.supply.get(0) ?? 0n) - next.plan.amount);
+    took = { amount: next.plan.amount, symbol: next.plan.symbol };
+  }
+  assert.ok(round >= 3, `several rounds (${round})`);
+  assert.match(lines[0] as string, /^Round 1: taking out .* of 1,?500\.0000 XLM\./);
+  assert.match(lines[1] as string, /^Round 1: .* XLM back in your wallet\. One more prompt to take the rest\. Round 2: taking out/);
+  assert.match(lines[lines.length - 1] as string, /Nothing is left in this pool\./);
+  assert.equal(prepared.length, 0, 'planning sends and disarms nothing');
+});
+
+test('Exit now: a remainder under the dust line ends it, one at the line is another round', async () => {
+  const w = world();
+  w.supply.set(0, 600n * UNIT);
+  const { env } = make(w);
+  const first = await nextExitRound(env, WALLET, 1);
+  assert.equal(first.kind, 'take');
+  const room = first.kind === 'take' ? first.plan.max : 0n;
+  w.supply.set(0, room + EXIT_DUST - 1n);
+  const under = await nextExitRound(env, WALLET, 1);
+  assert.equal(under.kind, 'take');
+  w.supply.set(0, EXIT_DUST - 1n);
+  assert.equal((await nextExitRound(env, WALLET, 2, { amount: room, symbol: 'XLM' })).kind, 'done');
+  w.supply.set(0, EXIT_DUST);
+  assert.equal((await nextExitRound(env, WALLET, 2, { amount: room, symbol: 'XLM' })).kind, 'take');
+  w.supply.set(0, 0n);
+  const none = await nextExitRound(env, WALLET, 1);
+  assert.deepEqual([none.kind, none.line], ['done', 'Nothing is supplied in this pool.']);
+});
+
+test('Exit now: it stops cleanly when the pool limit lets nothing out, and after the round limit, and says so', async () => {
+  const w = world();
+  w.supply.set(0, 100n * UNIT);
+  w.borrowedRaw = 900n * UNIT; // the pool has lent out almost everything
+  const { env } = make(w);
+  const stuck = await nextExitRound(env, WALLET, 3, { amount: 5n * UNIT, symbol: 'XLM' });
+  assert.equal(stuck.kind, 'stuck');
+  assert.match(stuck.line, /^Round 2: 5\.0000 XLM back in your wallet\. The pool's utilization limit lets nothing more out right now: 100\.0000 XLM is still supplied\. Nothing is lost; try again later/);
+  w.borrowedRaw = 500n * UNIT;
+  const limit = await nextExitRound(env, WALLET, EXIT_MAX_ROUNDS + 1, { amount: UNIT, symbol: 'XLM' });
+  assert.equal(limit.kind, 'stuck');
+  assert.match(limit.line, new RegExp(`Stopped after ${EXIT_MAX_ROUNDS} rounds with 100\\.0000 XLM still supplied`));
+});
+
+test('after an exit the page names the alarm the policy recorded, from the exit event, newest exit last', async () => {
+  const w = world();
+  const { env } = make(w);
+  const events = [
+    { ledger: 900, topic: [xdrValues.ScVal.scvSymbol('exit'), nativeToScVal(WALLET, { type: 'address' }), nativeToScVal(1, { type: 'u32' })], value: nativeToScVal({ reason: 4 }) },
+    { ledger: 950, topic: [xdrValues.ScVal.scvSymbol('exit'), nativeToScVal(WALLET, { type: 'address' }), nativeToScVal(1, { type: 'u32' })], value: nativeToScVal({ reason: 3 }) },
+  ];
+  const asked: number[] = [];
+  const chain = {
+    ...env.chain,
+    latestLedger: async () => 1_000,
+    server: { getHealth: async () => ({ oldestLedger: 1 }), getEvents: async (request: { startLedger?: number }) => (asked.push(request.startLedger ?? -1), { events: events.filter((e) => e.ledger >= (request.startLedger ?? 0)), cursor: undefined, latestLedger: 1_000 }) },
+  } as never;
+  const last = await readLastExit({ ...(env as object), chain } as never, WALLET, 100);
+  assert.equal(last?.text, 'Exited at ledger 950 under alarm 3: the price feed gave no price.');
+  assert.deepEqual([last?.ledger, last?.alarm], [950, 3]);
+  assert.deepEqual(asked, [100], 'looks from the ledger the wallet was armed at');
+  // armed long ago: the window is two days of ledgers, not the whole life of the rule
+  asked.length = 0;
+  await readLastExit({ ...(env as object), chain: { ...(chain as object), latestLedger: async () => 100_000 } } as never, WALLET, 5);
+  assert.deepEqual(asked, [100_000 - 34_560]);
+  // nothing in the window: no sentence
+  assert.equal(await readLastExit({ ...(env as object), chain } as never, WALLET, 960), undefined);
 });

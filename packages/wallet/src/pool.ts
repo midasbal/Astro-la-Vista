@@ -8,7 +8,7 @@
 //  - Every signing flow is two taps: a `prepare*` function simulates and checks the fee against its ceiling and returns a `PreparedCall`;
 //    only its `confirm()` signs. No ceiling is passed in from outside: a flow has the ceiling the library gives it.
 //  - Rule 0 is never removed here. Alarms, anchors, prices and verdicts are read from the policy; nothing is worked out again.
-import { EXIT_MARGIN, KNOWN, SimulationError, UserError, POLICY_ERRORS, REQ, addr, alarmOf, alarmText, armedOf, assetOf, assertOwn, backstopCheck, describeVerdict, fmt, i128, positionOf, positions, readContextFor, readWallet, request, requireOwn, standardRestore, statusOf, submitArgs, tokenBalance, u32, verdictOf, findExitRule, findExitRuleAmong, runOfPool, servedPools, stackForPool } from '@astro/chain';
+import { EXIT_MARGIN, KNOWN, exitCauseText, readExits, SimulationError, UserError, POLICY_ERRORS, REQ, addr, alarmOf, alarmText, armedOf, assetOf, assertOwn, backstopCheck, describeVerdict, fmt, i128, positionOf, positions, readContextFor, readWallet, request, requireOwn, standardRestore, statusOf, submitArgs, tokenBalance, u32, verdictOf, findExitRule, findExitRuleAmong, runOfPool, servedPools, stackForPool } from '@astro/chain';
 import type { BackstopCheck, Chain, StackConfig, StatusView, TxSource, WalletView } from '@astro/chain';
 import { DEPLOYER_ADDRESS } from '@astro/chain';
 import type { PreparedCall, SmartWallet } from './smart-wallet.ts';
@@ -377,6 +377,61 @@ export async function prepareWithdraw(env: PoolEnv, wallet: SmartWallet, symbol:
     }),
   );
   return { plan, prepared: call };
+}
+
+// ---- exit now
+
+/** A position under this many stroops is dust, as for the bot and check-live. Exit now stops there. */
+export const EXIT_DUST = 10_000n;
+/** Rounds one press of Exit now goes through before it stops and says so (each round is one passkey prompt). */
+export const EXIT_MAX_ROUNDS = 8;
+
+/** What Exit now does next: take another round out, stop because nothing is left, or stop because the pool lets nothing more out. */
+export type ExitNext =
+  | { kind: 'take'; plan: WithdrawPlan; line: string }
+  | { kind: 'done'; line: string }
+  | { kind: 'stuck'; line: string; symbol?: string; position?: bigint };
+
+/**
+ * The next round of "take everything out now", read from the pool. `took` is what the round that just landed took out (none for the
+ * first round); it only shapes the sentence. A round is the same owner withdrawal as the Withdraw panel (`planWithdraw` at its maximum),
+ * so one prompt each. It stops when every supplied position is under the dust line, when the pool's limit lets nothing more out, or after
+ * `EXIT_MAX_ROUNDS` rounds. It never disarms anything.
+ */
+export async function nextExitRound(env: PoolRead, wallet: string, round: number, took?: { amount: bigint; symbol: string }): Promise<ExitNext> {
+  const back = took === undefined ? '' : `Round ${round - 1}: ${fmt(took.amount, 4)} ${took.symbol} back in your wallet. `;
+  const { pool } = partsOf(env.stack);
+  const ctx = readCtx(env);
+  let blocked: { symbol: string; position: bigint } | undefined;
+  for (const symbol of await suppliedSymbols(env, wallet)) {
+    const { asset } = reserveAsset(env, symbol);
+    const { value, stats } = await positionOf(ctx, pool, wallet, asset);
+    if (value < EXIT_DUST) continue;
+    if (round > EXIT_MAX_ROUNDS) return { kind: 'stuck', symbol, position: value, line: `${back}Stopped after ${EXIT_MAX_ROUNDS} rounds with ${fmt(value, 4)} ${symbol} still supplied. Press the button again to go on.` };
+    if (ownerMax(value, stats.withdrawable) <= 0n) {
+      blocked ??= { symbol, position: value };
+      continue;
+    }
+    const plan = await planWithdraw(env, wallet, symbol);
+    const rest = plan.partial ? `Round ${round}: taking out ${fmt(plan.amount, 4)} of ${fmt(plan.position, 4)} ${symbol}.` : `Round ${round}: taking out all of the ${fmt(plan.position, 4)} ${symbol}.`;
+    return { kind: 'take', plan, line: took === undefined ? rest : `${back}One more prompt to take the rest. ${rest}` };
+  }
+  if (blocked !== undefined) {
+    return { kind: 'stuck', symbol: blocked.symbol, position: blocked.position, line: `${back}The pool's utilization limit lets nothing more out right now: ${fmt(blocked.position, 4)} ${blocked.symbol} is still supplied. Nothing is lost; try again later, when the pool has more cash.` };
+  }
+  return { kind: 'done', line: took === undefined ? 'Nothing is supplied in this pool.' : `${back}Nothing is left in this pool.` };
+}
+
+/** How far back the status page looks for an exit of a wallet: two days of ledgers (the node keeps about seven days of events). */
+export const EXIT_LOOKBACK = 34_560;
+
+/** The newest exit the policy recorded for the wallet, said with its cause as the policy recorded it; undefined when there is none in the window. */
+export async function readLastExit(env: PoolRead, wallet: string, armedLedger?: number): Promise<{ ledger: number; alarm: number; text: string } | undefined> {
+  const latest = await env.chain.latestLedger();
+  const since = Math.max(armedLedger ?? 0, latest - EXIT_LOOKBACK);
+  const exits = await readExits(env.chain, partsOf(env.stack).policy, wallet, since);
+  const last = exits[exits.length - 1];
+  return last === undefined ? undefined : { ledger: last.ledger, alarm: last.reason, text: exitCauseText(last.ledger, last.reason) };
 }
 
 // ---- status

@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { Chain, TxSource } from '@astro/chain';
 import { STACK_LABELS, fmt } from '@astro/chain';
-import { LEVELS, messages, owns, resultLine, heldAssets, parseAmount, planWithdraw, prepareArming, prepareDisarm, prepareRearm, prepareWithdraw, readRule, settle, suppliedSymbols } from '@astro/wallet';
-import type { ActionName, HeldAsset, Messages, RuleFound, SmartWallet, WithdrawPlan } from '@astro/wallet';
+import { LEVELS, messages, owns, resultLine, heldAssets, parseAmount, planWithdraw, prepareArming, prepareDisarm, prepareRearm, nextExitRound, prepareWithdraw, readRule, settle, suppliedSymbols } from '@astro/wallet';
+import type { ActionName, ExitNext, HeldAsset, Messages, RuleFound, SmartWallet, WithdrawPlan } from '@astro/wallet';
 import { poolRead, stackIds, txUrl, type StackId } from '../../lib/client.ts';
 import { StackSwitch } from './StackSwitch.tsx';
 import { TwoTapPanel } from './TwoTapPanel.tsx';
@@ -42,6 +42,9 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, onCha
   const [outSymbol, setOutSymbol] = useState('');
   const [outAmount, setOutAmount] = useState('');
   const [outPlan, setOutPlan] = useState('');
+  // Exit now: what each finished round said, and the round the next prompt belongs to
+  const [exitLog, setExitLog] = useState<string[]>([]);
+  const exitRound = useRef(1);
 
   // only the latest read of the latest stack may write to the screen
   const loading = useRef(0);
@@ -121,9 +124,31 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, onCha
     msg({ type: 'done', action: 'withdraw', hash });
     await load((d) => (d.held.find((a) => a.symbol === before.current.symbol)?.balance ?? 0n) > (before.current.balance ?? 0n));
   });
-  const anyBusy = arm.busy || rearm.busy || disarm.busy || out.busy;
+  // Exit now: one round per passkey prompt. After each round the pool is read again; the next round is prepared at once (no prompt for that)
+  // and the sentence says so, until nothing is left, the pool lets nothing more out, or the round limit is reached.
+  const exit = useAction(async (hash) => {
+    msg({ type: 'done', action: 'exit', hash });
+    const took = lastRound.current;
+    let next: ExitNext | undefined;
+    for (let tries = 0; tries < 6 && next === undefined; tries++) {
+      // a node can answer a moment late: read until the position has moved
+      const seen = await nextExitRound(poolRead(chain(), stack), address, exitRound.current + 1, took).catch(() => undefined);
+      if (seen !== undefined && (seen.kind !== 'take' || seen.plan.position < (took?.position ?? 0n))) next = seen;
+      else await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    await load();
+    if (next === undefined) {
+      setExitLog((all) => [...all, 'The round went through, but this node has not shown it yet. Tap Refresh, then press the button again.']);
+      return;
+    }
+    setExitLog((all) => [...all, next.line]);
+    exitRound.current += 1;
+    if (next.kind === 'take') await startExitRound(next);
+  });
+  const lastRound = useRef<{ amount: bigint; symbol: string; position: bigint } | undefined>(undefined);
+  const anyBusy = arm.busy || rearm.busy || disarm.busy || out.busy || exit.busy;
   const env = async () => ({ ...poolRead(chain(), stack), payer: await payer() });
-  const all = { arm, rearm, disarm, withdraw: out };
+  const all = { arm, rearm, disarm, withdraw: out, exit };
   const clear = () => {
     Object.values(all).forEach((action) => action.reset());
     msg({ type: 'clear' });
@@ -171,6 +196,30 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, onCha
       progress(result.plan.partial ? `Taking out ${money(result.plan.amount)} of ${money(result.plan.position)} ${result.plan.symbol}. A partial withdrawal is normal: Blend only lets out what keeps the pool under its limit.` : `Taking out all of your ${money(result.plan.position)} ${result.plan.symbol}.`);
       return { call: result.prepared, text: `Ready to withdraw ${money(result.plan.amount)} ${result.plan.symbol} to your wallet.` };
     });
+  };
+
+  /** Prepares one round of Exit now from what the pool says now; the passkey is asked only when the person taps confirm. */
+  const startExitRound = async (next: Extract<ExitNext, { kind: 'take' }>) => {
+    const round = exitRound.current;
+    const symbol = next.plan.symbol;
+    await exit.prepare(async () => {
+      const result = await prepareWithdraw(await env(), wallet, symbol);
+      lastRound.current = { amount: result.plan.amount, symbol, position: result.plan.position };
+      return { call: result.prepared, text: `Ready for round ${round}: withdraw ${money(result.plan.amount)} ${symbol} to your wallet.` };
+    });
+  };
+  const doExit = async () => {
+    begin('exit');
+    setExitLog([]);
+    exitRound.current = 1;
+    lastRound.current = undefined;
+    try {
+      const first = await nextExitRound(poolRead(chain(), stack), address, 1);
+      setExitLog([first.line]);
+      if (first.kind === 'take') await startExitRound(first);
+    } catch (error) {
+      setProblem(messageOf(error));
+    }
   };
 
   const ids = stackIds();
@@ -305,6 +354,25 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, onCha
           <h3>Disarm</h3>
           <p>Removes the exit rule of this pool. Your passkey rule stays: it is how you sign for this wallet, and it cannot be removed from this page.</p>
           <TwoTapPanel visible={owns(msgs, 'disarm')} action={disarm} prepareLabel="Prepare disarm" onPrepare={doDisarm} />
+        </>
+      )}
+
+      <h3>Exit now</h3>
+      {supplied.length === 0 ? (
+        <p>Nothing is supplied in this pool, so there is nothing to take out.</p>
+      ) : (
+        <>
+          <p>
+            Takes everything you have supplied in this pool back into your wallet, a round at a time, with one passkey prompt per round, until only dust is left. It does not remove your exit rule: Disarm stays separate. You can do this any time with your passkey; a stranger can move your funds only while an alarm is on, and only back into your wallet.
+          </p>
+          {owns(msgs, 'exit') && exitLog.length > 0 && (
+            <ul aria-label="Exit now rounds">
+              {exitLog.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ul>
+          )}
+          <TwoTapPanel visible={owns(msgs, 'exit')} action={exit} prepareLabel="Take everything out now" onPrepare={() => void doExit()} />
         </>
       )}
 

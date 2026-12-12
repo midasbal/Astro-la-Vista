@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { STACK_LABELS, fmt } from '@astro/chain';
-import { backstopDetails, backstopSentence, readPoolStatus } from '@astro/wallet';
+import { ALARM_3_NOTE, ALARM_6_NOTE, STACK_LABELS, fmt, unservedRunText } from '@astro/chain';
+import { backstopDetails, backstopSentence, readLastExit, readPoolStatus } from '@astro/wallet';
 import type { PoolStatus } from '@astro/wallet';
 import { explorerUrl, makeChain, poolRead, stackIds } from '../../../lib/client.ts';
 import type { StackId } from '../../../lib/client.ts';
@@ -21,13 +21,19 @@ export function StatusClient({ address, initialStack }: { address: string; initi
   const [status, setStatus] = useState<PoolStatus | undefined>();
   const [problem, setProblem] = useState('');
   const [reading, setReading] = useState(false);
+  // the newest exit the policy recorded for this wallet, with the alarm it recorded (read apart, so the page does not wait for it)
+  const [lastExit, setLastExit] = useState<string | undefined>();
 
   const load = useCallback(async () => {
     setReading(true);
     try {
       // the last good reading stays on screen while the next one is read, and after a failed one (with the failure said beside it)
-      setStatus(await readPoolStatus(poolRead(makeChain(), stack), address));
+      const read = poolRead(makeChain(), stack);
+      const found = await readPoolStatus(read, address);
+      setStatus(found);
       setProblem('');
+      if (found.armed === undefined) setLastExit(undefined);
+      else void readLastExit(read, address, found.armed.armedLedger).then((exit) => setLastExit(exit?.text), () => undefined);
     } catch (error) {
       setProblem(messageOf(error));
     } finally {
@@ -41,6 +47,7 @@ export function StatusClient({ address, initialStack }: { address: string; initi
 
   const choose = (id: StackId) => {
     setStatus(undefined);
+    setLastExit(undefined);
     setProblem('');
     setStack(id);
     window.history.replaceState(null, '', `?stack=${id}`);
@@ -70,14 +77,21 @@ export function StatusClient({ address, initialStack }: { address: string; initi
           {alarm === undefined ? (
             <p aria-live="polite">
               <span aria-hidden="true">○</span>{' '}
-              {status.unservedRun !== undefined
-                ? `This wallet is armed on run ${status.unservedRun} of Stack 2, a pool our exit bot does not serve, so nothing will exit it for you.`
-                : 'Not armed on this pool. There is no exit rule here, so there is no alarm to read.'}
+              {status.unservedRun !== undefined ? unservedRunText(status.unservedRun) : 'Not armed on this pool. There is no exit rule here, so there is no alarm to read.'}
             </p>
           ) : (
             <p aria-live="polite">
               <span aria-hidden="true" className={alarm === 0 ? 'light quiet' : 'light on'}>●</span> {alarm === 0 ? 'Quiet' : `Alarm ${alarm} is on`}: {status.alarmText}
             </p>
+          )}
+          {alarm === 3 && <p>{ALARM_3_NOTE}</p>}
+          {alarm === 6 && <p>{ALARM_6_NOTE}</p>}
+          {lastExit !== undefined && <p>{lastExit}</p>}
+          {alarm !== undefined && alarm !== 3 && (
+            <details>
+              <summary>About alarm 3</summary>
+              <p>{ALARM_3_NOTE}</p>
+            </details>
           )}
           <h3>Wallet</h3>
           <ul>

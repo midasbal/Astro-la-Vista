@@ -21,7 +21,7 @@ export default async function StatusPage({ params, searchParams }: { params: Pro
   return (
     <main>
       <h1>Wallet status</h1>
-      <p>Testnet only. Anyone who has the address can read this page; nothing here signs or sends anything.</p>
+      <p>Testnet only. Anyone who has the address can read this page; nothing here is signed with your wallet. The practice buttons at the bottom are sent by a practice account of this site, not by your wallet.</p>
       <StatusClient address={address} initialStack={chosen} />
     </main>
   );

@@ -4,7 +4,7 @@
 // and a practice market); a practice account of the site signs these calls, not the visitor's wallet, and the site's server judges every
 // limit from the chain. The state shown is read from the chain by this page, as everything else is.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PRACTICE_LIMITS, judgeJump, ledgersText, judgeRestore, readExits, readMoveFacts } from '@astro/chain';
+import { ALARM_3_SHORT, PRACTICE_LIMITS, exitCauseText, judgeJump, ledgersText, judgeRestore, readExits, readMoveFacts } from '@astro/chain';
 import type { MoveFacts } from '@astro/chain';
 import { appConfig } from '../../lib/config.ts';
 import { makeChain, stack1, stackIds, txUrl } from '../../lib/client.ts';
@@ -48,7 +48,7 @@ export function PracticePanel({ address, stack, alarm, onWatch }: PracticePanelP
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState('');
   const [said, setSaid] = useState<(Said & { title: string }) | undefined>();
-  const [exits, setExits] = useState<{ ledger: number }[]>([]);
+  const [exits, setExits] = useState<{ ledger: number; reason: number }[]>([]);
   const [alarmSeen, setAlarmSeen] = useState<{ jump: number | undefined; ledger: number } | undefined>();
   const watch = useRef(onWatch);
   watch.current = onWatch;
@@ -115,7 +115,7 @@ export function PracticePanel({ address, stack, alarm, onWatch }: PracticePanelP
           <li>Practice price (last closed one-minute round): {priceOf(facts.price)}. Reference price: {priceOf(facts.reference)}. Read at ledger {facts.latest}. After a move or a restore the price shows the new value within about two minutes.</li>
           <li>
             The practice price is {facts.moved ? <strong>moved</strong> : 'not moved'}
-            {facts.moved && facts.lastJumpLedger !== undefined ? ` (moved in ledger ${facts.lastJumpLedger})` : ''}.
+            {facts.moved && facts.lastJumpLedger !== undefined ? ` (moved ${ledgersText(Math.max(0, facts.latest - facts.lastJumpLedger))} ago by a visitor of this site)` : ''}.
           </li>
           <li>
             Move the price: {jumpVerdict?.ok ? 'allowed now' : jumpVerdict?.text}
@@ -129,9 +129,10 @@ export function PracticePanel({ address, stack, alarm, onWatch }: PracticePanelP
         <ul aria-label="What happened since the move">
           <li>Moved in ledger {facts.lastJumpLedger ?? 'unknown'}.</li>
           <li>Alarm: {alarm === undefined ? 'this wallet is not armed on Stack 1, so there is no alarm to watch' : alarm === 0 ? 'quiet so far' : `on (alarm ${alarm})${seenAlarm !== undefined ? `, first seen by this page at ledger ${seenAlarm}` : ''}`}.</li>
-          <li>Exit of this wallet: {exitAfterJump !== undefined ? `landed in ledger ${exitAfterJump.ledger}${facts.lastJumpLedger !== undefined ? ` (${ledgersText(exitAfterJump.ledger - facts.lastJumpLedger)} after the move)` : ''}` : 'not yet'}.</li>
+          <li>Exit of this wallet: {exitAfterJump !== undefined ? `${exitCauseText(exitAfterJump.ledger, exitAfterJump.reason).replace(/\.$/, '')}${facts.lastJumpLedger !== undefined ? ` (${ledgersText(exitAfterJump.ledger - facts.lastJumpLedger)} after the move)` : ''}` : 'not yet'}.</li>
         </ul>
       )}
+      <p>{ALARM_3_SHORT}</p>
       <p id="jump-warning">
         <strong>Moving the practice price sets off the alarm for every wallet armed in the shared Stack 1 practice pool, other people's included, and our bot will exit them all.</strong>
       </p>
