@@ -6,8 +6,10 @@
 // The checks (thresholds are the constants in LIMITS):
 //   1. bot alive      the observer's record of one reserve of the practice pool, which the bot writes every 5 minutes (anyone can, so it is a
 //                     sign of life, and check 7 is the proof that it acts), is at most 120 ledgers old (about 10 minutes)
-//   2. keeper         every reserve of every pool we watch has been observed in the last 1,200 ledgers (about 100 minutes)
-//   3. practice market the practice market is not stuck away from the reference price (a jump that was never put back)
+//   2. keeper         every reserve of every pool we watch has been observed in the last 1,400 ledgers (about 2 hours; the relation to the keeper's
+//                     schedule and to the contract's own limit is in packages/chain/src/keeper-timing.ts)
+//   3. practice market the practice market is not stuck away from the reference price (a jump that was never put back); from 5 percent apart it
+//                     passes with a WARN line, because the practice price only moves when someone trades and drifts as the reference moves
 //   4. deployer       the public deployer account (it signs every new wallet) exists and is exactly as friendbot made it: master weight 1, no other
 //                     signer, thresholds 0, no flags (its balance is only reported; a payer pays the fees)
 //   5. cover          a queue of the second cover (alarm 2 for judges on Stack 2) has not stood longer than 210 ledgers (about 17 minutes): the service
@@ -15,9 +17,11 @@
 //   6. entries        every entry our stacks depend on is there and has at least 30 days left
 //   7. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it);
 //                     every run of Stack 2 is looked at, and a wallet with a position on a run that is not served fails at once, named
+// Every check reads again once, after a short pause, when its first read failed; a second failure names what was being read and what the node
+// said (code and message). A line that starts WARN passed. Under GitHub Actions a warning is also written as a workflow annotation.
 // Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URLS (comma separated, first is primary) or STELLAR_RPC_URL; default the public testnet endpoint
 import { Networks } from '@stellar/stellar-sdk';
-import { HEALTH_LIMITS, READER_ADDRESS, isTransportFailure, judgeCover, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readCoverFacts, coverTargetOf, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
+import { HEALTH_LIMITS, READER_ADDRESS, describeError, isTransportFailure, readTwice, judgeCover, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readCoverFacts, coverTargetOf, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
 import type { Check, StackConfig } from '@astro/chain';
 import { DirectChain, mapLimit, scanArmed, withRetry } from '@astro/sender';
 import type { WalletRef } from '@astro/sender';
@@ -65,7 +69,7 @@ export function judgeDays(readings: { label: string; days: number | undefined }[
 export type ErrorClass = 'timeout' | 'transport' | 'not found' | 'decode' | 'other';
 
 export function errorClass(error: unknown): ErrorClass {
-  const text = error instanceof Error ? `${error.name} ${error.message} ${String((error as { cause?: unknown }).cause ?? '')}` : String(error);
+  const text = error instanceof Error ? `${error.name} ${error.message} ${String((error as { cause?: unknown }).cause ?? '')}` : describeError(error);
   if (/timeout|timed out|ETIMEDOUT|AbortError/i.test(text)) return 'timeout';
   if ((error as { codes?: number[] } | undefined)?.codes?.includes(NOT_INSTALLED) || /not found|not installed|404/i.test(text)) return 'not found';
   if (/XDR|decode|parse|Unexpected token|Unexpected end|Cannot convert undefined|invalid (scval|base64)/i.test(text)) return 'decode';
@@ -91,15 +95,7 @@ export interface Unreadable {
   kind: ErrorClass;
 }
 
-/** Runs a read; when it fails, waits a moment and runs it once more before giving up. Whatever the second try throws is thrown. */
-export async function readTwice<T>(work: () => Promise<T>, options: { pauseMs?: number; sleep?: (ms: number) => Promise<void> } = {}): Promise<T> {
-  try {
-    return await work();
-  } catch {
-    await (options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(options.pauseMs ?? 2_000);
-    return await work();
-  }
-}
+export { readTwice };
 
 const shortWallet = (account: string, rule: number): string => `${account.slice(0, 4)}...${account.slice(-3)} rule ${rule}`;
 
@@ -271,13 +267,21 @@ async function checkRescues(ctx: Context, wallets: Map<string, WalletRef[]>): Pr
   return judgeRescues(second.trouble, first.looked, second.unreadable, expected, first.unwatched);
 }
 
-/** Runs one check; a check that cannot read what it needs fails, it never passes by default. */
-async function attempt(name: string, run: () => Promise<Check>): Promise<Check> {
+/** The pause before the second try of a check (a test sets it to 0). */
+let retryPauseMs = 2_000;
+export const setRetryPause = (ms: number): void => {
+  retryPauseMs = ms;
+};
+
+/**
+ * Runs one check; a check that cannot read what it needs fails, it never passes by default. A check whose read failed is run once more after a
+ * short pause (like the rescues check does for each wallet); the second failure says what the check was reading and what the node answered.
+ */
+export async function attempt(name: string, reading: string, run: () => Promise<Check>): Promise<Check> {
   try {
-    return await run();
+    return await readTwice(run, { what: reading, pauseMs: retryPauseMs });
   } catch (error) {
-    const first = (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? 'unknown error';
-    return fail(name, `could not read the chain: ${first.replace(/S[A-Z2-7]{55}/g, '[removed]').slice(0, 200)}`);
+    return fail(name, describeError(error).startsWith('could not read') ? describeError(error) : `could not read the chain: ${describeError(error)}`);
   }
 }
 
@@ -291,28 +295,28 @@ export async function runChecks(rpcUrls: string | readonly string[]): Promise<Ch
   if (latest === undefined) return [fail('setup', 'the RPC node did not answer')];
   const ctx: Context = { chain, manifest, stacks: config.stacks as StackConfig[], views: stackViews(manifest), latest };
   const checks: Check[] = [];
-  checks.push(await attempt('bot alive', () => checkLiveness(ctx)));
-  checks.push(await attempt('keeper', () => checkKeeper(ctx)));
-  checks.push(await attempt('practice market', () => checkMarket(ctx)));
-  checks.push(await attempt('deployer', async () => judgeDeployer(await readDeployerFacts(chain))));
-  checks.push(await attempt('cover', () => checkCover(ctx)));
+  checks.push(await attempt('bot alive', "the observer's record of the practice reserve", () => checkLiveness(ctx)));
+  checks.push(await attempt('keeper', "the observer's records of every reserve", () => checkKeeper(ctx)));
+  checks.push(await attempt('practice market', 'the practice market and the reference price', () => checkMarket(ctx)));
+  checks.push(await attempt('deployer', 'the public deployer account', async () => judgeDeployer(await readDeployerFacts(chain))));
+  checks.push(await attempt('cover', "the second cover's queue", () => checkCover(ctx)));
   let wallets: Map<string, WalletRef[]> | undefined;
   try {
-    wallets = await armedWallets(ctx);
+    wallets = await readTwice(() => armedWallets(ctx), { what: 'the armed-wallet events of the policies', pauseMs: retryPauseMs });
   } catch (error) {
-    const reason = `could not read the armed events: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}`;
+    const reason = describeError(error).startsWith('could not read') ? describeError(error) : `could not read the chain: ${describeError(error)}`;
     checks.push(fail('entries', reason), fail('rescues', reason));
   }
   if (wallets !== undefined) {
     const known = wallets;
-    checks.push(await attempt('entries', () => checkDays(ctx, known)));
-    checks.push(await attempt('rescues', () => checkRescues(ctx, known)));
+    checks.push(await attempt('entries', 'the lifetime of every entry the stacks depend on', () => checkDays(ctx, known)));
+    checks.push(await attempt('rescues', "each armed wallet's alarm and position", () => checkRescues(ctx, known)));
   }
   return checks;
 }
 
 export const render = (checks: Check[]): string[] => [
-  ...checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.name}: ${c.reason}`),
+  ...checks.map((c) => `${c.ok ? (c.warn ? 'WARN' : 'OK  ') : 'FAIL'} ${c.name}: ${c.reason}`),
   checks.every((c) => c.ok) ? `check-live: all ${checks.length} checks passed` : `check-live: ${checks.filter((c) => !c.ok).length} of ${checks.length} checks FAILED`,
 ];
 
@@ -320,10 +324,12 @@ if (import.meta.main) {
   runChecks(rpcUrlsFrom(process.env)).then(
     (checks) => {
       for (const line of render(checks)) console.log(line);
+      // under GitHub Actions a warning also becomes a workflow annotation (the run stays green)
+      if (process.env['GITHUB_ACTIONS'] === 'true') for (const c of checks) if (c.ok && c.warn) console.log(`::warning title=check-live ${c.name}::${c.reason}`);
       process.exit(checks.every((c) => c.ok) ? 0 : 1);
     },
     (error: unknown) => {
-      console.log(`FAIL check-live: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}`);
+      console.log(`FAIL check-live: ${describeError(error)}`);
       process.exit(1);
     },
   );

@@ -1,6 +1,8 @@
 // The bot's log: JSON lines with a fixed vocabulary. An event has a name from the list and fields from the list, nothing else; any
 // other field is dropped, and a text that looks like a secret key is replaced. A key cannot reach a log line by being passed along.
 
+import { describeError } from '@astro/chain';
+
 export const EVENTS = [
   'start', 'stop', 'tick', 'alarm', 'skip-busy', 'no-source', 'budget', 'observe', 'cleared', 'nothing', 'sized', 'prepared',
   'sent', 'landed', 'refused', 'retry', 'error', 'idle', 'overflow', 'dropped', 'admitted', 'heartbeat', 'recovered', 'ticket', 'keys',
@@ -156,4 +158,4 @@ export function makeLogger(sink: Sink = (line) => console.log(line), now: () => 
 }
 
 /** A short plain description of an error for a `reason` field: its first line only, never its stack or its cause. */
-export const reasonOf = (error: unknown): string => (error instanceof Error ? error.message.split('\n')[0] ?? '' : String(error));
+export const reasonOf = (error: unknown): string => describeError(error);

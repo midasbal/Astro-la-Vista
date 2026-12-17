@@ -28,6 +28,43 @@ export interface EveryOptions {
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }
 
+export interface ScheduleOptions {
+  /** Pause before the first run. */
+  firstMs: number;
+  /** From the START of one run to the start of the next: the schedule is anchored, so how long a run takes does not stretch it. */
+  everyMs: number;
+  /** After a run that threw, or that asked for it, the next run starts this long after the failed one ENDED, when that is sooner than the schedule. */
+  retryMs: number;
+  signal: AbortSignal;
+  onError?: (error: unknown) => void;
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  now?: () => number;
+}
+
+/**
+ * Runs `work` on an anchored schedule until `signal` aborts: the next run starts `everyMs` after the last one STARTED (at once when a run took
+ * longer than that). A run that fails (it throws, or returns `{ failed: true }`) is tried again after `retryMs` instead of waiting out the
+ * period; a run that goes well sets the schedule from its own start. Runs never overlap.
+ */
+export async function runOnSchedule(work: () => Promise<void | { failed: boolean }>, options: ScheduleOptions): Promise<void> {
+  const nap = options.sleep ?? abortableSleep;
+  const now = options.now ?? Date.now;
+  await nap(options.firstMs, options.signal);
+  while (!options.signal.aborted) {
+    const started = now();
+    let failed = false;
+    try {
+      failed = (await work())?.failed === true;
+    } catch (error) {
+      failed = true;
+      options.onError?.(error);
+    }
+    const ended = now();
+    const next = failed ? Math.min(started + options.everyMs, ended + options.retryMs) : started + options.everyMs;
+    await nap(Math.max(0, next - ended), options.signal);
+  }
+}
+
 /** Runs `work` again and again until `signal` aborts. Runs never overlap, and a failing run does not stop the loop. */
 export async function runEvery(work: () => Promise<void>, options: EveryOptions): Promise<void> {
   const nap = options.sleep ?? abortableSleep;

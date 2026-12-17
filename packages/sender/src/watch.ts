@@ -2,6 +2,8 @@
 // to the engine without waiting for it (the other reads go on). A busy wallet is never skipped: a failed read is tried again with
 // a growing pause, and only after the tries are used up is the failure reported (the next ledger reads it again anyway).
 
+import { INTERNAL_ERROR, describeError, rpcCodeOf } from '@astro/chain';
+
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Runs `work` over `items` with at most `limit` at once. Results keep the order of the items. */
@@ -26,7 +28,9 @@ export const backoffMs = (attempt: number, rand: () => number = Math.random): nu
 export function isRetryable(error: unknown): boolean {
   const status = (error as { response?: { status?: number }; status?: number } | undefined)?.response?.status ?? (error as { status?: number } | undefined)?.status;
   if (typeof status === 'number') return status === 429 || status >= 500;
-  const text = error instanceof Error ? `${error.name} ${error.message} ${String((error as { code?: unknown }).code ?? '')}` : String(error);
+  // the node's own JSON-RPC internal error (-32603) is a busy or restarting node, not an answer about the request
+  if (rpcCodeOf(error) === INTERNAL_ERROR) return true;
+  const text = error instanceof Error ? `${error.name} ${error.message} ${String((error as { code?: unknown }).code ?? '')}` : describeError(error);
   if (/Error\(Contract|Error\(Auth|HostError|not installed/i.test(text)) return false;
   return /429|too many requests|50[0-9]|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|UND_ERR|fetch failed|socket|timeout|timed out|network|Bad Gateway|Service Unavailable/i.test(text);
 }

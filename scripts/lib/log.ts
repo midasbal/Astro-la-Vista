@@ -1,4 +1,4 @@
-import { UserError } from '@astro/chain';
+import { UserError, describeError } from '@astro/chain';
 
 export { UserError };
 export const say = (message: string): void => console.log(message);
@@ -8,7 +8,7 @@ export const step = (message: string): void => console.log(`\n== ${message}`);
 export function run(main: () => Promise<void>): void {
   main().catch((error: unknown) => {
     if (error instanceof UserError) console.error(`\n${error.message}`);
-    else console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
+    else console.error(error instanceof Error ? (error.stack ?? error.message) : describeError(error));
     process.exitCode = 1;
   });
 }

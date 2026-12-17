@@ -10,7 +10,9 @@ import { cursorLedger, loadState, mergeWallets, saveState, scanArmedEvents, stat
 import type { KeeperState } from '../lib/keeper-state.ts';
 import { UserError } from '../lib/log.ts';
 import { repoRoot } from '../lib/paths.ts';
-import { observationDue, restoreArchived } from '../keeper.ts';
+import { DEFAULT_MIN_GAP, observationDue, observePools, restoreArchived } from '../keeper.ts';
+import { KEEPER_TIMING } from '@astro/chain';
+import { newTally } from '../lib/keeper-summary.ts';
 import { fundBackstop, percentApart, swapToPrice } from '../setup-practice.ts';
 import { isOwnKey, option, ownCode, ownIds } from '../ttl-keeper.ts';
 import { ensureKey, loadSecretJson, saveSecretJson } from '../lib/keys.ts';
@@ -405,4 +407,39 @@ test('manifest: one of another network is refused, and a write leaves no tempora
   assert.deepEqual(readdirSync(where), ['m.json']);
   assert.equal(readManifest(file, Networks.TESTNET)?.passphrase, Networks.TESTNET);
   assert.throws(() => readManifest(file, Networks.PUBLIC), /different network/);
+});
+
+test('keeper: the skip window is the shared one, and one reserve that cannot be observed does not leave the rest of the pass undone', async () => {
+  assert.equal(DEFAULT_MIN_GAP, KEEPER_TIMING.skipWindow);
+  const sent: string[] = [];
+  const chain = {
+    latestLedger: async () => 10_000,
+    view: async () => ({ ledger: 1 }),
+    invoke: async (_payer: Keypair, _observer: string, _fn: string, args: xdr.ScVal[]) => {
+      const asset = Address.fromScVal(args[1] as xdr.ScVal).toString();
+      if (sent.length === 0) {
+        sent.push('failed');
+        throw { code: -32603, message: 'could not query captive core' };
+      }
+      sent.push(asset);
+      return { hash: 'h', instructions: 1, feeCharged: '100' };
+    },
+  };
+  const pool = Address.contract(Buffer.alloc(32, 1)).toString();
+  const assets = [Address.contract(Buffer.alloc(32, 2)).toString(), Address.contract(Buffer.alloc(32, 3)).toString()];
+  const tally = newTally();
+  const lines: string[] = [];
+  const original = console.log;
+  console.log = (line?: unknown) => void lines.push(String(line));
+  try {
+    const observer = Address.contract(Buffer.alloc(32, 4)).toString();
+    const count = await observePools(chain as never, { name: 'Stack X', observer, pools: [{ id: pool }] } as never, Keypair.random(), new Map([[pool, assets]]), { dry: false, force: false, minGap: DEFAULT_MIN_GAP, allowRestore: () => false, tally });
+    assert.equal(count, 1, 'the second reserve was still observed');
+  } finally {
+    console.log = original;
+    process.exitCode = 0;
+  }
+  assert.equal(tally.failures, 1);
+  assert.ok(lines.some((l) => /could not be observed: RPC error -32603: could not query captive core/.test(l)));
+  assert.ok(!lines.some((l) => /\[object/.test(l)));
 });

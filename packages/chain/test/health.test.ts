@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEPLOYER_ADDRESS } from '../src/deployer.ts';
 import { ledgersText } from '../src/format.ts';
-import { HEALTH_LIMITS, judgeDeployer, judgeKeeper, judgeLiveness, readDeployerFacts } from '../src/health.ts';
+import { HEALTH_LIMITS, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, readDeployerFacts, readHealth } from '../src/health.ts';
 import type { Chain } from '../src/chain.ts';
 
 const account = (over: Partial<{ balance: bigint; signers: number; thresholds: number[]; flags: number }> = {}) => ({ account: { balance: 108_000_000_000n, signers: 0, thresholds: [1, 0, 0, 0], flags: 0, ...over } });
@@ -82,4 +82,35 @@ test('a count of ledgers is written in the singular for one', () => {
   assert.match(judgeLiveness(1000, 990).reason, /is 10 ledgers old/);
   assert.match(judgeKeeper(1000, [{ label: 'a', ledger: 999 }]).reason, /within 1 ledger \(/);
   assert.match(judgeKeeper(1000, [{ label: 'a', ledger: 990 }, { label: 'b', ledger: 995 }]).reason, /within 10 ledgers \(/);
+});
+
+test('the practice market: drift from 5 percent is a warning that passes, stuck (more than 10 percent for 16 rounds) fails', () => {
+  const reference = 1_000_000n;
+  const rounds = (price: bigint) => Array.from({ length: HEALTH_LIMITS.marketRounds }, () => price);
+  const near = judgeMarket(rounds(1_020_000n), reference);
+  assert.equal(near.ok, true);
+  assert.equal(near.warn, undefined);
+  const drifting = judgeMarket(rounds(1_062_500n), reference);
+  assert.equal(drifting.ok, true);
+  assert.equal(drifting.warn, true);
+  assert.match(drifting.reason, /6\.25% above the reference price/);
+  assert.equal(judgeMarket(rounds(1_110_000n), reference).ok, false);
+});
+
+test('the health items: a read that fails once is read again, and a second failure names what was read and the node\'s words, not "[object Object]"', async () => {
+  let calls = 0;
+  const chain = {
+    latestLedger: async () => {
+      calls += 1;
+      throw { code: -32603, message: 'could not query captive core' };
+    },
+  } as unknown as Chain;
+  const report = await readHealth(chain, [], {});
+  assert.equal(calls, 2, 'read again once');
+  assert.equal(report.items.length, 4);
+  for (const item of report.items) {
+    assert.equal(item.status, 'unknown');
+    assert.match(item.text, /could not read the latest ledger \(tried twice\): RPC error -32603: could not query captive core/);
+    assert.doesNotMatch(item.text, /\[object/);
+  }
 });

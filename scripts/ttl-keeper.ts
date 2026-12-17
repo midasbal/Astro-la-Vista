@@ -21,7 +21,7 @@
 //   which is for Midas to give.
 //   --probe-max   finds the longest extension the network really accepts, by trying it on the practice market.
 import { Address, Asset, Operation, xdr } from '@stellar/stellar-sdk';
-import { userBalanceKey } from '@astro/chain';
+import { describeError, userBalanceKey } from '@astro/chain';
 import { ensureFunded } from './lib/accounts.ts';
 import { ensureKey } from './lib/keys.ts';
 import { Chain, SimulationError, addr, persistentKey, sym, u32, instanceKey, codeKey } from './lib/chain.ts';
@@ -377,7 +377,7 @@ async function probeMax(chain: Chain, manifest: Manifest, payer: Parameters<Chai
       say(`  extendTo ${extendTo}: ACCEPTED, now live until ledger ${after} (${daysLeft(after, await chain.latestLedger()).toFixed(1)} days left)`);
       return;
     } catch (error) {
-      say(`  extendTo ${extendTo}: refused (${error instanceof Error ? error.message.split('\n')[0] : String(error)})`);
+      say(`  extendTo ${extendTo}: refused (${describeError(error)})`);
     }
   }
   throw new UserError('No extension was accepted.');

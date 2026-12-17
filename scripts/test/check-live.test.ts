@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LIMITS, checkCover, judgeDays, splitServed, judgeKeeper, judgeLiveness, judgeMarket, judgeRescues, errorClass, readTwice, render } from '../check-live.ts';
+import { LIMITS, checkCover, judgeDays, splitServed, judgeKeeper, judgeLiveness, judgeMarket, judgeRescues, errorClass, readTwice, render, attempt, setRetryPause } from '../check-live.ts';
 
 test('the bot counts as alive only with a recent record, and never when there is none', () => {
   assert.equal(judgeLiveness(1000, 950).ok, true);
@@ -119,4 +119,39 @@ test('the cover check passes with no second cover and with no queue, and fails o
   const stuck = await checkCover(ctx({ cover2: WHO }, 8n, 5_000 - 211));
   assert.equal(stuck.ok, false);
   assert.match(stuck.reason, /has stood 211 ledgers \(limit 210\)/);
+});
+
+test('attempt: a check whose first read failed runs once more; a second failure names the reading and the code and message, never "[object Object]"', async () => {
+  setRetryPause(0);
+  let calls = 0;
+  const good = await attempt('entries', 'the lifetime of every entry', async () => {
+    if (++calls === 1) throw { code: -32603, message: 'could not query captive core' };
+    return { name: 'entries', ok: true, reason: 'fine' };
+  });
+  assert.equal(good.ok, true);
+  assert.equal(calls, 2);
+  const objectError = await attempt('entries', 'the lifetime of every entry', async () => {
+    throw { code: -32603, message: 'could not query captive core: http request failed with non-200 status code (404)' };
+  });
+  assert.equal(objectError.ok, false);
+  assert.equal(objectError.reason, 'could not read the lifetime of every entry (tried twice): RPC error -32603: could not query captive core: http request failed with non-200 status code (404)');
+  const thrownString = await attempt('keeper', 'the observer records', async () => Promise.reject('connection reset'));
+  assert.equal(thrownString.ok, false);
+  assert.match(thrownString.reason, /could not read the observer records \(tried twice\): connection reset/);
+  assert.doesNotMatch(`${objectError.reason}${thrownString.reason}`, /\[object/);
+});
+
+test('render: a check that passed with a warning is shown as WARN, a failure as FAIL', () => {
+  const lines = render([
+    { name: 'a', ok: true, reason: 'fine' },
+    { name: 'practice market', ok: true, warn: true, reason: 'drifting' },
+    { name: 'c', ok: false, reason: 'bad' },
+  ]).join('\n');
+  assert.match(lines, /OK   a: fine/);
+  assert.match(lines, /WARN practice market: drifting/);
+  assert.match(lines, /FAIL c: bad/);
+});
+
+test('the keeper limit in check-live is the derived one', () => {
+  assert.equal(LIMITS.keeperLedgers, 1_400);
 });

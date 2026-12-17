@@ -12,7 +12,7 @@
 // Every transaction is paid by the fee payer account and refused above a fee ceiling (12M stroops is the arming
 // ceiling of the relay; observations and restores are held to 5M, the ceiling for exits and observations).
 // Usage: node scripts/keeper.ts [--dry-run] [--force] [--no-observe] [--no-keepalive] [--min-gap N] [--stack stack1|stack2]
-//   --force      observes even a reserve observed within the last N ledgers (default N is 600, about 50 minutes)
+//   --force      observes even a reserve observed within the last N ledgers (default N is 300, about 25 minutes; see packages/chain/src/keeper-timing.ts)
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Operation } from '@stellar/stellar-sdk';
@@ -28,7 +28,7 @@ import { readManifest } from './lib/manifest.ts';
 import type { Manifest } from './lib/manifest.ts';
 import { newTally, summaryLine } from './lib/keeper-summary.ts';
 import type { Tally } from './lib/keeper-summary.ts';
-import { judgeCover, readCoverFacts } from '@astro/chain';
+import { KEEPER_TIMING, describeError, judgeCover, readCoverFacts } from '@astro/chain';
 import { coverGuardFor } from '@astro/sender';
 import { isOwnKey, keepAlive, option, ownCode, ownIds, ownWallets, stackViews } from './ttl-keeper.ts';
 import type { StackView, WalletRef, WalletsByStack } from './ttl-keeper.ts';
@@ -36,7 +36,7 @@ import type { StackView, WalletRef, WalletsByStack } from './ttl-keeper.ts';
 /** The ceiling for an observation or a restore, in stroops: the relay's ceiling for exits and observations. */
 export const OBSERVE_FEE_CEILING = 5_000_000;
 /** An observation newer than this many ledgers is not repeated by a run without `--force`. */
-export const DEFAULT_MIN_GAP = 600;
+export const DEFAULT_MIN_GAP = KEEPER_TIMING.skipWindow;
 /** Blend's error for a rule that is not armed on the policy (the policy's `NotInstalled`). */
 const NOT_INSTALLED = 4;
 /** The most wallets one run serves; the stored ones come first. */
@@ -103,30 +103,37 @@ export async function observePools(
     if (view.pools.length > 1) say(`  ${view.name} pool${pool.run !== undefined ? ` of run ${pool.run}` : ''}`);
     let skipped = 0;
     for (const asset of reserveLists.get(pool.id) ?? []) {
-      const reading = await chain.view<{ ledger: number } | null>(viewer, view.observer, 'reading', [addr(pool.id), addr(asset)]);
-      if (options.tally) options.tally.reserves += 1;
-      if (!observationDue(reading?.ledger, latest, options.minGap, options.force)) {
-        skipped += 1;
-        if (options.tally) options.tally.fresh += 1;
-        continue;
+      // one reserve failing (a node that answered with an error just then) must not leave the rest of the pass undone: it is said, counted as a failure
+      // (the service then runs another pass soon), and the next reserve goes on
+      try {
+        const reading = await chain.view<{ ledger: number } | null>(viewer, view.observer, 'reading', [addr(pool.id), addr(asset)]);
+        if (options.tally) options.tally.reserves += 1;
+        if (!observationDue(reading?.ledger, latest, options.minGap, options.force)) {
+          skipped += 1;
+          if (options.tally) options.tally.fresh += 1;
+          continue;
+        }
+        if (options.dry) {
+          say(`  dry run: would observe ${asset}`);
+          continue;
+        }
+        const tx = await chain.invoke(payer, view.observer, 'observe', [addr(pool.id), addr(asset)], {
+          label: `observe ${asset.slice(0, 6)}`,
+          maxFee: OBSERVE_FEE_CEILING,
+          quiet: true,
+          allowRestore: options.allowRestore,
+        });
+        observed += 1;
+        if (options.tally) {
+          options.tally.fresh += 1;
+          options.tally.sent += 1;
+          options.tally.feeStroops += Number(tx.feeCharged);
+        }
+        say(`  observed ${asset}: tx ${tx.hash}, ${tx.instructions} instructions, fee charged ${tx.feeCharged}`);
+      } catch (error) {
+        say(`  ${asset} could not be observed: ${describeError(error)}`);
+        if (options.tally) problem(options.tally);
       }
-      if (options.dry) {
-        say(`  dry run: would observe ${asset}`);
-        continue;
-      }
-      const tx = await chain.invoke(payer, view.observer, 'observe', [addr(pool.id), addr(asset)], {
-        label: `observe ${asset.slice(0, 6)}`,
-        maxFee: OBSERVE_FEE_CEILING,
-        quiet: true,
-        allowRestore: options.allowRestore,
-      });
-      observed += 1;
-      if (options.tally) {
-        options.tally.fresh += 1;
-        options.tally.sent += 1;
-        options.tally.feeStroops += Number(tx.feeCharged);
-      }
-      say(`  observed ${asset}: tx ${tx.hash}, ${tx.instructions} instructions, fee charged ${tx.feeCharged}`);
     }
     if (skipped > 0) say(`  ${skipped} reserves observed within the last ${options.minGap} ledgers were left alone (use --force to observe them anyway)`);
   }
@@ -281,7 +288,7 @@ async function main(): Promise<void> {
       byStack[view.stateName] = served.wallets;
       observed += served.observed;
     } catch (error) {
-      say(`  ${view.name} could not be served: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`);
+      say(`  ${view.name} could not be served: ${describeError(error)}`);
       problem(tally);
       byStack[view.stateName] = [];
     }

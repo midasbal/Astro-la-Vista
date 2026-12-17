@@ -20,7 +20,7 @@ export function HealthPanel() {
       clearInterval(timer);
     };
   }, []);
-  const word = { ok: 'fine', bad: 'NOT fine', unknown: 'unknown' } as const;
+  const word = { ok: 'fine', warn: 'worth a look', bad: 'NOT fine', unknown: 'unknown' } as const;
   return (
     <section>
       <h2>Health</h2>

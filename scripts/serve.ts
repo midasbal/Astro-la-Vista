@@ -17,7 +17,7 @@
 import { accessSync, constants, lchownSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coverGuardFor, loadConfig, loadOrCreateKeys, loadStacks, makeLogger, reasonOf, runChild, runEvery, servable, startService } from '@astro/sender';
+import { coverGuardFor, loadConfig, loadOrCreateKeys, loadStacks, makeLogger, reasonOf, runChild, runEvery, runOnSchedule, servable, startService } from '@astro/sender';
 import type { ChildResult, Logger, SenderConfig } from '@astro/sender';
 import { describeSummary, parseSummary } from './lib/keeper-summary.ts';
 import { ensureKey } from './lib/keys.ts';
@@ -144,13 +144,14 @@ export const KEEPER_CAPTURE = { match: /^summary reserves=/, tail: 5 } as const;
  * (numbers only) and written as a sentence of ours; a line that does not fit the shape is ignored. After a non-zero exit or a timeout the
  * last five lines are written too, each through the logger's own scrubber (a secret key shaped text is replaced, a line is cut).
  */
-export function logKeeperPass(logger: Logger, result: ChildResult): void {
+export function logKeeperPass(logger: Logger, result: ChildResult): boolean {
   const failed = result.timedOut || result.code !== 0;
   logger.log('keeper', { reason: result.timedOut ? 'pass stopped: too long' : `pass ended with exit code ${result.code ?? result.signal ?? 'none'}`, ms: result.ms, count: result.lines });
   const summary = result.matched === undefined ? undefined : parseSummary(result.matched);
   if (summary !== undefined) logger.log('keeper', { reason: `summary: ${describeSummary(summary)}` });
   else if (!failed) logger.log('keeper', { reason: 'summary: the pass printed no summary line' });
   if (failed) for (const line of result.tail ?? []) logger.log('keeper', { reason: `output: ${line}` });
+  return failed;
 }
 
 /** The environment the keeper child gets: where to find its directories and the network, and nothing else. */
@@ -222,13 +223,17 @@ async function main(): Promise<void> {
   logger.log('keys', { source: keeperKey.publicKey(), reason: 'keeper paying account (public key)' });
 
   const keeperScript = fileURLToPath(new URL('./keeper.ts', import.meta.url));
-  const keeper = runEvery(
+  // anchored schedule (packages/chain/src/keeper-timing.ts): a pass starts every period after the last START, and a failed pass is tried again
+  // after the retry pause instead of waiting out the whole period
+  const keeper = runOnSchedule(
     async () => {
       logger.log('keeper', { reason: 'pass starting' });
       const result = await runChild(process.execPath, [keeperScript], { env: keeperEnv(config), cwd: repoRoot, timeoutMs: config.keeper.timeoutSec * 1000, signal: controller.signal, capture: KEEPER_CAPTURE });
-      logKeeperPass(logger, result);
+      const failed = logKeeperPass(logger, result);
+      if (failed && !controller.signal.aborted) logger.log('keeper', { reason: `the pass failed, another one starts in ${Math.round(config.keeper.retrySec / 60)} minutes` });
+      return { failed };
     },
-    { firstMs: config.keeper.firstSec * 1000, everyMs: config.keeper.everySec * 1000, signal: controller.signal, onError: (error) => logger.log('error', { reason: `keeper: ${reasonOf(error)}` }) },
+    { firstMs: config.keeper.firstSec * 1000, everyMs: config.keeper.everySec * 1000, retryMs: config.keeper.retrySec * 1000, signal: controller.signal, onError: (error) => logger.log('error', { reason: `keeper: ${reasonOf(error)}` }) },
   );
   // the stuck-queue guard: a queue of the second cover is put back by this service after COVER_LIMITS.maxStanding ledgers. Without
   // COVER2_SECRET it says so once and goes on without the loop (the keeper's pass is then the only guard, and check-live says when that fails).

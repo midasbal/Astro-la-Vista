@@ -6,7 +6,7 @@ import { loadConfig } from '../src/config.ts';
 import type { Backend } from '../src/engine.ts';
 import { observeOnce, runLiveness, livenessAsset } from '../src/liveness.ts';
 import { makeLogger } from '../src/log.ts';
-import { abortableSleep, runChild, runEvery } from '../src/loops.ts';
+import { abortableSleep, runChild, runEvery, runOnSchedule } from '../src/loops.ts';
 import { sourceOf } from '../src/keys.ts';
 import { SourcePool } from '../src/sources.ts';
 
@@ -166,4 +166,58 @@ test('a child that is asked to be captured keeps only its last matching line and
   // without capture nothing of the child's words is returned
   const plain = await runChild(node, ['-e', "console.log('summary reserves=1/1')"], { timeoutMs: 5000, signal: none.signal });
   assert.equal('matched' in plain || 'tail' in plain, false);
+});
+
+test('runOnSchedule: the next run starts one period after the last START (a long run does not stretch it); a failed run is tried again after the retry pause', async () => {
+  let clock = 0;
+  const naps: number[] = [];
+  const controller = new AbortController();
+  const lengths = [100, 100, 50, 5_000];
+  const outcomes: (void | { failed: boolean })[] = [undefined, { failed: true }, undefined, undefined];
+  const starts: number[] = [];
+  let run = 0;
+  await runOnSchedule(
+    async () => {
+      starts.push(clock);
+      const index = run++;
+      clock += lengths[index] as number;
+      if (index === 3) controller.abort();
+      return outcomes[index];
+    },
+    {
+      firstMs: 10,
+      everyMs: 1_000,
+      retryMs: 200,
+      signal: controller.signal,
+      now: () => clock,
+      sleep: async (ms) => {
+        naps.push(ms);
+        clock += ms;
+      },
+    },
+  );
+  // first nap 10; run 1 starts at 10, ends 110, next nap 900 (start 1010); run 2 fails, ends 1110: retry in 200 (1310, sooner than 2010);
+  // run 3 starts 1310 and goes well: next start is 2310 (a period after its START)
+  assert.deepEqual(starts, [10, 1010, 1310, 2310]);
+  assert.deepEqual(naps.slice(0, 4), [10, 900, 200, 1_000 - 50]);
+});
+
+test('runOnSchedule: a run that throws is reported, the loop goes on, and a run longer than the period is followed at once', async () => {
+  let clock = 0;
+  const controller = new AbortController();
+  const errors: unknown[] = [];
+  const naps: number[] = [];
+  let run = 0;
+  await runOnSchedule(
+    async () => {
+      run += 1;
+      clock += run === 1 ? 5_000 : 10;
+      if (run === 1) throw { code: -32603, message: 'busy' };
+      controller.abort();
+    },
+    { firstMs: 0, everyMs: 1_000, retryMs: 600, signal: controller.signal, now: () => clock, sleep: async (ms) => void (naps.push(ms), (clock += ms)), onError: (error) => errors.push(error) },
+  );
+  assert.equal(run, 2);
+  assert.equal(errors.length, 1);
+  assert.equal(naps[1], 0, 'the run took longer than the period, so the failed-run retry (earlier than the period) is not later than "now"');
 });

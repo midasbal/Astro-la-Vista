@@ -7,7 +7,9 @@ import type { Chain } from './chain.ts';
 import { DEPLOYER_ADDRESS } from './deployer.ts';
 import { judgeCover, readCoverFacts } from './cover.ts';
 import type { CoverTarget } from './cover.ts';
+import { describeError, readTwice } from './errors.ts';
 import { ledgersText } from './format.ts';
+import { maxAgeLedgers } from './keeper-timing.ts';
 import { KNOWN } from './network.ts';
 import { addr, sym, u32, vec } from './scval.ts';
 import { servedRuns } from './stack.ts';
@@ -17,11 +19,18 @@ import type { StackConfig } from './stack.ts';
 export const HEALTH_LIMITS = {
   /** The bot's own observation is every 5 minutes (60 ledgers); twice that is the most a live bot can show. */
   livenessLedgers: 120,
-  /** The keeper observes a reserve again after 600 ledgers and runs hourly (720 ledgers); this allows one missed run. */
-  keeperLedgers: 1200,
+  /** How old a reserve's record may be before the keeper counts as late: derived in keeper-timing.ts (skip window, period, restart, pass budget, margin). */
+  keeperLedgers: maxAgeLedgers,
   /** The practice market is stuck when this many consecutive rounds are all this far from the reference price. */
   marketRounds: 16,
   marketPercent: 10,
+  /**
+   * The practice price is a fixed price: it moves only when someone trades on the practice market, and nothing follows the reference feed, so the
+   * two drift apart as the feed moves (about 4 points in the two days before Dec 17). A pool price more than a wallet's upper width above the
+   * reference sets off alarm 5 for that wallet: 11.7 percent for Cautious, 23.5 percent for Standard (Stack 1's pool, read from the policy's
+   * status of the practice check wallet). Warning at 5 percent leaves more than 6 points before the Cautious line, and fails at 10 (stuck).
+   */
+  marketWarnPercent: 5,
   /** The public deployer needs no balance to create wallets (the payer pays); under this many lumens is only worth a remark. */
   deployerLowLumens: 100,
 } as const;
@@ -33,6 +42,8 @@ export interface Check {
   name: string;
   ok: boolean;
   reason: string;
+  /** A passed check that is worth a look (the drift of the practice price): shown as a warning, never a failure. */
+  warn?: boolean;
 }
 
 const pass = (name: string, reason: string): Check => ({ name, ok: true, reason });
@@ -65,14 +76,19 @@ export function judgeKeeper(latest: number, readings: { label: string; ledger: n
 /** Percent apart of two prices, of the second. */
 export const percentApart = (a: bigint, b: bigint): number => Number(((a > b ? a - b : b - a) * 10_000n) / b) / 100;
 
-/** Check "practice market", pure. `prices` are the latest rounds, newest first. */
-export function judgeMarket(prices: bigint[], reference: bigint, rounds: number = HEALTH_LIMITS.marketRounds, percent: number = HEALTH_LIMITS.marketPercent): Check {
+/**
+ * Check "practice market", pure. `prices` are the latest rounds, newest first. It fails when the last `rounds` rounds are all more than `percent`
+ * from the reference (stuck), and passes with a warning from `warnPercent` (the price only moves when someone trades, so it drifts as the reference moves).
+ */
+export function judgeMarket(prices: bigint[], reference: bigint, rounds: number = HEALTH_LIMITS.marketRounds, percent: number = HEALTH_LIMITS.marketPercent, warnPercent: number = HEALTH_LIMITS.marketWarnPercent): Check {
   const name = 'practice market';
   if (reference <= 0n) return fail(name, 'the reference price could not be read');
   if (prices.length < rounds) return fail(name, `only ${prices.length} rounds of prices could be read, ${rounds} are needed to judge`);
   const apart = prices.slice(0, rounds).map((price) => percentApart(price, reference));
   if (apart.every((p) => p > percent)) return fail(name, `the last ${rounds} rounds are all more than ${percent}% from the reference price (now ${apart[0]}%): a jump was not put back`);
-  return pass(name, `the latest round is ${apart[0]}% from the reference price (stuck means more than ${percent}% for ${rounds} rounds)`);
+  const now = apart[0] as number;
+  if (now >= warnPercent) return { ...pass(name, `the latest round is ${now}% ${(prices[0] as bigint) > reference ? 'above' : 'below'} the reference price: the practice price only moves when someone trades, so it drifts as the reference moves; this is a warning from ${warnPercent}%, stuck means more than ${percent}% for ${rounds} rounds`), warn: true };
+  return pass(name, `the latest round is ${now}% from the reference price (warning from ${warnPercent}%, stuck means more than ${percent}% for ${rounds} rounds)`);
 }
 
 const otherAsset = (symbol: string): xdr.ScVal => vec([sym('Other'), sym(symbol)]);
@@ -186,7 +202,7 @@ export async function readMarketPrices(chain: Chain, market: string): Promise<{ 
 /** One line of the site's health: `status` is "unknown" whenever the chain could not be read. */
 export interface HealthItem {
   name: 'bot' | 'keeper' | 'market' | 'deployer' | 'cover';
-  status: 'ok' | 'bad' | 'unknown';
+  status: 'ok' | 'warn' | 'bad' | 'unknown';
   /** A plain sentence. */
   text: string;
   /** Ledgers since the last sign of life (bot, keeper), when read. */
@@ -199,28 +215,30 @@ export interface HealthReport {
   items: HealthItem[];
 }
 
-const firstLine = (error: unknown): string => (error instanceof Error ? error.message : String(error)).split('\n')[0]?.replace(/S[A-Z2-7]{55}/g, '[removed]').slice(0, 160) ?? 'unknown error';
+const firstLine = (error: unknown): string => describeError(error).slice(0, 160);
 
 /** Reads the bot, keeper and market facts. Each failure is that item's "unknown"; nothing is guessed. */
 export async function readHealth(chain: Chain, stacks: readonly StackConfig[], options: { cover?: CoverTarget } = {}): Promise<HealthReport> {
   const unknown = (name: HealthItem['name'], why: string): HealthItem => ({ name, status: 'unknown', text: `unknown: ${why}` });
+  // a read that fails is tried once more after a short pause; a second failure names what was being read and what went wrong
+  const again = <T>(work: () => Promise<T>, what: string): Promise<T> => readTwice(work, { what, pauseMs: 800 });
   let latest: number;
   try {
-    latest = await chain.latestLedger();
+    latest = await again(() => chain.latestLedger(), 'the latest ledger');
   } catch (error) {
     return { items: ([...['bot', 'keeper', 'market', 'deployer'], ...(options.cover !== undefined ? ['cover'] : [])] as HealthItem['name'][]).map((name) => unknown(name, `the network could not be read (${firstLine(error)})`)) };
   }
   const items: HealthItem[] = [];
   const stack1 = stacks.find((s) => s.id === 'stack1');
   try {
-    const ledger = await readLiveness(chain, stack1);
+    const ledger = await again(() => readLiveness(chain, stack1), "the exit bot's last observation");
     const verdict = judgeLiveness(latest, ledger);
     items.push({ name: 'bot', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Exit bot: last seen ${ledgersText(Math.max(0, latest - (ledger as number)))} ago` : ledger === undefined ? 'Exit bot: never seen' : `Exit bot: last seen ${ledgersText(latest - ledger)} ago, which is too long`, ...(ledger !== undefined ? { ledgersAgo: Math.max(0, latest - ledger) } : {}) });
   } catch (error) {
     items.push(unknown('bot', firstLine(error)));
   }
   try {
-    const readings = await readKeeperReadings(chain, stacks);
+    const readings = await again(() => readKeeperReadings(chain, stacks), "the keeper's observations of every reserve");
     const verdict = judgeKeeper(latest, readings);
     const seen = readings.filter((r) => r.ledger !== undefined).map((r) => latest - (r.ledger as number));
     const oldest = seen.length > 0 ? Math.max(0, ...seen) : undefined;
@@ -231,22 +249,26 @@ export async function readHealth(chain: Chain, stacks: readonly StackConfig[], o
   try {
     const market = stack1?.practiceMarket;
     if (market === undefined) throw new Error('the practice market is not in the site configuration');
-    const facts = await readMarketPrices(chain, market);
+    const facts = await again(() => readMarketPrices(chain, market), 'the practice market and the reference price');
     if (facts === undefined) throw new Error('the market or the reference feed returned no price');
     const verdict = judgeMarket(facts.prices, facts.reference);
-    items.push({ name: 'market', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? 'Practice price: following the reference price' : 'Practice price: stuck away from the reference price' });
+    {
+      const apart = percentApart(facts.prices[0] as bigint, facts.reference);
+      const side = (facts.prices[0] as bigint) > facts.reference ? 'above' : 'below';
+      items.push({ name: 'market', status: verdict.ok ? (verdict.warn ? 'warn' : 'ok') : 'bad', text: !verdict.ok ? 'Practice price: stuck away from the reference price' : verdict.warn ? `Practice price: ${apart}% ${side} the reference price, drifting (it only moves when someone trades)` : `Practice price: ${apart}% from the reference price` });
+    }
   } catch (error) {
     items.push(unknown('market', firstLine(error)));
   }
   try {
-    const verdict = judgeDeployer(await readDeployerFacts(chain));
+    const verdict = judgeDeployer(await again(() => readDeployerFacts(chain), 'the public deployer account'));
     items.push({ name: 'deployer', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Wallet creation: deployer account intact${verdict.low ? ` (only ${verdict.lumens} lumens, worth topping up)` : ''}` : 'Wallet creation: the deployer account was changed, new wallets may not be created' });
   } catch (error) {
     items.push(unknown('deployer', firstLine(error)));
   }
   if (options.cover !== undefined) {
     try {
-      const facts = await readCoverFacts(chain, options.cover, { pulls: false });
+      const facts = await again(() => readCoverFacts(chain, options.cover as CoverTarget, { pulls: false }), "the second cover's queue");
       const verdict = judgeCover(facts);
       items.push({ name: 'cover', status: verdict.ok ? 'ok' : 'bad', text: verdict.ok ? `Second cover (Stack 2): ${verdict.text}` : `Second cover (Stack 2): ${verdict.reason}` });
     } catch (error) {

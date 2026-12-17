@@ -129,3 +129,8 @@ test('withRetry tries again after a dropped connection, gives up after the tries
   let refused = 0;
   await assert.rejects(withRetry(async () => Promise.reject(new Error(`Error(Contract, #4) ${++refused}`)), { sleep: instant }), /#4\) 1/);
 });
+
+test('isRetryable: the node\'s own JSON-RPC internal error object is retried; an invalid-params answer is not', () => {
+  assert.equal(isRetryable({ code: -32603, message: 'could not query captive core: http request failed' }), true);
+  assert.equal(isRetryable({ code: -32602, message: 'key count (201) exceeds maximum supported (200)' }), false);
+});

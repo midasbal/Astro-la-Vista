@@ -38,9 +38,14 @@ export function rpcUrlsFrom(env: Record<string, string | undefined>): string[] {
   return urls.slice(0, 4);
 }
 
+/** The JSON-RPC code of an internal server error. */
+export const INTERNAL_ERROR = -32603;
+
 /** True when the failure says nothing about the request itself: the endpoint could not be reached, was too slow, or was in trouble. */
 export function isTransportFailure(error: unknown): boolean {
-  if (typeof error === 'object' && error !== null && !(error instanceof Error)) return false; // a JSON-RPC error object: the endpoint answered
+  // a JSON-RPC error object: the endpoint answered. Most answers are final (invalid params, a failed simulation), but -32603 is the server's own
+  // "internal error" (for example "could not query captive core"), which says nothing about the request and is tried again and elsewhere.
+  if (typeof error === 'object' && error !== null && !(error instanceof Error)) return (error as { code?: unknown }).code === INTERNAL_ERROR;
   if (!(error instanceof Error)) return false;
   const status = (error as { response?: { status?: number } }).response?.status;
   if (status !== undefined) return status >= 500 || status === 429 || status === 408;
@@ -150,10 +155,54 @@ export function failover(servers: rpc.Server[], names: string[] = servers.map((_
   });
 }
 
-/** An `rpc.Server` for these endpoints: with one it is that server, with several it fails over (see `failover`). Each call times out after 20 seconds. */
+export interface RetryOptions {
+  /** Tries in all for one read (default 3). */
+  tries?: number;
+  now?: () => number;
+  pause?: (ms: number) => Promise<void>;
+  /** No new try starts after a read has taken this long in all (default 25 seconds), so a slow node is not waited on three times over. */
+  budgetMs?: number;
+}
+
+/** 400 ms, then 1.2 s: a busy or restarting node usually answers by then. */
+const RETRY_PAUSES_MS = [400, 1_200] as const;
+
+/**
+ * The same server, with every read tried again when it failed in a way that says nothing about the request (see `isTransportFailure`: no
+ * answer, a timeout, a 5xx or 429, or the node's own JSON-RPC internal error -32603). A read that was answered "no" (a failed simulation, invalid
+ * parameters) is never repeated. `sendTransaction` is left alone: it has its own care (failover asks for the hash before sending again).
+ */
+export function retrying(server: rpc.Server, options: RetryOptions = {}): rpc.Server {
+  const tries = options.tries ?? 3;
+  const now = options.now ?? Date.now;
+  const pause = options.pause ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const budgetMs = options.budgetMs ?? 25_000;
+  return new Proxy(server, {
+    get(target, property, receiver) {
+      const value = Reflect.get(target, property, receiver) as unknown;
+      if (typeof value !== 'function' || typeof property === 'symbol' || property === 'constructor' || property === 'sendTransaction') return value;
+      return async (...args: unknown[]) => {
+        const started = now();
+        for (let attempt = 0; ; attempt += 1) {
+          try {
+            return await (value as Method).apply(target, args);
+          } catch (error) {
+            if (attempt + 1 >= tries || !isTransportFailure(error) || now() - started > budgetMs) throw error;
+            await pause(RETRY_PAUSES_MS[Math.min(attempt, RETRY_PAUSES_MS.length - 1)] as number);
+          }
+        }
+      };
+    },
+  });
+}
+
+/**
+ * An `rpc.Server` for these endpoints: with one it is that server, with several it fails over (see `failover`). Each call times out after
+ * 20 or 30 seconds, and a read that failed in transit is tried again twice (see `retrying`).
+ */
 export function makeServer(urls: readonly string[], options: FailoverOptions = {}): rpc.Server {
   const timeout = urls.length > 1 ? 20_000 : 30_000;
   const servers = urls.map((url) => new rpc.Server(url, { timeout, allowHttp: url.startsWith('http://') }));
   const names = urls.map((url) => new URL(url).host);
-  return failover(servers, names, options);
+  return retrying(failover(servers, names, options));
 }
