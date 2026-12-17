@@ -8,9 +8,12 @@ import { DEPLOYER_ADDRESS } from './deployer.ts';
 import { judgeCover, readCoverFacts } from './cover.ts';
 import type { CoverTarget } from './cover.ts';
 import { describeError, readTwice } from './errors.ts';
+import { FOLLOWER_LIMITS, judgeFollowing } from './follower.ts';
+import type { FollowingVerdict } from './follower.ts';
 import { ledgersText } from './format.ts';
 import { maxAgeLedgers } from './keeper-timing.ts';
 import { KNOWN } from './network.ts';
+import { readLastChange } from './practice.ts';
 import { addr, sym, u32, vec } from './scval.ts';
 import { servedRuns } from './stack.ts';
 import type { StackConfig } from './stack.ts';
@@ -25,10 +28,9 @@ export const HEALTH_LIMITS = {
   marketRounds: 16,
   marketPercent: 10,
   /**
-   * The practice price is a fixed price: it moves only when someone trades on the practice market, and nothing follows the reference feed, so the
-   * two drift apart as the feed moves (about 4 points in the two days before Dec 17). A pool price more than a wallet's upper width above the
-   * reference sets off alarm 5 for that wallet: 11.7 percent for Cautious, 23.5 percent for Standard (Stack 1's pool, read from the policy's
-   * status of the practice check wallet). Warning at 5 percent leaves more than 6 points before the Cautious line, and fails at 10 (stuck).
+   * The practice price follows the real XLM price in small steps (follower.ts), so it should stay within the follower's 1 percent dead band. Warn
+   * from 5 percent: the follower is behind, or paused by a visitor's move. For comparison, a pool price more than a wallet's upper width above the
+   * reference sets off alarm 5: 11.7 percent for Cautious, 23.5 percent for Standard, and the stuck line below fails at 10.
    */
   marketWarnPercent: 5,
   /** The public deployer needs no balance to create wallets (the payer pays); under this many lumens is only worth a remark. */
@@ -87,7 +89,7 @@ export function judgeMarket(prices: bigint[], reference: bigint, rounds: number 
   const apart = prices.slice(0, rounds).map((price) => percentApart(price, reference));
   if (apart.every((p) => p > percent)) return fail(name, `the last ${rounds} rounds are all more than ${percent}% from the reference price (now ${apart[0]}%): a jump was not put back`);
   const now = apart[0] as number;
-  if (now >= warnPercent) return { ...pass(name, `the latest round is ${now}% ${(prices[0] as bigint) > reference ? 'above' : 'below'} the reference price: the practice price only moves when someone trades, so it drifts as the reference moves; this is a warning from ${warnPercent}%, stuck means more than ${percent}% for ${rounds} rounds`), warn: true };
+  if (now >= warnPercent) return { ...pass(name, `the latest round is ${now}% ${(prices[0] as bigint) > reference ? 'above' : 'below'} the reference price (a warning from ${warnPercent}%; stuck means more than ${percent}% for ${rounds} rounds)`), warn: true };
   return pass(name, `the latest round is ${now}% from the reference price (warning from ${warnPercent}%, stuck means more than ${percent}% for ${rounds} rounds)`);
 }
 
@@ -194,9 +196,19 @@ function bytesOf(value: unknown): number[] {
 /** The practice market's latest rounds (newest first) and the reference price they are measured against. */
 export async function readMarketPrices(chain: Chain, market: string): Promise<{ prices: bigint[]; reference: bigint } | undefined> {
   const reference = await chain.read<{ price: bigint } | null>(KNOWN.reflectorDexFeed, 'lastprice', [stellarAsset(Asset.native().contractId(chain.network.passphrase))]);
-  const prices = await chain.read<{ price: bigint }[] | null>(market, 'prices', [otherAsset('PRAC'), u32(HEALTH_LIMITS.marketRounds - 1)]);
+  // the market answers at most 21 rounds (20 records): the follower's check needs the newest 20, the stuck check the newest 16
+  const prices = await chain.read<{ price: bigint }[] | null>(market, 'prices', [otherAsset('PRAC'), u32(Math.max(HEALTH_LIMITS.marketRounds, FOLLOWER_LIMITS.failRounds) - 1)]);
   if (!reference || !prices) return undefined;
   return { prices: prices.map((p) => BigInt(p.price)), reference: BigInt(reference.price) };
+}
+
+/** What the follower's health line needs besides the prices: whether a visitor has moved the price, and when the follower last traded. */
+export async function readFollowing(chain: Chain, market: string, prac: string, accounts: { trader: string; jumper: string }, warnPercent: number = HEALTH_LIMITS.marketWarnPercent): Promise<(FollowingVerdict & { prices: bigint[]; reference: bigint }) | undefined> {
+  const facts = await readMarketPrices(chain, market);
+  if (facts === undefined) return undefined;
+  const [held, traderChange, latest] = await Promise.all([chain.read<bigint>(prac, 'balance', [addr(accounts.jumper)]).then(BigInt), readLastChange(chain, accounts.trader, prac), chain.latestLedger()]);
+  const verdict = judgeFollowing({ prices: facts.prices, reference: facts.reference, moved: held > 0n, traderAgeLedgers: traderChange === undefined ? undefined : latest - traderChange }, warnPercent);
+  return { ...verdict, prices: facts.prices, reference: facts.reference };
 }
 
 /** One line of the site's health: `status` is "unknown" whenever the chain could not be read. */
@@ -218,7 +230,7 @@ export interface HealthReport {
 const firstLine = (error: unknown): string => describeError(error).slice(0, 160);
 
 /** Reads the bot, keeper and market facts. Each failure is that item's "unknown"; nothing is guessed. */
-export async function readHealth(chain: Chain, stacks: readonly StackConfig[], options: { cover?: CoverTarget } = {}): Promise<HealthReport> {
+export async function readHealth(chain: Chain, stacks: readonly StackConfig[], options: { cover?: CoverTarget; practice?: { trader: string; jumper: string } } = {}): Promise<HealthReport> {
   const unknown = (name: HealthItem['name'], why: string): HealthItem => ({ name, status: 'unknown', text: `unknown: ${why}` });
   // a read that fails is tried once more after a short pause; a second failure names what was being read and what went wrong
   const again = <T>(work: () => Promise<T>, what: string): Promise<T> => readTwice(work, { what, pauseMs: 800 });
@@ -249,13 +261,19 @@ export async function readHealth(chain: Chain, stacks: readonly StackConfig[], o
   try {
     const market = stack1?.practiceMarket;
     if (market === undefined) throw new Error('the practice market is not in the site configuration');
-    const facts = await again(() => readMarketPrices(chain, market), 'the practice market and the reference price');
-    if (facts === undefined) throw new Error('the market or the reference feed returned no price');
-    const verdict = judgeMarket(facts.prices, facts.reference);
-    {
+    const prac = stack1?.assets['PRAC'];
+    const accounts = options.practice;
+    if (accounts !== undefined && prac !== undefined) {
+      const following = await again(() => readFollowing(chain, market, prac, accounts), 'the practice market, the reference price and the follower');
+      if (following === undefined) throw new Error('the market or the reference feed returned no price');
+      const stuck = !judgeMarket(following.prices, following.reference).ok;
+      items.push({ name: 'market', status: stuck || following.failed ? 'bad' : following.warn ? 'warn' : 'ok', text: stuck ? `Practice price: stuck away from the real price (${following.driftNow.toFixed(1)} percent apart for ${HEALTH_LIMITS.marketRounds} rounds)` : `Practice price: ${following.text}` });
+    } else {
+      const facts = await again(() => readMarketPrices(chain, market), 'the practice market and the reference price');
+      if (facts === undefined) throw new Error('the market or the reference feed returned no price');
+      const verdict = judgeMarket(facts.prices, facts.reference);
       const apart = percentApart(facts.prices[0] as bigint, facts.reference);
-      const side = (facts.prices[0] as bigint) > facts.reference ? 'above' : 'below';
-      items.push({ name: 'market', status: verdict.ok ? (verdict.warn ? 'warn' : 'ok') : 'bad', text: !verdict.ok ? 'Practice price: stuck away from the reference price' : verdict.warn ? `Practice price: ${apart}% ${side} the reference price, drifting (it only moves when someone trades)` : `Practice price: ${apart}% from the reference price` });
+      items.push({ name: 'market', status: verdict.ok ? (verdict.warn ? 'warn' : 'ok') : 'bad', text: !verdict.ok ? 'Practice price: stuck away from the real price' : `Practice price: ${apart}% from the real price (nothing keeps it there; it moves only when someone trades)` });
     }
   } catch (error) {
     items.push(unknown('market', firstLine(error)));

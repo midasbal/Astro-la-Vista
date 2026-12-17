@@ -21,7 +21,7 @@
 // said (code and message). A line that starts WARN passed. Under GitHub Actions a warning is also written as a workflow annotation.
 // Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URLS (comma separated, first is primary) or STELLAR_RPC_URL; default the public testnet endpoint
 import { Networks } from '@stellar/stellar-sdk';
-import { HEALTH_LIMITS, READER_ADDRESS, describeError, isTransportFailure, readTwice, judgeCover, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, addr, positionOf, readContextFor, readCoverFacts, coverTargetOf, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
+import { HEALTH_LIMITS, READER_ADDRESS, describeError, isTransportFailure, readTwice, judgeCover, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, readFollowing, addr, positionOf, readContextFor, readCoverFacts, coverTargetOf, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
 import type { Check, StackConfig } from '@astro/chain';
 import { DirectChain, mapLimit, scanArmed, withRetry } from '@astro/sender';
 import type { WalletRef } from '@astro/sender';
@@ -146,6 +146,18 @@ export async function checkCover(ctx: Context): Promise<Check> {
 async function checkMarket(ctx: Context): Promise<Check> {
   const market = ctx.manifest.contracts.practiceMarket?.id;
   if (!market) return fail('practice market', 'the manifest has no practice market');
+  const trader = ctx.manifest.practice?.trader;
+  const jumper = ctx.manifest.practiceControls?.jumper;
+  const prac = ctx.manifest.practice?.assets?.['PRAC'];
+  if (trader !== undefined && jumper !== undefined && prac !== undefined) {
+    // the follower's own evidence: its last trade, whether a visitor has moved the price, and how long the price has been over the warning line
+    const following = await readFollowing(ctx.chain, market, prac, { trader, jumper });
+    if (!following) return fail('practice market', 'the market or the reference feed returned no price');
+    const stuck = judgeMarket(following.prices, following.reference);
+    if (!stuck.ok) return stuck;
+    if (following.failed) return fail('practice market', following.text);
+    return following.warn ? { name: 'practice market', ok: true, warn: true, reason: following.text } : pass('practice market', following.text);
+  }
   const facts = await readMarketPrices(ctx.chain, market);
   if (!facts) return fail('practice market', 'the market or the reference feed returned no price');
   return judgeMarket(facts.prices, facts.reference);

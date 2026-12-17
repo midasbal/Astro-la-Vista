@@ -354,7 +354,10 @@ test('the refusal above the maximum is worded from the numbers: the pool limit i
 });
 
 test('a stack whose prices come from our own feed says so once; any other stack says nothing', async () => {
-  assert.match(priceNote({ ...stack1, adapter: c(50) }) ?? '', /practice prices.*not the market price/);
+  assert.match(priceNote({ ...stack1, adapter: c(50), practiceMarket: c(51) }) ?? '', /follows the real XLM price.*pauses while a visitor's move stands.*alarm 4.*Cautious or Standard/);
+  assert.doesNotMatch(priceNote({ ...stack1, adapter: c(50), practiceMarket: c(51) }) ?? '', /kept close/);
+  assert.match(priceNote({ ...stack1, id: 'stack2', adapter: c(50) }) ?? '', /do not follow a real market; they move only when someone trades/);
+  assert.match(priceNote({ ...stack1, adapter: c(50) }) ?? '', /practice prices/);
   assert.equal(priceNote(stack1), undefined);
   const w = world();
   w.supply.set(0, 100n * UNIT);

@@ -6,6 +6,7 @@
 // new one is made. Every step checks what already exists, so running it again changes nothing.
 import { createHash } from 'node:crypto';
 import { Asset, Keypair, Operation, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
+import { swapToPrice } from '@astro/chain';
 import { loadAccounts } from './lib/accounts.ts';
 import { addReserve, backstopShares, positions, readReserves, request, REQUEST, specOfContract, submitArgs, tokenBalance } from './lib/blend.ts';
 import { Chain, SimulationError, addr, bool, i128, sleep, sym, u32, u64, vec } from './lib/chain.ts';
@@ -30,27 +31,10 @@ const stellarAsset = (id: string): xdr.ScVal => vec([sym('Stellar'), addr(id)]);
 const otherAsset = (symbol: string): xdr.ScVal => vec([sym('Other'), sym(symbol)]);
 const mentions = (value: unknown, text: string): boolean => JSON.stringify(value, (_key, v: unknown) => (typeof v === 'bigint' ? String(v) : v)).includes(text);
 
+/** The swap that moves a constant-product market from its balances to a price (14 decimals): which side to sell and how much (the follower uses the same function). */
+export { swapToPrice };
+
 const SCALE14 = 100_000_000_000_000n;
-
-function isqrt(value: bigint): bigint {
-  if (value < 2n) return value;
-  let x = value;
-  let y = (x + 1n) / 2n;
-  while (y < x) {
-    x = y;
-    y = (x + value / x) / 2n;
-  }
-  return x;
-}
-
-/** The swap that moves a constant-product market from its balances to a price (14 decimals): which side to sell and how much. */
-export function swapToPrice(token: bigint, quote: bigint, target: bigint): { sellQuote: boolean; amount: bigint } {
-  const k = token * quote;
-  const quoteAfter = isqrt((k * target) / SCALE14);
-  if (quoteAfter > quote) return { sellQuote: true, amount: quoteAfter - quote };
-  const tokenAfter = isqrt((k * SCALE14) / target);
-  return { sellQuote: false, amount: tokenAfter - token };
-}
 
 /** How far apart two prices are, in percent of the second. */
 export const percentApart = (a: bigint, b: bigint): bigint => ((a > b ? a - b : b - a) * 100n) / b;

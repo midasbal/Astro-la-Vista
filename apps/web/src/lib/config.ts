@@ -5,6 +5,8 @@ interface PracticeControls {
   jumper: string;
   dispenser: string;
   cover2?: string;
+  /** The practice market's follower account (it only trades on the practice market). */
+  trader?: string;
 }
 
 /** Public deployment facts, made at build time from the manifest (see scripts/make-app-config.ts). */

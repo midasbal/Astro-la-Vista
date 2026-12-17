@@ -120,7 +120,13 @@ export const backstopDetails = (threshold: bigint, warningLine: bigint): string 
 
 /** The one sentence that says the prices on a page are practice prices, or undefined for a stack whose prices are not ours. */
 export function priceNote(stack: StackConfig): string | undefined {
-  return stack.adapter === undefined ? undefined : "Prices here are practice prices: our own price feed for this practice pool, kept close to a real reference feed. They are not the market price.";
+  if (stack.adapter === undefined) return undefined;
+  // Stack 1: lumens and the practice token are priced from our practice market, which follows the real XLM price (see packages/chain/src/follower.ts);
+  // Stack 2's markets follow nothing: they move only when someone trades on them
+  if (stack.practiceMarket !== undefined) {
+    return "Prices here are practice prices from our own price adapter. The price of lumens and of the practice token comes from our practice market, which follows the real XLM price (from Reflector) in small steps and pauses while a visitor's move stands; the other assets are priced from the Reflector testnet feed. A real move of the XLM price can therefore set off alarm 4 for a wallet armed at the Cautious or Standard level. They are practice prices, not mainnet prices.";
+  }
+  return "Prices here are practice prices: our own price feed for this practice pool. They do not follow a real market; they move only when someone trades on our practice markets. They are not the market price.";
 }
 
 /** The plain reason when the policy itself refused (an error raised by the policy contract, not by anything else in the transaction). */

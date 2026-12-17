@@ -14,3 +14,4 @@ export * from './service.ts';
 export * from './loops.ts';
 export * from './liveness.ts';
 export * from './cover.ts';
+export * from './follower.ts';

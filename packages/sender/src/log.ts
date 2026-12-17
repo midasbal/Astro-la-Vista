@@ -6,7 +6,7 @@ import { describeError } from '@astro/chain';
 export const EVENTS = [
   'start', 'stop', 'tick', 'alarm', 'skip-busy', 'no-source', 'budget', 'observe', 'cleared', 'nothing', 'sized', 'prepared',
   'sent', 'landed', 'refused', 'retry', 'error', 'idle', 'overflow', 'dropped', 'admitted', 'heartbeat', 'recovered', 'ticket', 'keys',
-  'liveness', 'keeper', 'shutdown', 'episode', 'aside', 'cover',
+  'liveness', 'keeper', 'shutdown', 'episode', 'aside', 'cover', 'practice',
 ] as const;
 export type EventName = (typeof EVENTS)[number];
 
@@ -59,6 +59,8 @@ export function levelOf(event: EventName, reason?: string | number | boolean): '
   // a keeper pass that failed, or the last lines of its output after a failure, is worth a look; a pass that ended well is information
   if (event === 'keeper') return typeof reason === 'string' && (/^output: /.test(reason) || /^pass stopped/.test(reason) || /^pass ended with exit code (?!0$)/.test(reason)) ? 'warn' : 'info';
   // the second cover: a queue put back, or noted, is information; a key that is missing or a failed check is worth a look
+  // the practice price follower: a step or a wait is information; a missing key, a step it cannot take, or a stop is worth a look
+  if (event === 'practice') return typeof reason === 'string' && /(could not|not stepping|PRACTICE_TRADER_SECRET)/.test(reason) ? 'warn' : 'info';
   if (event === 'cover') return typeof reason === 'string' && /^(could not|COVER2_SECRET)/.test(reason) ? 'warn' : 'info';
   if (event === 'dropped') return typeof reason === 'string' && NORMAL_DROP.test(reason) ? 'info' : 'warn';
   if (event === 'refused' || event === 'retry' || event === 'budget' || event === 'no-source' || event === 'overflow') return 'warn';
@@ -129,6 +131,8 @@ export function describe(event: EventName, f: Clean): string {
       return `proof of life written${on}${at}, reserve ${short(f.asset)}`;
     case 'keeper':
       return `keeper ${String(f.reason ?? '')}${f.ms !== undefined ? ` (${Math.round(Number(f.ms) / 1000)} s)` : ''}`;
+    case 'practice':
+      return `${String(f.reason ?? '')}${at}${f.hash !== undefined ? `, transaction ${short(f.hash)}` : ''}`;
     case 'cover':
       return `second cover: ${String(f.reason ?? '')}${at}${f.hash !== undefined ? `, transaction ${short(f.hash)}` : ''}`;
     case 'error':

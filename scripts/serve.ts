@@ -12,12 +12,14 @@
 // Settings (environment, all optional; see packages/sender/src/config.ts): STELLAR_RPC_URL, FRIENDBOT_URL, BOT_STATE_DIR (default ./state),
 // BOT_SECRETS_DIR (default <state>/keys), BOT_SOURCES (default 16), BOT_MAX_WALLETS, BOT_HOUR_XLM, BOT_DAY_XLM, BOT_WALLET_PER_HOUR,
 // BOT_FLOOR_XLM, BOT_PRIORITY_WALLETS, BOT_EXTRA_WALLETS, BOT_CONCURRENCY, BOT_LIVENESS_SEC, BOT_KEEPER_EVERY_SEC, BOT_KEEPER_FIRST_SEC,
-// BOT_KEEPER_TIMEOUT_SEC, KEEPER_STATE_DIR (default <state>/keeper).
+// BOT_KEEPER_TIMEOUT_SEC, BOT_KEEPER_RETRY_SEC, KEEPER_STATE_DIR (default <state>/keeper). Secrets in the environment (all optional, each one only switches a
+// loop on): COVER2_SECRET (the stuck-queue guard), PRACTICE_TRADER_SECRET (the practice price follower).
 // Exit codes: 0 after a clean stop or --check or --help; 1 when it could not start or an unexpected error stopped it.
 import { accessSync, constants, lchownSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { coverGuardFor, loadConfig, loadOrCreateKeys, loadStacks, makeLogger, reasonOf, runChild, runEvery, runOnSchedule, servable, startService } from '@astro/sender';
+import { FOLLOWER_LIMITS } from '@astro/chain';
+import { coverGuardFor, followerFor, loadConfig, loadOrCreateKeys, loadStacks, makeLogger, reasonOf, runChild, runEvery, runOnSchedule, servable, startService } from '@astro/sender';
 import type { ChildResult, Logger, SenderConfig } from '@astro/sender';
 import { describeSummary, parseSummary } from './lib/keeper-summary.ts';
 import { ensureKey } from './lib/keys.ts';
@@ -245,7 +247,17 @@ async function main(): Promise<void> {
     (reason) => logger.log('cover', { reason }),
   );
   const cover = guard === undefined ? Promise.resolve() : runEvery(async () => void (await guard.tick()), { firstMs: COVER_FIRST_MS, everyMs: COVER_EVERY_MS, signal: controller.signal, onError: (error) => logger.log('error', { reason: `cover: ${reasonOf(error)}` }) });
-  await Promise.all([service.run(controller.signal), keeper, cover]);
+  // the practice price follower: the practice market follows the real XLM price in small steps. Without PRACTICE_TRADER_SECRET it says so once and
+  // goes on without the loop.
+  const follower = followerFor(
+    loadStacks(config.stacksFile) as never,
+    service.chain,
+    process.env,
+    (reason, extra) => logger.log('practice', { reason, ...extra }),
+    (reason) => logger.log('practice', { reason }),
+  );
+  const following = follower === undefined ? Promise.resolve() : runEvery(async () => void (await follower.tick()), { firstMs: FOLLOWER_LIMITS.firstMs, everyMs: FOLLOWER_LIMITS.everyMs, signal: controller.signal, onError: (error) => logger.log('error', { reason: `practice follower: ${reasonOf(error)}` }) });
+  await Promise.all([service.run(controller.signal), keeper, cover, following]);
 }
 
 if (import.meta.main) {

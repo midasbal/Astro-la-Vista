@@ -443,3 +443,18 @@ test('keeper: the skip window is the shared one, and one reserve that cannot be 
   assert.ok(lines.some((l) => /could not be observed: RPC error -32603: could not query captive core/.test(l)));
   assert.ok(!lines.some((l) => /\[object/.test(l)));
 });
+
+test('follower: the step limits stay far under the adapter\'s max deviation recorded in the practice configuration', async () => {
+  const { FOLLOWER_LIMITS } = await import('@astro/chain');
+  const { PRACTICE } = await import('../lib/config.ts');
+  assert.equal(FOLLOWER_LIMITS.adapterLimitPercent, PRACTICE.maxDeviation['PRAC'], 'the limit the follower is built under is the one the adapter was given for PRAC');
+  assert.equal(FOLLOWER_LIMITS.adapterLimitPercent, Math.min(PRACTICE.maxDeviation['PRAC'] as number, PRACTICE.maxDeviation['XLM'] as number), 'PRAC is the stricter of the two assets priced from the market');
+  assert.ok(FOLLOWER_LIMITS.hardStepPercent * 10 <= FOLLOWER_LIMITS.adapterLimitPercent);
+  assert.equal(PRACTICE.marketRoundSeconds, 60);
+  // the health window cannot be wider than what the market answers: `prices` refuses more than MAX_RECORDS records (so MAX_RECORDS + 1 rounds)
+  const { readFileSync } = await import('node:fs');
+  const rust = readFileSync(new URL('../../contracts/practice-market/src/lib.rs', import.meta.url), 'utf8');
+  const max = Number(/const MAX_RECORDS: u32 = (\d+);/.exec(rust)?.[1]);
+  assert.ok(Number.isFinite(max));
+  assert.ok(FOLLOWER_LIMITS.failRounds <= max + 1 && 16 <= max + 1);
+});

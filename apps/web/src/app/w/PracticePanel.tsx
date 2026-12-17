@@ -99,10 +99,14 @@ function PricePanel({ address, stack, alarm, onWatch }: PracticePanelProps) {
         <strong>Practice only.</strong> These use testnet practice money and our practice price market. A practice account of the site signs them, not your wallet. Limits are read from the chain, so
         they hold for everyone at once.
       </p>
+      <p>
+        The practice price follows the real XLM price (from Reflector) in small steps and pauses while a visitor's move stands. A real move of the XLM price can therefore set off alarm 4 for wallets armed at
+        the Cautious or Standard level.
+      </p>
       {problem !== '' && <p role="status">{problem}</p>}
       {facts !== undefined && (
         <ul>
-          <li>Practice price (last closed one-minute round): {priceOf(facts.price)}. Reference price: {priceOf(facts.reference)}. Read at ledger {facts.latest}. After a move or a restore the price shows the new value within about two minutes.</li>
+          <li>Practice price (last closed one-minute round): {priceOf(facts.price)}. Real XLM price (Reflector): {priceOf(facts.reference)}. Read at ledger {facts.latest}. After a move or a restore the price shows the new value within about two minutes.</li>
           <li>
             The practice price is {facts.moved ? <strong>moved</strong> : 'not moved'}
             {facts.moved && facts.lastJumpLedger !== undefined ? ` (moved ${ledgersText(Math.max(0, facts.latest - facts.lastJumpLedger))} ago by a visitor of this site)` : ''}.

@@ -21,7 +21,9 @@ export async function GET(): Promise<Response> {
     const two = stacks.find((s) => s.id === 'stack2');
     const cover2 = appConfig.practiceControls?.cover2;
     const cover = two !== undefined && cover2 !== undefined ? coverTargetOf(two, cover2) : undefined;
-    const report = await readHealth(chain, stacks, cover !== undefined ? { cover } : {}).catch((): HealthReport => ({ items: ([...['bot', 'keeper', 'market', 'deployer'], ...(cover !== undefined ? ['cover'] : [])] as HealthItem['name'][]).map((name) => ({ name, status: 'unknown' as const, text: 'unknown: the network could not be read' })) }));
+    const controls = appConfig.practiceControls;
+    const practice = controls?.trader !== undefined ? { trader: controls.trader, jumper: controls.jumper } : undefined;
+    const report = await readHealth(chain, stacks, { ...(cover !== undefined ? { cover } : {}), ...(practice !== undefined ? { practice } : {}) }).catch((): HealthReport => ({ items: ([...['bot', 'keeper', 'market', 'deployer'], ...(cover !== undefined ? ['cover'] : [])] as HealthItem['name'][]).map((name) => ({ name, status: 'unknown' as const, text: 'unknown: the network could not be read' })) }));
     cached = { at: now, report };
   }
   return new Response(JSON.stringify({ ...cached.report, readAt: new Date(cached.at).toISOString() }), {

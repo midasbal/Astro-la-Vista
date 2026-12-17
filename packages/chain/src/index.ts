@@ -4,6 +4,7 @@ export * from './deployer.ts';
 export * from './headers.ts';
 export * from './errors.ts';
 export * from './keeper-timing.ts';
+export * from './follower.ts';
 export * from './network.ts';
 export * from './rpc.ts';
 export * from './health.ts';
