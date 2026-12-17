@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Chain, FEE_CEILING, capFor } from '../src/chain.ts';
 import { testnetNetwork } from '../src/network.ts';
-import { FEE_HARD_MAX, REFERENCE_RENT_PER_1KB, againstReference, readRentStatus, rentPer1Kb, rentSentence, rentSettingsFrom, rentStatusOf } from '../src/rent.ts';
+import { FEE_HARD_MAX, PROTOCOL_MAX_FEE, REFERENCE_RENT_PER_1KB, againstReference, readRentStatus, rentPer1Kb, rentSentence, rentSettingsFrom, rentStatusOf } from '../src/rent.ts';
 
 /** The testnet's settings on Dec 17 (read from the network's config setting entries). */
 const SETTINGS = { low: -17_000n, high: 10_000n, targetBytes: 7_000_000_000n, growth: 5_000n };
@@ -54,7 +54,10 @@ test('the arming ceiling holds at the price just before the target and is out of
   const at = (stateBytes: bigint): number => rentStatusOf({ ...SETTINGS, stateBytes }).scale;
   assert.ok(capFor({ flow: 'arming' }, undefined, at(6_860_000_000n)) < 40_000_000, '98 percent of the target: about 1.6 times');
   assert.equal(capFor({ flow: 'arming' }, undefined, at(7_000_000_000n)), 37_068_966, 'at the target the price is 1.72 times the reference');
-  assert.equal(capFor({ flow: 'arming' }, undefined, at(7_007_000_000n)), FEE_HARD_MAX, '0.1 percent over the target: refused');
+  // 0.1 percent over the target the price is 25 times the reference: the ceiling follows it, as far as the hard limit
+  assert.equal(capFor({ flow: 'arming' }, undefined, at(7_007_000_000n)), 537_500_000, '0.1 percent over the target: the ceiling is 25 times higher');
+  assert.equal(capFor({ flow: 'arming' }, undefined, at(7_070_000_000n)), FEE_HARD_MAX, '1 percent over the target: 21.5M times 234 is 5.04 billion, held to the visitor limit');
+  assert.ok(FEE_HARD_MAX <= PROTOCOL_MAX_FEE, 'no transaction can carry more than an unsigned 32 bit fee');
 });
 
 test('Chain.raisedCap reads the price once, raises the ceiling and says why; an unreadable price keeps the base ceiling', async () => {
@@ -67,11 +70,12 @@ test('Chain.raisedCap reads the price once, raises the ceiling and says why; an 
   const chain = new Chain(testnetNetwork(), { server: server as never });
   const raised = await chain.raisedCap({ flow: 'arming' });
   assert.ok(raised.cap > FEE_CEILING.arming && raised.cap < FEE_HARD_MAX);
-  assert.match(raised.note, /94 percent of the way to its storage target/);
+  assert.match(raised.note, /storage is nearly full/);
+  assert.doesNotMatch(raised.note, /\d/, 'a visitor reads no number');
   await chain.raisedCap({ flow: 'arming' });
   assert.equal(reads, 1, 'the price is kept for a minute');
   const blind = new Chain(testnetNetwork(), { server: { getLedgerEntries: async () => { throw new Error('down'); } } as never });
-  assert.deepEqual(await blind.raisedCap({ flow: 'arming' }), { cap: FEE_CEILING.arming, note: '' });
+  assert.deepEqual(await blind.raisedCap({ flow: 'arming' }), { cap: FEE_CEILING.arming, note: '', feeNote: '' });
   const status = await readRentStatus(server as never);
   assert.ok(status.scale > 1);
 });
@@ -79,5 +83,6 @@ test('Chain.raisedCap reads the price once, raises the ceiling and says why; an 
 test('the words about the price', () => {
   assert.equal(againstReference(REFERENCE_RENT_PER_1KB), 'about the price our limits were set at');
   assert.equal(againstReference(11_600), '2 times the price our limits were set at');
-  assert.match(rentSentence(rentStatusOf({ ...SETTINGS, stateBytes: 7_100_000_000n })), /over its storage target/);
+  assert.match(rentSentence(rentStatusOf({ ...SETTINGS, stateBytes: 7_100_000_000n })), /storage is full, so anything that stores data costs far more than usual right now, for everyone on it\. Try again later\.$/);
+  assert.match(rentSentence(rentStatusOf({ ...SETTINGS, stateBytes: 6_580_000_000n })), /storage is nearly full/);
 });

@@ -8,6 +8,8 @@ export interface Summary {
   fee: number;
   cap: number;
   prompts: number;
+  /** One plain sentence about the network's storage price, when it is why the fee is high. */
+  note?: string;
 }
 
 export type TwoTap =

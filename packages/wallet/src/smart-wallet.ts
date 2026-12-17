@@ -3,7 +3,7 @@
 // the account, its rules and the calls the product makes. Isomorphic: the software signer and the browser signer plug in alike.
 import { Address, Operation, authorizeEntry, contract, hash, scValToNative, xdr } from '@stellar/stellar-sdk';
 import type { StackConfig } from '@astro/chain';
-import { DEPLOYER_ADDRESS, FailedOnChain, KNOWN, UserError, addr, assertOwn, capFor, contractIdFor, findExitRule, i128, standardRestore, struct, u32, walletSalt } from '@astro/chain';
+import { DEPLOYER_ADDRESS, FailedOnChain, KNOWN, UserError, addr, assertOwn, capFor, contractIdFor, feeOverCap, findExitRule, i128, standardRestore, struct, u32, walletSalt } from '@astro/chain';
 import type { Chain, Flow, SendOptions, TxResult, TxSource } from '@astro/chain';
 import type { PasskeySigner } from './signer.ts';
 import { readRuleZero } from './rule0.ts';
@@ -94,6 +94,8 @@ export interface PreparedCall {
   cap: number;
   /** How many passkey prompts confirming will show. */
   prompts: number;
+  /** One plain sentence, set when the fee is above its usual limit because of the network's storage price. */
+  note?: string;
   confirm(): Promise<WalletTx>;
 }
 
@@ -211,13 +213,15 @@ export class SmartWallet {
     let cap = capFor(options, callOp);
     const fee = Number(recorded.minResourceFee) + INCLUSION_BID;
     let rentNote = '';
+    let feeNote = '';
     if (fee > cap && options.flow !== undefined) {
       // the ceilings follow the network's storage price: read it only now that the static ceiling is not enough
       const raised = await this.chain.raisedCap(options, callOp);
       cap = Math.max(cap, raised.cap);
       rentNote = raised.note;
+      feeNote = raised.feeNote;
     }
-    if (fee > cap) throw new UserError(`${label} would cost at least ${fee} stroops, above the cap of ${cap}. Nothing was signed.${rentNote}`);
+    if (fee > cap) throw feeOverCap(label, 'signed', fee, cap, rentNote);
     const entries = 'result' in recorded && recorded.result ? recorded.result.auth : [];
     const ledger = await this.chain.latestLedger();
     const preparedAt = Date.now();
@@ -228,6 +232,7 @@ export class SmartWallet {
       fee,
       cap,
       prompts: withPasskey ? entries.filter(mine).length : 0,
+      ...(feeNote !== '' ? { note: feeNote } : {}),
       confirm: async (): Promise<WalletTx> => {
         const age = Date.now() - preparedAt;
         if (age > PREPARED_MAX_AGE_MS) throw new UserError(`${label} was prepared ${Math.round(age / 1000)} seconds ago and is out of date. Prepare it again.`);

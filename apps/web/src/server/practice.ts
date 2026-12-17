@@ -13,6 +13,7 @@ import type { xdr } from '@stellar/stellar-sdk';
 import {
   Chain,
   FailedOnChain,
+  FeeOverCap,
   coverCall,
   coverTargetOf,
   judgePull,
@@ -32,6 +33,7 @@ import {
   readDripFacts,
   readMoveFacts,
   refusalGate,
+  scaledCap,
   rpcUrlsFrom,
   testnetNetwork,
 } from '@astro/chain';
@@ -86,7 +88,7 @@ async function send(chain: Chain, source: Keypair, contract: string, fn: string,
     const done = await chain.invoke(source, contract, fn, args, {
       label,
       quiet: true,
-      maxFee: PRACTICE_LIMITS.maxFee,
+      maxFee: await scaledCap(chain, PRACTICE_LIMITS.maxFee),
       retryOnChainFailure: false,
       onSigned: (hash) => {
         signed = hash;
@@ -97,6 +99,7 @@ async function send(chain: Chain, source: Keypair, contract: string, fn: string,
     });
     return reply(200, { ok: true, what: `${label}: done in ledger ${done.ledger}.`, hash: done.hash, ledger: done.ledger, link: txUrl(done.hash) });
   } catch (error) {
+    if (error instanceof FeeOverCap && error.rent) return reply(503, { ok: false, what: error.message, limit: 'network' });
     if (error instanceof Busy) return reply(503, { ok: false, what: 'The practice account is busy with another request. Try again in a few seconds. Nothing was sent.', limit: 'busy' });
     if (error instanceof FailedOnChain) return reply(502, { ok: false, what: `${label}: the transaction failed on the network (${error.hash}). Nothing changed. Try again.`, hash: error.hash, limit: 'failed' });
     if (signed !== undefined) return reply(202, { ok: false, pending: true, what: `${label}: sent, but not confirmed yet. Look for the transaction below; it may still land.`, hash: signed, link: txUrl(signed) });

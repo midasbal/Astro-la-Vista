@@ -55,7 +55,7 @@ export function useAction(onDone: (hash: string) => Promise<void>) {
       if (mine !== latest.current) return;
       prepared.current = made.call;
       setText(made.text);
-      dispatch({ type: 'prepared', summary: { label: made.call.label, fee: made.call.fee, cap: made.call.cap, prompts: made.call.prompts } });
+      dispatch({ type: 'prepared', summary: { label: made.call.label, fee: made.call.fee, cap: made.call.cap, prompts: made.call.prompts, ...(made.call.note ? { note: made.call.note } : {}) } });
     } catch (error) {
       if (mine === latest.current) dispatch({ type: 'failed', message: messageOf(error) });
     }

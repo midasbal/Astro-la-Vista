@@ -43,7 +43,7 @@ test('the Dec 11 arming (4.44M) and the Dec 17 arming (14.09M) differ only in re
 const reading = (over: Partial<FlowReading>): FlowReading => ({ flow: 'supply and arm', where: 'Stack 1', ceiling: 'arming', fee: 10_000_000, newWalletExtra: true, ...over });
 const rent = { perKb: 5_810, percentOfTarget: 84.5, scale: 1.0017, stateBytes: 5.9e9, targetBytes: 7e9 };
 
-test('the visitor path check: passes with its numbers, warns near a ceiling, fails on a refusal, a failed simulation, no probe, or a full network', () => {
+test('the visitor path check: passes with its numbers, warns near a ceiling, fails on a refusal, a failed simulation, no probe, or a full network that only warns', () => {
   const ok = judgeVisitorPath([reading({})], rent);
   assert.equal(ok.ok, true);
   assert.equal(ok.warn, undefined);
@@ -69,9 +69,11 @@ test('the visitor path check: passes with its numbers, warns near a ceiling, fai
   assert.equal(crowded.ok, true);
   assert.equal(crowded.warn, true);
   assert.match(crowded.reason, /91 percent of its storage target/);
-  const full = judgeVisitorPath([reading({})], { ...rent, percentOfTarget: 100.4, scale: 40 });
-  assert.equal(full.ok, false);
-  assert.match(full.reason, /over its storage target/);
+  // at or over the target the network's price is not ours to change: a warning, and a failure only when a flow really is refused
+  const full = judgeVisitorPath([reading({ fee: 8_000_000 })], { ...rent, percentOfTarget: 100.4, scale: 40, perKb: 232_000 });
+  assert.equal(full.ok, true);
+  assert.equal(full.warn, true);
+  assert.match(full.reason, /at or over its storage target/);
 
   const blind = judgeVisitorPath([reading({})], undefined);
   assert.equal(blind.warn, true);

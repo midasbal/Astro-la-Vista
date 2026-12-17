@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Address, StrKey, contract, xdr } from '@stellar/stellar-sdk';
-import { ExitTicket, UserError, buildExit } from '@astro/chain';
+import { ExitTicket, FeeOverCap, UserError, buildExit } from '@astro/chain';
 import type { Chain } from '@astro/chain';
 import { countingSource, fakeChain } from '../../chain/test/fake.ts';
 import { SmartWallet } from '../src/smart-wallet.ts';
@@ -111,6 +111,36 @@ test('the exit ceiling holds, and only a ticket for exactly this exit raises it'
   const other = buildExit(WALLET, POOL, ASSET, 6n);
   const wrong = ExitTicket.accept(0, other.contract, other.function, other.args);
   await assert.rejects((await open(chain)).prepareExit(source, { pool: POOL, asset: ASSET, amount: 5n, rule: 1, ledger: 1000, ticket: wrong }), /above the cap of 2000000/);
+  assert.equal(calls.sends, 0);
+});
+
+test('above the storage target the exit ceiling follows the price, with and without a ticket, up to the rescue limit; past it the refusal is typed and plain', async () => {
+  const rentAt = (percent: number) => {
+    const price = percent <= 100 ? 10_000 : 10_000 + 27_000 * (percent / 100 - 1) * 5_000;
+    return { perKb: price, percentOfTarget: percent, scale: Math.max(1, price / 5_800), stateBytes: 0, targetBytes: 0 };
+  };
+  const call = buildExit(WALLET, POOL, ASSET, 5n);
+  const ticket = ExitTicket.accept(0, call.contract, call.function, call.args);
+  // the ticketed ceiling is read against the price only once a fee passes the static 200M (at 101 percent a first exit does not fit it any more)
+  // the model fee of a first exit at each price, plus its bid: 100 percent 2.0M, 100.1 percent 27.7M, 101 percent 258M
+  for (const [percent, fee, cap, ticketCap] of [[100, 2_020_000, 3_448_276, 200_000_000], [100.1, 27_700_000, 50_000_000, 200_000_000], [101, 258_000_000, 468_000_000, 2_000_000_000]] as const) {
+    const { chain, calls } = fakeChain({ minResourceFee: String(fee), auth: () => [entryFor(WALLET)] });
+    (chain as unknown as { rentStatus: () => Promise<unknown> }).rentStatus = async () => rentAt(percent);
+    const source = countingSource(calls);
+    const plain = await (await open(chain)).prepareExit(source, { pool: POOL, asset: ASSET, amount: 5n, rule: 1, ledger: 1000 });
+    assert.ok(plain.cap >= fee && Math.abs(plain.cap - cap) < cap * 0.01, `${percent}: ordinary cap ${plain.cap}`);
+    const ticketed = await (await open(chain)).prepareExit(source, { pool: POOL, asset: ASSET, amount: 5n, rule: 1, ledger: 1000, ticket });
+    assert.ok(Math.abs(ticketed.cap - ticketCap) < ticketCap * 0.01, `${percent}: ticketed cap ${ticketed.cap}`);
+  }
+  // 110 percent: 2.4 billion for a first exit, over the rescue limit with or without a ticket: refused, in one plain sentence for the visitor and the numbers in `detail`
+  const { chain, calls } = fakeChain({ minResourceFee: '2400000000', auth: () => [entryFor(WALLET)] });
+  (chain as unknown as { rentStatus: () => Promise<unknown> }).rentStatus = async () => rentAt(110);
+  const error = await (await open(chain)).prepareExit(countingSource(calls), { pool: POOL, asset: ASSET, amount: 5n, rule: 1, ledger: 1000, ticket }).then(() => undefined, (e: unknown) => e);
+  assert.ok(error instanceof FeeOverCap);
+  assert.equal(error.rent, true);
+  assert.match(error.message, /storage is full, so this fee|storage is full, so anything that stores data/);
+  assert.doesNotMatch(error.message, /\d{4,}/, 'no raw number for a visitor');
+  assert.match(error.detail, /above the cap of 2000000000/);
   assert.equal(calls.sends, 0);
 });
 

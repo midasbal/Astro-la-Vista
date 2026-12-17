@@ -5,7 +5,7 @@
 //
 // The loop only ever dequeues cover2's own queue in our own pool, with the same fixed call the route signs (`coverCall`).
 import { Keypair, StrKey } from '@stellar/stellar-sdk';
-import { COVER_LIMITS, PRACTICE_LIMITS, coverCall, coverTargetOf, ledgersText, readCoverFacts, standingFor } from '@astro/chain';
+import { COVER_LIMITS, PRACTICE_LIMITS, coverCall, coverTargetOf, ledgersText, readCoverFacts, scaledCap, standingFor } from '@astro/chain';
 import type { Chain, CoverTarget, StackConfig } from '@astro/chain';
 import { reasonOf } from './log.ts';
 
@@ -41,7 +41,7 @@ export function makeCoverGuard(deps: CoverGuardDeps): { tick: () => Promise<Cove
           return 'waiting';
         }
         const call = coverCall('replace', deps.target, facts);
-        const done = await deps.chain.invoke(deps.key, call.contract, call.fn, call.args, { label: 'put the second cover back', quiet: true, maxFee: PRACTICE_LIMITS.maxFee, retryOnChainFailure: false });
+        const done = await deps.chain.invoke(deps.key, call.contract, call.fn, call.args, { label: 'put the second cover back', quiet: true, maxFee: await scaledCap(deps.chain, PRACTICE_LIMITS.maxFee), retryOnChainFailure: false });
         deps.say(`put the second cover back: a queue had stood ${ledgersText(stood)} (limit ${COVER_LIMITS.maxStanding})`, { ledger: done.ledger, hash: done.hash });
         firstSeen = undefined;
         noted = false;

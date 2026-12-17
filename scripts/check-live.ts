@@ -26,9 +26,9 @@
 // said (code and message). A line that starts WARN passed. Under GitHub Actions a warning is also written as a workflow annotation.
 // Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URLS (comma separated, first is primary) or STELLAR_RPC_URL; default the public testnet endpoint
 import { Asset, Networks } from '@stellar/stellar-sdk';
-import { HEALTH_LIMITS, READER_ADDRESS, probeFlows, judgeVisitorPath, UNIT, describeError, isTransportFailure, readTwice, judgeCover, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, readFollowing, addr, positionOf, readContextFor, readCoverFacts, coverTargetOf, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
+import { HEALTH_LIMITS, READER_ADDRESS, probeFlows, judgeVisitorPath, judgeRescuePath, UNIT, describeError, isTransportFailure, readTwice, judgeCover, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, readFollowing, addr, positionOf, readContextFor, readCoverFacts, coverTargetOf, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
 import type { Check, ProbeTarget, StackConfig } from '@astro/chain';
-import { DirectChain, mapLimit, scanArmed, withRetry } from '@astro/sender';
+import { DEFAULT_LIMITS, DirectChain, mapLimit, scanArmed, withRetry } from '@astro/sender';
 import type { WalletRef } from '@astro/sender';
 
 import { readManifest } from './lib/manifest.ts';
@@ -167,6 +167,19 @@ export async function checkVisitorPath(ctx: Context): Promise<Check> {
   }
   const readings = await probeFlows(ctx.chain, targets);
   return judgeVisitorPath(readings, await ctx.chain.rentStatus(0));
+}
+
+/** Check 8: the rescue path. Pure arithmetic over the storage price, the bot's budget as set by default, and the paying accounts' balances when they are listed. Sends nothing. */
+export async function checkRescuePath(ctx: Context): Promise<Check> {
+  const rent = await ctx.chain.rentStatus(0);
+  const listed = ctx.manifest.practice?.botSources;
+  let payers: { balancesXlm: number[]; floorXlm: number } | undefined;
+  if (listed !== undefined && listed.length > 0) {
+    const balances: number[] = [];
+    for (const key of listed) balances.push((await ctx.chain.xlmBalance(key)) ?? 0);
+    payers = { balancesXlm: balances, floorXlm: 100 };
+  }
+  return judgeRescuePath({ rent, ...(payers ? { payers } : {}), budget: { hour: DEFAULT_LIMITS.hour, day: DEFAULT_LIMITS.day } });
 }
 
 async function checkMarket(ctx: Context): Promise<Check> {
@@ -339,6 +352,7 @@ export async function runChecks(rpcUrls: string | readonly string[]): Promise<Ch
   checks.push(await attempt('deployer', 'the public deployer account', async () => judgeDeployer(await readDeployerFacts(chain))));
   checks.push(await attempt('cover', "the second cover's queue", () => checkCover(ctx)));
   checks.push(await attempt('visitor path', "the simulations of a visitor's supply and arm, observation and payment", () => checkVisitorPath(ctx)));
+  checks.push(await attempt('rescue path', "the bot's exit ceilings, budget and paying accounts at the storage price now", () => checkRescuePath(ctx)));
   let wallets: Map<string, WalletRef[]> | undefined;
   try {
     wallets = await readTwice(() => armedWallets(ctx), { what: 'the armed-wallet events of the policies', pauseMs: retryPauseMs });

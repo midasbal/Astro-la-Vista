@@ -162,4 +162,8 @@ export function makeLogger(sink: Sink = (line) => console.log(line), now: () => 
 }
 
 /** A short plain description of an error for a `reason` field: its first line only, never its stack or its cause. */
-export const reasonOf = (error: unknown): string => describeError(error);
+export const reasonOf = (error: unknown): string => {
+  // a refusal for the fee carries the plain sentence for a visitor; the log wants the numbers
+  const over = error as { overCap?: unknown; detail?: unknown } | undefined;
+  return over?.overCap === true && typeof over.detail === 'string' ? describeError(new Error(over.detail)) : describeError(error);
+};

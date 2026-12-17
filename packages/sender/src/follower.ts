@@ -2,7 +2,7 @@
 // packages/chain/src/follower.ts). It trades only with the trader account, on our own practice market, with the trader's key from
 // PRACTICE_TRADER_SECRET. Without the key (or with the wrong one) the service says so once and the loop is off; everything else runs as before.
 import { Keypair, StrKey } from '@stellar/stellar-sdk';
-import { FOLLOWER_LIMITS, addr, bool, decideStep, followerTargetOf, i128, readFollowerFacts, readFollowerUse, stepLine } from '@astro/chain';
+import { FOLLOWER_LIMITS, addr, bool, decideStep, followerTargetOf, i128, readFollowerFacts, readFollowerUse, scaledCap, stepLine } from '@astro/chain';
 import type { Chain, FollowerFacts, FollowerTarget, FollowerUse, StackConfig } from '@astro/chain';
 import { reasonOf } from './log.ts';
 
@@ -54,7 +54,7 @@ export function makeFollower(deps: FollowerDeps): { tick: () => Promise<Follower
         const done = await deps.chain.invoke(deps.key, deps.target.market, 'swap', [addr(deps.key.publicKey()), bool(plan.sellQuote), i128(plan.amount)], {
           label: 'practice follower step',
           quiet: true,
-          maxFee: FOLLOWER_LIMITS.maxFee,
+          maxFee: await scaledCap(deps.chain, FOLLOWER_LIMITS.maxFee),
           retryOnChainFailure: false,
         });
         lastNote = undefined;

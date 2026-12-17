@@ -5,5 +5,5 @@ export const lumens = (stroops: bigint | number): string => (Number(stroops) / N
 export const priceText = (value: bigint | undefined, decimals: number): string => (value === undefined ? 'none' : (Number(value) / 10 ** decimals).toFixed(Math.min(decimals, 6)));
 
 /** The line under the two buttons once a call is prepared: what confirming will do, what it costs at least against its limit, and how many passkey prompts it shows. */
-export const readyLine = (sentence: string, summary: { fee: number; cap: number; prompts: number }): string =>
-  `${sentence} The network fee is at least ${lumens(summary.fee)} lumens (the limit is ${lumens(summary.cap)}). Confirming shows ${summary.prompts} passkey prompt${summary.prompts === 1 ? '' : 's'}.`;
+export const readyLine = (sentence: string, summary: { fee: number; cap: number; prompts: number; note?: string }): string =>
+  `${sentence} The network fee is at least ${lumens(summary.fee)} lumens (the limit is ${lumens(summary.cap)}). ${summary.note ? `${summary.note} ` : ''}Confirming shows ${summary.prompts} passkey prompt${summary.prompts === 1 ? '' : 's'}.`;

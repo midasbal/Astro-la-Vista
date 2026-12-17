@@ -2,7 +2,7 @@
 // send needs a free source and a yes from the budget, the amounts are tried largest first, and everything that was sent is journaled.
 // All chain work goes through a `Backend`, so the whole decision path runs in tests without a network.
 import type { ExitTicket, TxSource } from '@astro/chain';
-import { EXIT_MARGIN, SimulationError, exitCandidates, sizeExit } from '@astro/chain';
+import { EXIT_MARGIN, FEE_CEILING, RESCUE_HARD_MAX, SimulationError, exitCandidates, raisedBy, sizeExit } from '@astro/chain';
 import { urgencyOf } from './alarms.ts';
 import type { Budget, Reservation } from './budget.ts';
 import { keyOf } from './discover.ts';
@@ -39,6 +39,8 @@ export interface Backend {
   observe(source: TxSource, pool: string, asset: string): Promise<void>;
   /** Whether a transaction is known to have succeeded, failed, or is not found. */
   txStatus(hash: string): Promise<'success' | 'failed' | 'unknown'>;
+  /** How many times the network's storage price is above the price the fee ceilings were set at (1 or more). Left out by a backend that cannot say. */
+  rentScale?(): Promise<number>;
 }
 
 type Phase = 'idle' | 'busy' | 'settling';
@@ -87,7 +89,15 @@ const SETTLE_MS = 120_000;
 const SETTLE_LOOK_MS = 3_000;
 const MAX_OUTCOMES = 200;
 
+/** Sets the storage price scale on the budget and the paying accounts' floor: the ordinary exit ceiling at that scale, twice, in lumens. */
+export function applyPriceScale(budget: Budget, sources: SourcePool, scale: number): void {
+  budget.setScale(scale);
+  const exit = raisedBy(FEE_CEILING.exit, scale, RESCUE_HARD_MAX);
+  sources.setPriceFloor(scale > 1 ? Math.ceil((exit * 2) / 10_000_000) : 0);
+}
+
 const OVER_CAP = /above the cap/i;
+const isOverCap = (error: unknown): boolean => (error as { overCap?: unknown } | undefined)?.overCap === true || OVER_CAP.test(reasonOf(error));
 const CONTRACT_REFUSAL = /Error\(Contract|Error\(Auth|HostError/;
 
 export class Engine {
@@ -267,11 +277,22 @@ export class Engine {
     return { ...outcome, alarm, skipped: 'nothing to exit', rest: anyHeld ? 1 : this.o.idleLedgers };
   }
 
+  /** The budget and the paying accounts' floor follow the network's storage price (one cached read); a price that cannot be read leaves them as they were. */
+  private async followPrice(): Promise<void> {
+    try {
+      const scale = (await this.o.backend.rentScale?.()) ?? 1;
+      applyPriceScale(this.o.budget, this.o.sources, scale);
+    } catch {
+      // the previous scale stays
+    }
+  }
+
   private async sendExit(policy: string, wallet: WalletRef, pool: string, asset: string, amount: bigint, withdrawable: bigint, alarm: number, ledger: number): Promise<Partial<ExitOutcome>> {
     const log = this.o.logger;
     const { backend } = this.o;
     const key = keyOf(policy, wallet);
     const base = { stack: this.o.stack, wallet: wallet.account, rule: wallet.rule, ledger };
+    await this.followPrice();
     const tried = amount === MAX_I128 ? [amount, ...exitCandidates(withdrawable, withdrawable)] : exitCandidates(amount, withdrawable);
     for (const candidate of tried) {
       const lease = this.o.sources.lease();
@@ -286,7 +307,7 @@ export class Engine {
         try {
           prepared = await backend.prepareExit(lease.source, wallet, pool, asset, candidate, { ledger });
         } catch (error) {
-          if (!OVER_CAP.test(reasonOf(error))) throw error;
+          if (!isOverCap(error)) throw error;
           // dearer than the ordinary ceiling: only a verdict of 0 for this exact exit raises it
           const ticket = await backend.ticketFor(wallet, pool, asset, candidate);
           if (ticket === undefined) {

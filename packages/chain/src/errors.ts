@@ -8,6 +8,33 @@ export class UserError extends Error {
   }
 }
 
+/**
+ * A call that would cost more than its ceiling. The message is what a visitor reads: when the network's storage price is the reason it is the one plain
+ * sentence, otherwise the numbers. `detail` always holds the numbers (for the logs), and `overCap` lets the bot tell this refusal from any other.
+ */
+export class FeeOverCap extends UserError {
+  readonly overCap = true;
+  readonly detail: string;
+  readonly fee: number;
+  readonly cap: number;
+  /** True when the network's storage price is the reason (the message is then the plain sentence). */
+  readonly rent: boolean;
+  constructor(message: string, detail: string, fee: number, cap: number, rent = false) {
+    super(message);
+    this.name = 'FeeOverCap';
+    this.detail = detail;
+    this.fee = fee;
+    this.cap = cap;
+    this.rent = rent;
+  }
+}
+
+/** A call that would cost more than its ceiling. */
+export function feeOverCap(label: string, verb: 'sent' | 'signed', fee: number, cap: number, rentNote: string, extra = ''): FeeOverCap {
+  const detail = `${label} would cost ${fee} stroops, above the cap of ${cap}${extra}. Nothing was ${verb}.`;
+  return new FeeOverCap(rentNote !== '' ? `${label} was not ${verb}. ${rentNote}` : detail, detail, fee, cap, rentNote !== '');
+}
+
 /** A transaction that simulated cleanly, was accepted and then failed on the network, when the caller asked not to simulate again (a passkey flow signs again). */
 export class FailedOnChain extends Error {
   readonly label: string;

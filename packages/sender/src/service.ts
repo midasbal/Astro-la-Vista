@@ -9,7 +9,7 @@ import { ChainBackend, directChain } from './backend.ts';
 import { StackRun, listPathFor, runBot } from './bot.ts';
 import { Budget } from './budget.ts';
 import type { SenderConfig } from './config.ts';
-import { Engine } from './engine.ts';
+import { Engine, applyPriceScale } from './engine.ts';
 import { fileJournal, inflightOf, memoryJournal, readJournalText } from './journal.ts';
 import { fundSources, loadOrCreateKeys, sourceOf } from './keys.ts';
 import type { Backend } from './engine.ts';
@@ -69,6 +69,8 @@ export async function startService(config: SenderConfig, options: ServiceOptions
   const balances = await withRetry(() => fundSources(chain, sources));
   for (const [key, xlm] of balances) pool.setBalance(key, xlm);
   const budget = new Budget(config.limits);
+  const followPrice = async (): Promise<void> => applyPriceScale(budget, pool, await chain.rentScale());
+  await followPrice().catch(() => undefined);
   const journalPath = join(config.stateDir, 'bot-journal.jsonl');
   const journal = options.memoryOnly ? memoryJournal() : fileJournal(journalPath);
   const inflight = options.memoryOnly ? new Map<string, string>() : inflightOf(readJournalText(journalPath));
@@ -113,6 +115,7 @@ export async function startService(config: SenderConfig, options: ServiceOptions
     refreshBalances,
     async run(signal) {
       const timer = setInterval(() => {
+        void followPrice().catch(() => undefined);
         void refreshBalances().catch((error: unknown) => logger.log('error', { reason: `balances: ${reasonOf(error)}` }));
         logger.log('heartbeat', { count: runs.reduce((sum, run) => sum + run.served.length, 0), fee: budget.snapshot().day, delta: pool.free });
       }, 60_000);

@@ -2,8 +2,8 @@
 // Anyone can sign through a `TxSource`; the fee ceilings and the entries that may be restored are fixed here, not by the caller.
 import { Account, Address, Operation, SorobanDataBuilder, TransactionBuilder, hash, rpc, scValToNative, xdr } from '@stellar/stellar-sdk';
 import type { Transaction } from '@stellar/stellar-sdk';
-import { FailedOnChain, UserError } from './errors.ts';
-import { FEE_HARD_MAX, readRentStatus, rentSentence } from './rent.ts';
+import { FailedOnChain, UserError, feeOverCap } from './errors.ts';
+import { FEE_HARD_MAX, RESCUE_HARD_MAX, raisedBy, readRentStatus, rentFeeNote, rentSentence } from './rent.ts';
 import type { RentStatus } from './rent.ts';
 import { KNOWN } from './network.ts';
 import { makeServer } from './rpc.ts';
@@ -95,8 +95,9 @@ export function capFor(options: Pick<SendOptions, 'flow' | 'maxFee' | 'ticket'>,
   const call = op ? callOf(op) : undefined;
   const ticketed = options.flow === 'exit' && options.ticket !== undefined && call !== undefined && callKey(call.contract, call.fn, call.args) === options.ticket.key;
   const base = ceilingFor(options.flow, ticketed ? 0 : undefined);
-  // the ceilings follow the network's storage price (`scale` is 1 at the reference price or below); the ticketed exit ceiling stays as it is
-  const ceiling = ticketed || !(scale > 1) ? base : Math.max(base, Math.min(Math.ceil(base * scale), FEE_HARD_MAX));
+  // the ceilings follow the network's storage price (`scale` is 1 at the reference price or below), every one of them, the ticketed exit's too;
+  // an exit is held to the rescue limit and never to the visitor limit
+  const ceiling = raisedBy(base, scale, options.flow === 'exit' ? RESCUE_HARD_MAX : FEE_HARD_MAX);
   return Math.min(options.maxFee ?? ceiling, ceiling);
 }
 
@@ -225,10 +226,26 @@ export class Chain {
    * The cap a flow gets when the simulated fee is over its static ceiling: the ceiling raised in proportion to the network's storage price
    * (see `capFor`). Read only when needed, so a flow under its ceiling costs no extra request. `note` is a plain sentence to add to a refusal.
    */
-  async raisedCap(options: Pick<SendOptions, 'flow' | 'maxFee' | 'ticket'>, op?: xdr.Operation): Promise<{ cap: number; note: string }> {
+  async raisedCap(options: Pick<SendOptions, 'flow' | 'maxFee' | 'ticket'>, op?: xdr.Operation): Promise<{ cap: number; note: string; feeNote: string }> {
     const status = await this.rentStatus();
-    if (status === undefined) return { cap: capFor(options, op), note: '' };
-    return { cap: capFor(options, op, status.scale), note: status.scale > 1 ? ` ${rentSentence(status)}` : '' };
+    if (status === undefined) return { cap: capFor(options, op), note: '', feeNote: '' };
+    // the storage price is part of the story only once it is above the price the ceilings were set at by a visible margin
+    const high = status.scale > 1.05;
+    return { cap: capFor(options, op, status.scale), note: high ? rentSentence(status) : '', feeNote: high ? rentFeeNote(status) : '' };
+  }
+
+  /**
+   * A fixed cap for a flow that has no ceiling of its own (the service's practice flows, the keeper's observations), raised with the storage price up to
+   * `hardMax`. One cheap read, kept for a minute; an unreadable price leaves the base cap.
+   */
+  async scaledFee(base: number, hardMax: number): Promise<number> {
+    const status = await this.rentStatus();
+    return status === undefined ? base : raisedBy(base, status.scale, hardMax);
+  }
+
+  /** The scale the storage price gives the ceilings right now (1 when it cannot be read). */
+  async rentScale(): Promise<number> {
+    return (await this.rentStatus())?.scale ?? 1;
   }
 
   /** Funds a throwaway account (or contract address) from friendbot. */
@@ -319,16 +336,15 @@ export class Chain {
         continue;
       }
       const prepared = rpc.assembleTransaction(tx, sim).build();
-      if (Number(prepared.fee) > maxFee && options.flow !== undefined) {
+      if (Number(prepared.fee) > maxFee) {
         const raised = await this.raisedCap(options, op);
         if (raised.cap > maxFee) maxFee = raised.cap;
         rentNote = raised.note;
       }
       if (Number(prepared.fee) > maxFee) {
         const r = resourcesOf(sim.transactionData.build());
-        throw new UserError(
-          `${options.label ?? 'Transaction'} would cost ${prepared.fee} stroops, above the cap of ${maxFee} (resource fee ${sim.minResourceFee}; ${r.instructions} instructions, ${r.readEntries} entries read, ${r.writeEntries} written, ${r.readBytes} bytes read from disk, ${r.writeBytes} bytes written).${rentNote}`,
-        );
+        // when the network's storage price is the reason, the visitor reads the one plain sentence and no numbers
+        throw feeOverCap(options.label ?? 'Transaction', 'sent', Number(prepared.fee), maxFee, rentNote, ` (resource fee ${sim.minResourceFee}; ${r.instructions} instructions, ${r.readEntries} entries read, ${r.writeEntries} written, ${r.readBytes} bytes read from disk, ${r.writeBytes} bytes written)`);
       }
       // the operation as the transaction really carries it (authorization included), seen by the source before it signs
       const final = prepared.operations[0];

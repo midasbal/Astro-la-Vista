@@ -3,7 +3,7 @@
 // list: the exit rule has no signers, so the policy contract alone decides. The call is fixed: a withdrawal from the armed pool, with
 // the wallet as sender, spender and recipient (`buildExit`). The caller picks the pool, the asset, the amount and the rule, never the call.
 import { Operation, authorizeEntry, contract, xdr } from '@stellar/stellar-sdk';
-import { KNOWN, UserError, buildExit, capFor, standardRestore } from '@astro/chain';
+import { KNOWN, UserError, buildExit, capFor, feeOverCap, standardRestore } from '@astro/chain';
 import type { Chain, ExitTicket, SendOptions, TxResult, TxSource } from '@astro/chain';
 import { INCLUSION_BID, SIGNATURE_LEDGERS, countInvocations, holderOf, hostFunction } from './smart-wallet.ts';
 
@@ -90,7 +90,7 @@ export class StrangerWallet {
       cap = Math.max(cap, raised.cap);
       rentNote = raised.note;
     }
-    if (fee > cap) throw new UserError(`${label} would cost at least ${fee} stroops, above the cap of ${cap}. Nothing was sent.${rentNote}`);
+    if (fee > cap) throw feeOverCap(label, 'sent', fee, cap, rentNote);
     const entries = 'result' in recorded && recorded.result ? recorded.result.auth : [];
     // an entry for any address but this wallet (or the transaction's own account) is something this class cannot sign: refuse it now
     for (const entry of entries) {

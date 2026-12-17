@@ -102,8 +102,38 @@ export async function readRentStatus(server: Pick<rpc.Server, 'getLedgerEntries'
   return rentStatusOf(rentSettingsFrom(found.entries));
 }
 
-/** The most any fee ceiling is raised to when the storage price is high, in stroops (30 lumens). Above it a flow is refused, in words. */
-export const FEE_HARD_MAX = 300_000_000;
+/**
+ * The most a fee ceiling is raised to when the storage price is high, in stroops, by the kind of flow (notes/46, notes/47). Above the network's
+ * storage target the price climbs 5,000 times as fast: a brand new wallet's supply and arm costs about 3.1 billion stroops at 101 percent of the
+ * target, a wallet's first exit about 0.26 billion. A transaction's fee field is an unsigned 32 bit number in the protocol, so no transaction
+ * can carry more than 4,294,967,295 stroops (429 lumens): the visitor limit is 4.2 billion, 420 lumens, and arming a new wallet works up to
+ * about 101.35 percent of the target. Above that nothing we run could send it, for anyone (a throwaway account holds 10,000 lumens, so the
+ * account is not the limit; the protocol is).
+ */
+export const FEE_HARD_MAX = 4_200_000_000;
+/** The largest fee a transaction can carry at all (the protocol's unsigned 32 bit fee field). */
+export const PROTOCOL_MAX_FEE = 4_294_967_295;
+/** The same for exits (the bot's, a stranger's, a visitor's Exit now), with or without a ticket: 200 lumens, so a wallet's first exit works up to about 107 percent of the target. A rescue is never held to the visitor limit. */
+export const RESCUE_HARD_MAX = 2_000_000_000;
+/** The same for the service's own practice flows (the jump, the restore, the drip, the cover's pull and put-back, the follower's trades, the keeper's restores): 100 lumens, which holds them up to about 106 percent of the target. */
+export const PRACTICE_HARD_MAX = 1_000_000_000;
+
+/** A fixed cap raised with the storage price: never lowered, never above `hardMax`. `scale` 1 or less leaves it as it is. */
+export function raisedBy(base: number, scale: number, hardMax: number): number {
+  if (!(scale > 1)) return base;
+  return Math.max(base, Math.min(Math.ceil(base * scale), hardMax));
+}
+
+/** A fixed cap of a flow that has no ceiling of its own, raised with the storage price. A chain that cannot say (a test double) or cannot read it leaves the cap as it is. */
+export async function scaledCap(chain: object, base: number, hardMax: number = PRACTICE_HARD_MAX): Promise<number> {
+  const scaled = (chain as { scaledFee?: (base: number, hardMax: number) => Promise<number> }).scaledFee;
+  if (typeof scaled !== 'function') return base;
+  try {
+    return await scaled.call(chain, base, hardMax);
+  } catch {
+    return base;
+  }
+}
 
 /** The price against the one the ceilings were set at, in words: "about the price the ceilings were set at", or "1.4 times the price ...". */
 export function againstReference(perKb: number): string {
@@ -112,11 +142,17 @@ export function againstReference(perKb: number): string {
   return `${Math.round(ratio * 10) / 10} times the price our limits were set at`;
 }
 
-/** A plain sentence about the storage price, for a refusal. */
-export function rentSentence(status: RentStatus): string {
-  const share = Math.round(status.percentOfTarget * 10) / 10;
-  if (status.percentOfTarget >= 100) {
-    return `The test network is over its storage target (${share} percent), so storing data costs far more than usual right now; try again later.`;
-  }
-  return `The test network is ${share} percent of the way to its storage target, so storing data costs ${againstReference(status.perKb)}.`;
+/** From this share of the storage target the site says the test network's storage is full rather than nearly full. */
+export const FULL_PERCENT = 100;
+
+/** The one plain sentence a visitor reads when a flow is refused because of the network's storage price. No numbers: it is the same for everyone on the test network. */
+export function rentSentence(status: Pick<RentStatus, 'percentOfTarget'>): string {
+  const word = status.percentOfTarget >= FULL_PERCENT ? 'full' : 'nearly full';
+  return `The test network's storage is ${word}, so anything that stores data costs far more than usual right now, for everyone on it. Try again later.`;
+}
+
+/** The sentence under a fee that is shown above its usual limit because of the storage price. */
+export function rentFeeNote(status: Pick<RentStatus, 'percentOfTarget'>): string {
+  const word = status.percentOfTarget >= FULL_PERCENT ? 'full' : 'nearly full';
+  return `The test network's storage is ${word}, so this fee is higher than usual for everyone on it.`;
 }

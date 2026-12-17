@@ -1,120 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Keypair, StrKey, contract } from '@stellar/stellar-sdk';
-import { ExitTicket, SimulationError, UserError } from '@astro/chain';
-import type { StackConfig, TxSource } from '@astro/chain';
+import { Keypair, contract } from '@stellar/stellar-sdk';
+import { SimulationError, UserError } from '@astro/chain';
+import type { StackConfig } from '@astro/chain';
 import { ChainBackend } from '../src/backend.ts';
-import { Budget } from '../src/budget.ts';
-import { Engine, MAX_I128 } from '../src/engine.ts';
-import type { Backend, PreparedSend } from '../src/engine.ts';
-import { inflightOf, memoryJournal } from '../src/journal.ts';
-import { makeLogger } from '../src/log.ts';
-import { SourcePool } from '../src/sources.ts';
+import { MAX_I128 } from '../src/engine.ts';
+import { inflightOf } from '../src/journal.ts';
 import { sourceOf } from '../src/keys.ts';
-import type { WalletRef } from '../src/discover.ts';
-
-const acct = (n: number): string => StrKey.encodeContract(Buffer.alloc(32, n));
-const POOL = acct(100);
-const ASSET = acct(101);
-const ASSET2 = acct(102);
-const POLICY = acct(103);
-const W: WalletRef = { account: acct(1), rule: 1, seenAtLedger: 1 };
-const UNIT = 10_000_000n;
-
-interface Sent {
-  asset: string;
-  amount: bigint;
-  source: string;
-  ticket: boolean;
-}
-
-class Fake implements Backend {
-  alarms: number[] = [3];
-  value = 100n * UNIT;
-  withdrawable = 1000n * UNIT;
-  held = new Map<string, bigint>();
-  refuse: (amount: bigint, n: number) => Error | undefined = () => undefined;
-  prepareError: ((n: number, ticket: boolean) => Error | undefined) | undefined;
-  verdictZero = false;
-  fee = 500_000;
-  sent: Sent[] = [];
-  observed: string[] = [];
-  statusOf: 'success' | 'failed' | 'unknown' = 'success';
-  failOnChain = false;
-  /** Thrown by the send right after the transaction was signed (and announced), as if the connection dropped or a retry failed. */
-  afterSigned: Error | undefined;
-  /** The node answers that it did not take the transaction. */
-  unsent = false;
-  private prepares = 0;
-  ledger = 100;
-  async latestLedger(): Promise<number> {
-    return this.ledger;
-  }
-  async codeOf(): Promise<string> {
-    return 'x';
-  }
-  async armedOf(): Promise<{ pool: string; guarded: string[] }> {
-    return { pool: POOL, guarded: [ASSET, ASSET2] };
-  }
-  async alarmOf(): Promise<number> {
-    return this.alarms.length > 1 ? (this.alarms.shift() as number) : (this.alarms[0] as number);
-  }
-  async positionOf(_pool: string, _wallet: string, asset: string): Promise<{ value: bigint; withdrawable: bigint }> {
-    return { value: this.held.get(asset) ?? (asset === ASSET ? this.value : 0n), withdrawable: this.withdrawable };
-  }
-  async ticketFor(): Promise<ExitTicket | undefined> {
-    return this.verdictZero ? ExitTicket.accept(0, POOL, 'submit', []) : undefined;
-  }
-  async prepareExit(source: TxSource, _w: WalletRef, _pool: string, asset: string, amount: bigint, options: { ledger: number; ticket?: ExitTicket }): Promise<PreparedSend> {
-    const n = this.prepares++;
-    const error = this.prepareError?.(n, options.ticket !== undefined);
-    if (error) throw error;
-    return {
-      fee: this.fee,
-      cap: 2_000_000,
-      send: async (onSent) => {
-        const refused = this.refuse(amount, n);
-        if (refused) throw refused;
-        const hash = `hash${this.sent.length + 1}`;
-        this.sent.push({ asset, amount, source: source.publicKey(), ticket: options.ticket !== undefined });
-        onSent(hash);
-        if (this.unsent) {
-          onSent(hash, 'unsent');
-          throw new Error('send TRY_AGAIN_LATER');
-        }
-        if (this.afterSigned) throw this.afterSigned;
-        if (this.failOnChain) throw new Error('Transaction failed on chain');
-        this.held.set(asset, 0n);
-        return { hash, ledger: options.ledger + 2, feeCharged: 18_000 };
-      },
-    };
-  }
-  async observe(_s: TxSource, _pool: string, asset: string): Promise<void> {
-    this.observed.push(asset);
-  }
-  async txStatus(): Promise<'success' | 'failed' | 'unknown'> {
-    return this.statusOf;
-  }
-}
-
-function rig(options: { sources?: number; backend?: Fake; limits?: { hour: number; day: number; perWalletPerHour: number } } = {}) {
-  const backend = options.backend ?? new Fake();
-  const keys = Array.from({ length: options.sources ?? 2 }, () => sourceOf(Keypair.random()));
-  const pool = new SourcePool(keys, 100);
-  const journal = memoryJournal();
-  const lines: string[] = [];
-  const engine = new Engine({
-    backend,
-    sources: pool,
-    budget: new Budget(options.limits ?? { hour: 50_000_000, day: 500_000_000, perWalletPerHour: 12 }),
-    journal,
-    logger: makeLogger((line) => lines.push(line), () => new Date(0)),
-    stack: 'stack1',
-    pause: async () => undefined,
-  });
-  const events = (): string[] => lines.map((line) => (JSON.parse(line) as { event: string }).event);
-  return { backend, engine, pool, journal, lines, events };
-}
+import { Fake, POLICY, POOL, ASSET, ASSET2, UNIT, W, acct, rig } from './helpers.ts';
 
 test('an alarm 3 exits the whole position in one send, journals it, frees the source and reports the ledgers', async () => {
   const { backend, engine, pool, journal, events } = rig();

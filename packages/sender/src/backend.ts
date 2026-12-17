@@ -109,6 +109,10 @@ export class ChainBackend implements Backend {
     };
   }
 
+  rentScale(): Promise<number> {
+    return this.chain.rentScale();
+  }
+
   async observe(source: TxSource, pool: string, asset: string): Promise<void> {
     this.own(pool, asset);
     // the stack as seen through this pool (its run and reserves), so that the observation names this run's pool

@@ -5,10 +5,10 @@
 // storage price (`capFor`, `rent.ts`). Notes/46 explains why: the arming fee tripled in six days because the network's rent price rose,
 // and nothing we ran noticed until a visitor would have.
 import { Operation } from '@stellar/stellar-sdk';
-import { capFor } from './chain.ts';
+import { FEE_CEILING, capFor } from './chain.ts';
 import type { Chain, Flow } from './chain.ts';
 import type { Check } from './health.ts';
-import { againstReference } from './rent.ts';
+import { RESCUE_HARD_MAX, againstReference } from './rent.ts';
 import type { RentStatus } from './rent.ts';
 import { addr, i128, u32 } from './scval.ts';
 import type { StackConfig } from './stack.ts';
@@ -26,9 +26,12 @@ export const NEW_WALLET_FACTOR = 1.3;
 /** A flow is called close to its ceiling from this share of it. */
 export const WARN_SHARE = 0.8;
 
-/** The share of the network's storage target from which the check warns (the price then rises quickly) and fails (above it the price is many times higher). */
+/**
+ * The share of the network's storage target from which the check warns: the price then rises quickly, and above 100 it is many times higher. It
+ * is only a warning at any share: the network's price is not ours to change, and what we can fail on is a flow that would really be refused.
+ */
 export const RENT_WARN_PERCENT = 90;
-export const RENT_FAIL_PERCENT = 100;
+export const RENT_OVER_PERCENT = 100;
 
 export interface FlowReading {
   /** For example "supply and arm". */
@@ -123,7 +126,7 @@ export function judgeVisitorPath(readings: readonly FlowReading[], rent: RentSta
   if (rent !== undefined) {
     const share = Math.round(rent.percentOfTarget * 10) / 10;
     storage = `storage price ${Math.round(rent.perKb).toLocaleString('en-US')} stroops per kilobyte (${againstReference(rent.perKb)}), network state ${share} percent of its target`;
-    if (rent.percentOfTarget >= RENT_FAIL_PERCENT) problems.push(`the network is over its storage target (${share} percent): storing data now costs many times more, and arming is refused above the hard limit`);
+    if (rent.percentOfTarget >= RENT_OVER_PERCENT) near.push(`the test network is at or over its storage target (${share} percent), so storing data costs many times more for everyone on it (nothing we can change; our limits follow the price and a flow is refused only if it passes them)`);
     else if (rent.percentOfTarget >= RENT_WARN_PERCENT) near.push(`the network's state is ${share} percent of its storage target; above 100 percent the price of storing data rises steeply`);
   } else {
     near.push('the network storage price could not be read, so the ceilings were held to their base values');
@@ -144,3 +147,97 @@ export const MEASURED_FEES = {
   armingDec11: 4_443_423,
 } as const;
 
+
+/**
+ * What the rescue path and the service's own flows cost, as a function of the network's storage price (`perKb`, stroops per kilobyte): a fixed part
+ * (the inclusion bid, the instruction and ledger fees) and a part that is proportional to the price (rent). Fitted to what the chain recorded
+ * (notes/47): the first exit of a wallet asked 524,890 stroops at about 2,660 per kilobyte (Dec 11) and the same flow simulates at about 1.2M
+ * at 5,820; the later exits of a wallet ask 24,000 whatever the price; the first drip to a wallet, the cover's pull and the follower's first
+ * trade are the Dec 17 simulations at 5,810. The rent part is rounded up, so a model fee is never below the real one by more than a few percent.
+ */
+export const FLOW_COSTS = {
+  firstExit: { fixed: 118_000, perKb: 190 },
+  laterExit: { fixed: 124_000, perKb: 1 },
+  firstDrip: { fixed: 110_000, perKb: 108 },
+  coverPull: { fixed: 110_000, perKb: 114 },
+  firstTrade: { fixed: 110_000, perKb: 45 },
+  observation: { fixed: 112_000, perKb: 0 },
+} as const;
+
+export type CostName = keyof typeof FLOW_COSTS;
+
+/** The model fee of a flow at a storage price, in stroops. */
+export const feeAt = (name: CostName, perKb: number): number => Math.round(FLOW_COSTS[name].fixed + FLOW_COSTS[name].perKb * Math.max(0, perKb));
+
+/** The storage price, in stroops per kilobyte, at a share of the network's target (the network's current settings: 10,000 at the target, 5,000 times the slope above it). */
+export function perKbAtPercent(percent: number, settings: { low: number; high: number; growth: number } = { low: -17_000, high: 10_000, growth: 5_000 }): number {
+  const share = percent / 100;
+  if (share <= 1) return Math.max(1_000, settings.low + (settings.high - settings.low) * share);
+  return settings.high + (settings.high - settings.low) * (share - 1) * settings.growth;
+}
+
+/** The three shares of the target the rescue path is held to (notes/47). */
+export const TARGET_POINTS = [100, 100.1, 101] as const;
+
+export interface RescueFacts {
+  /** The network's storage price, or undefined when it could not be read. */
+  rent: RentStatus | undefined;
+  /** The paying accounts' balances in lumens, when they are known (the manifest lists them); otherwise undefined. */
+  payers?: { balancesXlm: readonly number[]; floorXlm: number };
+  /** The bot's budget as set: stroops an hour and a day. */
+  budget: { hour: number; day: number };
+}
+
+/** The exits the bot's paying accounts can pay for at a storage price: each account's balance above the floor, divided by the fee of a first exit. */
+export function exitsAffordable(balancesXlm: readonly number[], floorXlm: number, perExitStroops: number): number {
+  return balancesXlm.reduce((sum, xlm) => sum + Math.max(0, Math.floor(((xlm - floorXlm) * 1e7) / Math.max(1, perExitStroops))), 0);
+}
+
+/** The exits the budget allows in an hour at a storage price (its limit follows the price, so this does not fall as the price rises). The estimate is twice the fee. */
+export function exitsPerHour(budgetHour: number, scale: number, perExitStroops: number, cap: number): number {
+  const estimate = Math.min(cap, perExitStroops * 2);
+  return Math.floor((budgetHour * Math.min(1000, Math.max(1, scale))) / Math.max(1, estimate));
+}
+
+/** One run of the demo can have this many wallets in alarm at once (the 58 wallets of Stack 1's run 5, rounded up). */
+export const RESCUE_BURST = 60;
+
+/**
+ * The check "rescue path", pure: would the bot's exit be let through at the price now, and could it pay for a burst of exits at the price now and
+ * at 101 percent of the target. Fails only when a rescue would really be refused (the model fee is over every ceiling the exit may run under, or no
+ * paying account can afford one exit); warns when the balances leave less than a burst, or cannot be judged.
+ */
+export function judgeRescuePath(facts: RescueFacts): Check {
+  const name = 'rescue path';
+  const { rent } = facts;
+  if (rent === undefined) return { name, ok: true, warn: true, reason: 'the network storage price could not be read, so the rescue path was not judged' };
+  const scale = rent.scale;
+  const perKb = rent.perKb;
+  const fee = feeAt('firstExit', perKb);
+  const ordinary = capFor({ flow: 'exit' }, undefined, scale);
+  const ticketed = Math.max(ordinary, Math.min(FEE_CEILING.exitAfterVerdict * Math.max(1, scale), RESCUE_HARD_MAX));
+  const lines = [`a wallet's first exit costs about ${lumens(fee)} lumens at the price now, its ceiling is ${lumens(ordinary)} (${lumens(ticketed)} with a verdict of 0)`];
+  const problems: string[] = [];
+  const near: string[] = [];
+  if (fee > ticketed) problems.push(`a wallet's first exit would be refused: about ${lumens(fee)} lumens against a ceiling of ${lumens(ticketed)}`);
+  else if (fee > ordinary) near.push(`a wallet's first exit is over the ordinary ceiling and runs under the verdict-of-0 ceiling (${lumens(ticketed)})`);
+  else if (fee > ordinary * WARN_SHARE) near.push(`a wallet's first exit is within 20 percent of its ceiling (${lumens(fee)} of ${lumens(ordinary)})`);
+  const perHour = exitsPerHour(facts.budget.hour, scale, fee, ordinary);
+  lines.push(`the hourly budget allows about ${perHour} exits at this price`);
+  if (perHour < 10) problems.push(`the bot's hourly budget would stop rescues after ${perHour} exits at this price`);
+  const worst = feeAt('firstExit', perKbAtPercent(101));
+  if (facts.payers === undefined) {
+    near.push("the bot's paying accounts are not listed in deployments/testnet.json (practice.botSources), so their balances were not judged");
+  } else {
+    const { balancesXlm, floorXlm } = facts.payers;
+    const now = exitsAffordable(balancesXlm, floorXlm, fee);
+    const atTarget = exitsAffordable(balancesXlm, floorXlm, worst);
+    lines.push(`${balancesXlm.length} paying accounts hold ${Math.round(balancesXlm.reduce((a, b) => a + b, 0)).toLocaleString('en-US')} lumens: ${now} first exits at this price, ${atTarget} at 101 percent of the target`);
+    if (now < 1) problems.push('no paying account can afford one exit at this price');
+    else if (now < RESCUE_BURST) near.push(`the paying accounts can pay for ${now} first exits at this price, fewer than a burst of ${RESCUE_BURST}`);
+    else if (atTarget < RESCUE_BURST) near.push(`the paying accounts can pay for ${atTarget} first exits at 101 percent of the target, fewer than a burst of ${RESCUE_BURST} (scripts/topup-bot-sources.ts shows what to send)`);
+  }
+  if (problems.length > 0) return { name, ok: false, reason: [...problems, ...lines].join('; ') };
+  if (near.length > 0) return { name, ok: true, warn: true, reason: [...near, ...lines].join('; ') };
+  return { name, ok: true, reason: lines.join('; ') };
+}

@@ -28,7 +28,7 @@ import { readManifest } from './lib/manifest.ts';
 import type { Manifest } from './lib/manifest.ts';
 import { newTally, summaryLine } from './lib/keeper-summary.ts';
 import type { Tally } from './lib/keeper-summary.ts';
-import { KEEPER_TIMING, describeError, judgeCover, readCoverFacts } from '@astro/chain';
+import { KEEPER_TIMING, describeError, judgeCover, readCoverFacts, scaledCap } from '@astro/chain';
 import { coverGuardFor } from '@astro/sender';
 import { isOwnKey, keepAlive, option, ownCode, ownIds, ownWallets, stackViews } from './ttl-keeper.ts';
 import type { StackView, WalletRef, WalletsByStack } from './ttl-keeper.ts';
@@ -57,7 +57,7 @@ export async function restoreArchived(chain: Pick<Chain, 'restoreIfNeeded'>, pay
   const restored: { label: string; hash: string }[] = [];
   for (const read of reads) {
     try {
-      const result = await chain.restoreIfNeeded(payer, read.op, { allow, maxFee: OBSERVE_FEE_CEILING });
+      const result = await chain.restoreIfNeeded(payer, read.op, { allow, maxFee: await scaledCap(chain, OBSERVE_FEE_CEILING) });
       if (result.restored) restored.push({ label: read.label, hash: result.hash ?? '' });
       else if (result.skipped) skipped?.push(`${read.label} (${result.skipped} archived entries that are not ours)`);
     } catch (error) {
@@ -119,7 +119,7 @@ export async function observePools(
         }
         const tx = await chain.invoke(payer, view.observer, 'observe', [addr(pool.id), addr(asset)], {
           label: `observe ${asset.slice(0, 6)}`,
-          maxFee: OBSERVE_FEE_CEILING,
+          maxFee: await scaledCap(chain, OBSERVE_FEE_CEILING),
           quiet: true,
           allowRestore: options.allowRestore,
         });

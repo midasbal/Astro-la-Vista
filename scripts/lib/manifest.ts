@@ -44,6 +44,8 @@ export interface PracticeRecord {
   checkWallet?: { id: string; armedRule: number; pool?: string; policy?: string };
   /** A smart wallet of ours that is never armed and holds a little XLM and practice USDC: `check-live` simulates a visitor's supply and arm for it, sending nothing. */
   probeWallet?: { id: string };
+  /** The public keys of the bot's paying accounts (the `keys` lines of its first start). `check-live` reads their balances; never a secret. */
+  botSources?: string[];
 }
 
 /** One pool of Stack 2, made for one run: every attack leaves its pool with bad debt, so each run has its own. */

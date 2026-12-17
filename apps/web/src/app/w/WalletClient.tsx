@@ -201,7 +201,7 @@ export function WalletClient() {
       const destination = to.trim() === '' ? flow.payer.publicKey() : to.trim();
       const prepared = await preparePayment(flow, session.wallet, destination, stroops);
       preparedRef.current = prepared;
-      dispatch({ type: 'prepared', summary: { label: prepared.label, fee: prepared.fee, cap: prepared.cap, prompts: prepared.prompts } });
+      dispatch({ type: 'prepared', summary: { label: prepared.label, fee: prepared.fee, cap: prepared.cap, prompts: prepared.prompts, ...(prepared.note ? { note: prepared.note } : {}) } });
     } catch (error) {
       dispatch({ type: 'failed', message: error instanceof UserError ? error.message : describePasskeyError(error) });
     }
@@ -323,7 +323,7 @@ export function WalletClient() {
           {'notice' in pay && pay.notice !== undefined && <p role="alert">{pay.notice}</p>}
           {pay.step === 'ready' && (
             <p>
-              Ready to send {amount.trim()} lumens to {to.trim() === '' ? 'the throwaway account' : to.trim()}. The network fee is at least {lumens(pay.summary.fee)} lumens (the limit is {lumens(pay.summary.cap)}). Confirming shows {pay.summary.prompts} passkey prompt{pay.summary.prompts === 1 ? '' : 's'}.
+              Ready to send {amount.trim()} lumens to {to.trim() === '' ? 'the throwaway account' : to.trim()}. The network fee is at least {lumens(pay.summary.fee)} lumens (the limit is {lumens(pay.summary.cap)}). {pay.summary.note ? `${pay.summary.note} ` : ''}Confirming shows {pay.summary.prompts} passkey prompt{pay.summary.prompts === 1 ? '' : 's'}.
             </p>
           )}
           {pay.step === 'confirming' && <p>Waiting for your passkey and the network...</p>}
