@@ -5,7 +5,7 @@
 //
 // The checks (thresholds are the constants in LIMITS):
 //   1. bot alive      the observer's record of one reserve of the practice pool, which the bot writes every 5 minutes (anyone can, so it is a
-//                     sign of life, and check 7 is the proof that it acts), is at most 120 ledgers old (about 10 minutes)
+//                     sign of life, and check 8 is the proof that it acts), is at most 120 ledgers old (about 10 minutes)
 //   2. keeper         every reserve of every pool we watch has been observed in the last 1,400 ledgers (about 2 hours; the relation to the keeper's
 //                     schedule and to the contract's own limit is in packages/chain/src/keeper-timing.ts)
 //   3. practice market the practice market is not stuck away from the reference price (a jump that was never put back); from 5 percent apart it
@@ -15,14 +15,19 @@
 //   5. cover          a queue of the second cover (alarm 2 for judges on Stack 2) has not stood longer than 210 ledgers (about 17 minutes): the service
 //                     puts it back after 150, so a longer one means the service and the keeper both failed. No queue is the normal state
 //   6. entries        every entry our stacks depend on is there and has at least 30 days left
-//   7. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it);
+//   7. visitor path   a visitor's supply and arm, an observation and a payment are simulated for a probe wallet of ours (deployments/testnet.json,
+//                     `practice.probeWallet`; nothing is signed or sent) on each stack, and each fee is held to its ceiling at the network's storage
+//                     price (a new wallet pays up to 1.3 times the probe). It fails when a simulation fails or a fee would be refused, warns from
+//                     80 percent of a ceiling, and reads the network's storage price (warns from 90 percent of the network's state target, fails
+//                     from 100: above it rent rises steeply). Five days of refused arming went unseen before this check (notes/46)
+//   8. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it);
 //                     every run of Stack 2 is looked at, and a wallet with a position on a run that is not served fails at once, named
 // Every check reads again once, after a short pause, when its first read failed; a second failure names what was being read and what the node
 // said (code and message). A line that starts WARN passed. Under GitHub Actions a warning is also written as a workflow annotation.
 // Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URLS (comma separated, first is primary) or STELLAR_RPC_URL; default the public testnet endpoint
-import { Networks } from '@stellar/stellar-sdk';
-import { HEALTH_LIMITS, READER_ADDRESS, describeError, isTransportFailure, readTwice, judgeCover, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, readFollowing, addr, positionOf, readContextFor, readCoverFacts, coverTargetOf, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
-import type { Check, StackConfig } from '@astro/chain';
+import { Asset, Networks } from '@stellar/stellar-sdk';
+import { HEALTH_LIMITS, READER_ADDRESS, probeFlows, judgeVisitorPath, UNIT, describeError, isTransportFailure, readTwice, judgeCover, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, readFollowing, addr, positionOf, readContextFor, readCoverFacts, coverTargetOf, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
+import type { Check, ProbeTarget, StackConfig } from '@astro/chain';
 import { DirectChain, mapLimit, scanArmed, withRetry } from '@astro/sender';
 import type { WalletRef } from '@astro/sender';
 
@@ -141,6 +146,27 @@ export async function checkCover(ctx: Context): Promise<Check> {
   if (target === undefined) return fail('cover', 'the second cover is recorded but Stack 2 has no default pool');
   const verdict = judgeCover(await readCoverFacts(ctx.chain, target, { pulls: false }));
   return verdict.ok ? pass('cover', verdict.text) : fail('cover', verdict.reason);
+}
+
+/** Check 7: a visitor's main actions simulated for the probe wallet on each stack. Sends nothing. */
+export async function checkVisitorPath(ctx: Context): Promise<Check> {
+  const probe = ctx.manifest.practice?.probeWallet?.id;
+  if (probe === undefined) return judgeVisitorPath([], undefined);
+  const xlm = Asset.native().contractId(Networks.TESTNET);
+  const targets: ProbeTarget[] = [];
+  for (const stack of ctx.stacks) {
+    const one = stack.id === 'stack1';
+    targets.push({
+      stack,
+      wallet: probe,
+      symbol: one ? 'XLM' : 'PUSDC',
+      amount: one ? UNIT : 10n * UNIT,
+      // a payment does not depend on the stack: one is enough
+      ...(one && stack.helper !== undefined ? { payment: { token: xlm, to: stack.helper, amount: UNIT } } : {}),
+    });
+  }
+  const readings = await probeFlows(ctx.chain, targets);
+  return judgeVisitorPath(readings, await ctx.chain.rentStatus(0));
 }
 
 async function checkMarket(ctx: Context): Promise<Check> {
@@ -312,6 +338,7 @@ export async function runChecks(rpcUrls: string | readonly string[]): Promise<Ch
   checks.push(await attempt('practice market', 'the practice market and the reference price', () => checkMarket(ctx)));
   checks.push(await attempt('deployer', 'the public deployer account', async () => judgeDeployer(await readDeployerFacts(chain))));
   checks.push(await attempt('cover', "the second cover's queue", () => checkCover(ctx)));
+  checks.push(await attempt('visitor path', "the simulations of a visitor's supply and arm, observation and payment", () => checkVisitorPath(ctx)));
   let wallets: Map<string, WalletRef[]> | undefined;
   try {
     wallets = await readTwice(() => armedWallets(ctx), { what: 'the armed-wallet events of the policies', pauseMs: retryPauseMs });

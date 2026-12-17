@@ -81,9 +81,16 @@ export class StrangerWallet {
       ...(params.onSigned ? { onSigned: params.onSigned } : {}),
       ...(params.onUnsent ? { onUnsent: params.onUnsent } : {}),
     };
-    const cap = capFor(options, Operation.invokeHostFunction({ func, auth: [] }));
+    const callOp = Operation.invokeHostFunction({ func, auth: [] });
+    let cap = capFor(options, callOp);
     const fee = Number(recorded.minResourceFee) + INCLUSION_BID;
-    if (fee > cap) throw new UserError(`${label} would cost at least ${fee} stroops, above the cap of ${cap}. Nothing was sent.`);
+    let rentNote = '';
+    if (fee > cap && options.flow !== undefined) {
+      const raised = await this.chain.raisedCap(options, callOp);
+      cap = Math.max(cap, raised.cap);
+      rentNote = raised.note;
+    }
+    if (fee > cap) throw new UserError(`${label} would cost at least ${fee} stroops, above the cap of ${cap}. Nothing was sent.${rentNote}`);
     const entries = 'result' in recorded && recorded.result ? recorded.result.auth : [];
     // an entry for any address but this wallet (or the transaction's own account) is something this class cannot sign: refuse it now
     for (const entry of entries) {

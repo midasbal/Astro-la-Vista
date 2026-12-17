@@ -3,7 +3,7 @@
 // Usage: smoke-stack2.ts [--run N] [--supply N] (run default: the manifest's default run; supply default 1,000 PUSDC). The run must be a served
 // one ("stack2.served" in the deployment record). Run the keeper first (a first transaction after a deploy
 // otherwise pays the rent of entries that the keeper would have extended). Safe to run again: a wallet already armed is only read.
-import { addr, i128, sym, u32, vec } from './lib/chain.ts';
+import { FEE_CEILING, addr, i128, sym, u32, vec } from './lib/chain.ts';
 import { Chain } from './lib/chain.ts';
 import { loadNetwork } from './lib/config.ts';
 import { ensureKey } from './lib/keys.ts';
@@ -15,7 +15,7 @@ import { ensureFunded } from './lib/accounts.ts';
 
 const UNIT = 10_000_000n;
 /** The relay ceiling for an arming flow, in stroops (notes/23). */
-const ARMING_CEILING = 12_000_000;
+const ARMING_CEILING = FEE_CEILING.arming;
 const I128_MAX = 2n ** 127n - 1n;
 
 async function main(): Promise<void> {

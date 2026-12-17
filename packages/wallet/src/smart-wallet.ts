@@ -207,9 +207,17 @@ export class SmartWallet {
     const recorded = await this.chain.simulate(source.publicKey(), Operation.invokeHostFunction({ func, auth: [] }));
     // a flow with a ceiling is refused before the passkey is asked for anything: the recorded fee is a floor of what the send will cost
     // (the send adds the 100,000 stroop inclusion bid to the resource fee, so the early check counts it too)
-    const cap = capFor(options, Operation.invokeHostFunction({ func, auth: [] }));
+    const callOp = Operation.invokeHostFunction({ func, auth: [] });
+    let cap = capFor(options, callOp);
     const fee = Number(recorded.minResourceFee) + INCLUSION_BID;
-    if (fee > cap) throw new UserError(`${label} would cost at least ${fee} stroops, above the cap of ${cap}. Nothing was signed.`);
+    let rentNote = '';
+    if (fee > cap && options.flow !== undefined) {
+      // the ceilings follow the network's storage price: read it only now that the static ceiling is not enough
+      const raised = await this.chain.raisedCap(options, callOp);
+      cap = Math.max(cap, raised.cap);
+      rentNote = raised.note;
+    }
+    if (fee > cap) throw new UserError(`${label} would cost at least ${fee} stroops, above the cap of ${cap}. Nothing was signed.${rentNote}`);
     const entries = 'result' in recorded && recorded.result ? recorded.result.auth : [];
     const ledger = await this.chain.latestLedger();
     const preparedAt = Date.now();

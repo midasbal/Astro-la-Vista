@@ -5,7 +5,7 @@
 // Usage: node scripts/measure-fees.ts
 import { Operation } from '@stellar/stellar-sdk';
 import { REQUEST, positions, request, submitArgs } from './lib/blend.ts';
-import { Chain, addr, resourcesOf, sym, u32, vec } from './lib/chain.ts';
+import { Chain, FEE_CEILING, addr, resourcesOf, sym, u32, vec } from './lib/chain.ts';
 import type { Resources } from './lib/chain.ts';
 import { loadNetwork } from './lib/config.ts';
 import { describe, helperFlow } from './helper-flow.ts';
@@ -16,7 +16,7 @@ import type { Practice } from './lib/practice.ts';
 const UNIT = 10_000_000n;
 const I128_MAX = 2n ** 127n - 1n;
 /** The ceilings under discussion, in stroops. */
-const CEILING = { arming: 12_000_000, exit: 5_000_000 };
+const CEILING = { arming: FEE_CEILING.arming, exit: 5_000_000 };
 
 interface Row {
   flow: string;

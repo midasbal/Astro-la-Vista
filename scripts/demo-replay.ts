@@ -7,7 +7,7 @@
 // Usage: demo-replay.ts --run N   (a fresh pool from setup-stack2.ts; a run damages its pool, so a run number is used once)
 // Rerunnable: each step is recorded in ~/astro-state/demo-replay-run<N>.json and a recorded step is not repeated.
 // Every price move is a swap on a Stack 2 market. Stack 1 and every shared feed are never touched.
-import { addr, i128, u32 } from './lib/chain.ts';
+import { FEE_CEILING, addr, i128, u32 } from './lib/chain.ts';
 import { Chain } from './lib/chain.ts';
 import { loadNetwork } from './lib/config.ts';
 import {
@@ -143,7 +143,7 @@ async function main(): Promise<void> {
     });
     await recorder.step('base-w3', 'Base: W3 (armed, the sentinel) supplies 10,000 and arms', async () => {
       await topUp(ctx, 'PUSDC', wallets.w3.address, SIZE.wallet);
-      const armed = await wallets.w3.supplyAndArm(ctx.feePayer, { helper: ctx.helper, pool, asset: pusdc, amount: SIZE.wallet, policy: ctx.policy, level: 0 }, { maxFee: 12_000_000 });
+      const armed = await wallets.w3.supplyAndArm(ctx.feePayer, { helper: ctx.helper, pool, asset: pusdc, amount: SIZE.wallet, policy: ctx.policy, level: 0 }, { maxFee: FEE_CEILING.arming });
       say(`  W3 supplies 10,000 and arms: tx ${armed.hash}`);
       return { txs: [armed.hash], data: { supplied: SIZE.wallet } };
     });
@@ -233,7 +233,7 @@ async function main(): Promise<void> {
     for (const who of ['w', 'w2'] as const) {
       await recorder.step(`arm-${who}`, `${who.toUpperCase()} supplies 10,000 and arms (the cover is about 80.8 LP now, so its anchor is that)`, async () => {
         await topUp(ctx, 'PUSDC', wallets[who].address, SIZE.wallet);
-        const armed = await wallets[who].supplyAndArm(ctx.feePayer, { helper: ctx.helper, pool, asset: pusdc, amount: SIZE.wallet, policy: ctx.policy, level: 0 }, { maxFee: 12_000_000 });
+        const armed = await wallets[who].supplyAndArm(ctx.feePayer, { helper: ctx.helper, pool, asset: pusdc, amount: SIZE.wallet, policy: ctx.policy, level: 0 }, { maxFee: FEE_CEILING.arming });
         say(`  ${who.toUpperCase()} supplies 10,000 and arms: tx ${armed.hash}`);
         return { txs: [armed.hash], data: { supplied: SIZE.wallet } };
       });

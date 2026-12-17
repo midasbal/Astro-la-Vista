@@ -48,7 +48,7 @@ const TICKET = (verdict = 0, fn = 'f', args: xdr.ScVal[] = []): ExitTicket => Ex
 test('a caller cannot raise a ceiling with maxFee; only a ticket for this very call raises the exit ceiling', async () => {
   for (const [flow, ticket, fee, passes] of [
     ['observation', undefined, '3000000', false],
-    ['arming', undefined, '13000000', false],
+    ['arming', undefined, '30000000', false],
     ['arming', undefined, '5000000', true],
     ['exit', undefined, '3000000', false],
     ['exit', TICKET(), '3000000', true],
@@ -57,7 +57,7 @@ test('a caller cannot raise a ceiling with maxFee; only a ticket for this very c
     ['exit', TICKET(0, 'other'), '3000000', false],
     ['exit', TICKET(0, 'f', [xdr.ScVal.scvU32(1)]), '3000000', false],
     // a ticket only matters for an exit
-    ['arming', TICKET(), '13000000', false],
+    ['arming', TICKET(), '30000000', false],
   ] as const) {
     const { chain, calls } = fakeChain({ minResourceFee: fee });
     const run = chain.send(countingSource(calls), HELPER_CALL(), { flow, ...(ticket ? { ticket } : {}), maxFee: 1_000_000_000 });
@@ -87,14 +87,14 @@ test('a cap that is not a usable number, or a flow that is not known, is refused
 });
 
 test('ceilings are the recorded ones', () => {
-  assert.deepEqual({ ...FEE_CEILING }, { arming: 12_000_000, observation: 2_000_000, exit: 2_000_000, basic: 2_000_000, exitAfterVerdict: 200_000_000 });
-  assert.equal(ceilingFor('arming'), 12_000_000);
+  assert.deepEqual({ ...FEE_CEILING }, { arming: 21_500_000, observation: 2_000_000, exit: 2_000_000, basic: 2_000_000, exitAfterVerdict: 200_000_000 });
+  assert.equal(ceilingFor('arming'), 21_500_000);
   assert.equal(ceilingFor('observation'), 2_000_000);
   assert.equal(ceilingFor('exit'), 2_000_000);
   assert.equal(ceilingFor('exit', 0), 200_000_000);
   assert.equal(ceilingFor('exit', 10), 2_000_000);
   assert.equal(ceilingFor('exit', undefined), 2_000_000);
-  assert.equal(ceilingFor('arming', 0), 12_000_000);
+  assert.equal(ceilingFor('arming', 0), 21_500_000);
 });
 
 const key = (id: string): xdr.LedgerKey =>

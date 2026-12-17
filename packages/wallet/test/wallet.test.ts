@@ -114,7 +114,7 @@ test('a stranger exit (no passkey) asks for no signature at all', async () => {
 });
 
 test('an arming flow over its ceiling is refused before the passkey is asked, and nothing is sent', async () => {
-  const { chain, calls } = fakeChain({ auth: () => [walletEntry()], minResourceFee: '13000000' });
+  const { chain, calls } = fakeChain({ auth: () => [walletEntry()], minResourceFee: '30000000' });
   const { signer, count } = countingSigner();
   await assert.rejects(new TestWallet(chain, signer).supplyAndArm(countingSource(calls), { helper: HELPER, pool: WALLET, asset: HELPER, amount: 5n, policy: WALLET, level: 0 }), UserError);
   assert.deepEqual([count(), calls.signs, calls.sends], [0, 0, 0]);
@@ -126,7 +126,7 @@ test('an arming flow cannot be given a higher cap than its ceiling', async () =>
   const wallet = new TestWallet(chain, signer);
   const tx = await wallet.rearm(countingSource(calls), { helper: HELPER, oldRule: 1, pool: WALLET, asset: HELPER, policy: WALLET, level: 0 });
   assert.equal(tx.passkeySignatures, 1);
-  const over = fakeChain({ auth: () => [walletEntry()], minResourceFee: '13000000' });
+  const over = fakeChain({ auth: () => [walletEntry()], minResourceFee: '30000000' });
   await assert.rejects(new TestWallet(over.chain, signer).rearm(countingSource(over.calls), { helper: HELPER, oldRule: 1, pool: WALLET, asset: HELPER, policy: WALLET, level: 0 }, { maxFee: 500_000_000 }), UserError);
 });
 
@@ -134,7 +134,7 @@ const params = (stack?: StackConfig) => ({ helper: HELPER, oldRule: 1, pool: WAL
 
 test('an arming flow keeps its ceiling whatever options the caller passes (no flow, another flow, a ticket)', async () => {
   for (const options of [{ flow: undefined }, { flow: 'exit' as const }, { flow: 'exit' as const, ticket: ExitTicket.accept(0, HELPER, 'rearm', []) }]) {
-    const fake = fakeChain({ auth: () => [walletEntry()], minResourceFee: '13000000' });
+    const fake = fakeChain({ auth: () => [walletEntry()], minResourceFee: '30000000' });
     const { signer, count } = countingSigner();
     await assert.rejects(new TestWallet(fake.chain, signer).rearm(countingSource(fake.calls), params(), options as never), UserError);
     assert.deepEqual([count(), fake.calls.sends], [0, 0]);
@@ -142,7 +142,7 @@ test('an arming flow keeps its ceiling whatever options the caller passes (no fl
 });
 
 test('the early fee check counts the inclusion bid, so a fee just under the ceiling that would fail late is refused before the passkey is asked', async () => {
-  const fake = fakeChain({ auth: () => [walletEntry()], minResourceFee: '11950000' });
+  const fake = fakeChain({ auth: () => [walletEntry()], minResourceFee: '21450000' });
   const { signer, count } = countingSigner();
   await assert.rejects(new TestWallet(fake.chain, signer).rearm(countingSource(fake.calls), params()), /Nothing was signed/);
   assert.equal(count(), 0);

@@ -8,7 +8,7 @@ import { loadAccounts } from './lib/accounts.ts';
 import { scValToNative } from '@stellar/stellar-sdk';
 import type { Keypair, xdr } from '@stellar/stellar-sdk';
 import { backstopShares, cover, positions, request, REQUEST, submitArgs, tokenBalance } from './lib/blend.ts';
-import { Chain, SimulationError, addr, bool, i128, u32 } from './lib/chain.ts';
+import { Chain, FEE_CEILING, SimulationError, addr, bool, i128, u32 } from './lib/chain.ts';
 import { loadNetwork } from './lib/config.ts';
 import { UserError, run, say, step, waitFor } from './lib/log.ts';
 import { readManifest } from './lib/manifest.ts';
@@ -18,7 +18,7 @@ import type { WalletTx } from './lib/wallet.ts';
 const UNIT = 10_000_000n;
 const I128_MAX = 2n ** 127n - 1n;
 /** The relay's ceilings in stroops: arming flows, and exits and observations. */
-const CEILING = { arming: 12_000_000, exit: 5_000_000 };
+const CEILING = { arming: FEE_CEILING.arming, exit: 5_000_000 };
 
 const cost = (tx: WalletTx): string =>
   `${tx.resources.instructions} instructions, ${tx.resources.readEntries} entries read, ${tx.resources.writeEntries} written, resource fee ${tx.resourceFee}, fee charged ${tx.feeCharged}`;

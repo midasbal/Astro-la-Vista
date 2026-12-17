@@ -42,6 +42,8 @@ export interface PracticeRecord {
   faucetAllocated?: string[];
   /** The wallet that reads alarm 0, and the pool and policy its exit rule was armed on. */
   checkWallet?: { id: string; armedRule: number; pool?: string; policy?: string };
+  /** A smart wallet of ours that is never armed and holds a little XLM and practice USDC: `check-live` simulates a visitor's supply and arm for it, sending nothing. */
+  probeWallet?: { id: string };
 }
 
 /** One pool of Stack 2, made for one run: every attack leaves its pool with bad debt, so each run has its own. */

@@ -4,7 +4,7 @@
 // Usage: demo-borrowing.ts --run N   (N is a pool made by setup-stack2.ts that nothing else has touched; a run number is used once)
 // Rerunnable: every step is recorded in ~/astro-state/demo-borrowing-run<N>.json and a recorded step is not repeated.
 // Only Stack 2's own accounts and contracts are written to; the markets are not moved at all.
-import { addr, i128, sym, u32, vec } from './lib/chain.ts';
+import { FEE_CEILING, addr, i128, sym, u32, vec } from './lib/chain.ts';
 import { Chain } from './lib/chain.ts';
 import { loadNetwork } from './lib/config.ts';
 import { Recorder, prepareAccounts, requirePristine, REQ, MAX_I128, UNIT, alarmOf, describeReserve, fmt, loadStack2, req, reserveStats, strangerExit, submit, supplyValue, topUp } from './lib/demo.ts';
@@ -49,7 +49,7 @@ async function main(): Promise<void> {
   });
   await recorder.step('supply-wb', 'Wallet Wb supplies 10,000 PUSDC and arms its exit rule (one signature)', async () => {
     await topUp(ctx, 'PUSDC', wallet.address, WALLET_SUPPLY);
-    const armed = await wallet.supplyAndArm(ctx.feePayer, { helper: ctx.helper, pool, asset: pusdc, amount: WALLET_SUPPLY, policy: ctx.policy, level: 0 }, { maxFee: 12_000_000 });
+    const armed = await wallet.supplyAndArm(ctx.feePayer, { helper: ctx.helper, pool, asset: pusdc, amount: WALLET_SUPPLY, policy: ctx.policy, level: 0 }, { maxFee: FEE_CEILING.arming });
     say(`  supply and arm: tx ${armed.hash}, ${armed.passkeySignatures} passkey signature, fee ${armed.feeCharged}`);
     return { txs: [armed.hash], data: { supplied: WALLET_SUPPLY } };
   });

@@ -4,6 +4,7 @@ import { Chain as BaseChain } from '@astro/chain';
 import type { Network } from './config.ts';
 
 export {
+  FEE_CEILING,
   SimulationError,
   addr,
   bool,

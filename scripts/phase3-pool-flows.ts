@@ -9,7 +9,7 @@
 // Usage: node scripts/phase3-pool-flows.ts
 import { spawnSync } from 'node:child_process';
 import { Asset } from '@stellar/stellar-sdk';
-import { DEPLOYER_ADDRESS, UserError, deployerKeypair, fmt, positionOf, readContextFor, statusOf, u32 } from '@astro/chain';
+import { DEPLOYER_ADDRESS, FEE_CEILING, UserError, deployerKeypair, fmt, positionOf, readContextFor, statusOf, u32 } from '@astro/chain';
 import type { StackConfig, TxSource } from '@astro/chain';
 import {
   deployWallet, fundWallet, heldAssets, planArming, planWithdraw, prepareArming, prepareDisarm, prepareRearm, prepareRemoval, prepareWithdraw, readPoolStatus, readRule, readRuleZero,
@@ -25,7 +25,7 @@ import { readManifest } from './lib/manifest.ts';
 import { buildAppConfig } from './make-app-config.ts';
 
 const UNIT = 10_000_000n;
-const ARMING_CEILING = 12_000_000;
+const ARMING_CEILING = FEE_CEILING.arming;
 
 function expect(condition: boolean, what: string): void {
   if (!condition) throw new UserError(`Check failed: ${what}`);
