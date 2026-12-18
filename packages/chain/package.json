@@ -11,7 +11,8 @@
     "./reasons": "./src/reasons.ts",
     "./network": "./src/network.ts",
     "./errors": "./src/errors.ts",
-    "./scval": "./src/scval.ts"
+    "./scval": "./src/scval.ts",
+    "./replay": "./src/replay-record.ts"
   },
   "scripts": {
     "test": "node --test test/*.test.ts"

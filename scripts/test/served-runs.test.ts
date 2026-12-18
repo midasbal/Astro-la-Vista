@@ -13,7 +13,7 @@ const real = readManifest();
 const stack2 = (changes: Partial<Stack2Record>): Stack2Record => ({ ...structuredClone(real?.stack2 as Stack2Record), ...changes });
 
 test('the served list is checked: present, a list of known runs, no repeats, the default run in it', () => {
-  assert.deepEqual(servedRunsOf(stack2({})), [4, 5, 6], 'the deployment record as committed');
+  assert.deepEqual(servedRunsOf(stack2({})), [4, 5, 6, 7], 'the deployment record as committed');
   assert.throws(() => servedRunsOf(stack2({ served: undefined })), /names no served Stack 2 runs/);
   assert.throws(() => servedRunsOf(stack2({ served: [] })), /names no served Stack 2 runs/);
   assert.throws(() => servedRunsOf(stack2({ served: [4, 5, 5] })), /run 5 twice/);
@@ -23,11 +23,11 @@ test('the served list is checked: present, a list of known runs, no repeats, the
   assert.deepEqual(servedRunsIn(stack2({ served: undefined })), [4], 'a record held in memory without the list serves only its default run');
 });
 
-test('the generated app config marks the runs: 4, 5 and 6 served, 1 to 3 known but never served, the default pool unchanged', () => {
+test('the generated app config marks the runs: 4 to 7 served, 1 to 3 known but never served, the default pool unchanged', () => {
   const config = buildAppConfig(real as NonNullable<typeof real>, { commit: 'x', builtAt: 'x' });
   const two = config.stacks.find((s) => s.id === 'stack2');
   assert.equal(two?.run, 4);
-  assert.deepEqual(two?.runs?.map((r) => [r.run, r.served]), [[1, false], [2, false], [3, false], [4, true], [5, true], [6, true]]);
+  assert.deepEqual(two?.runs?.map((r) => [r.run, r.served]), [[1, false], [2, false], [3, false], [4, true], [5, true], [6, true], [7, true]]);
   assert.equal(two?.runs?.find((r) => r.run === 4)?.pool, two?.pool);
   assert.throws(() => buildAppConfig({ ...(real as NonNullable<typeof real>), stack2: stack2({ served: [5, 6] }) }, { commit: 'x', builtAt: 'x' }), /default Stack 2 run 4 is not among the served runs/);
 });
@@ -35,7 +35,7 @@ test('the generated app config marks the runs: 4, 5 and 6 served, 1 to 3 known b
 test('the keeper sees every served pool of Stack 2, the default first, and none of the damaged runs', () => {
   const views = stackViews(real as NonNullable<typeof real>);
   const two = views.find((v) => v.name === 'stack 2');
-  assert.deepEqual(two?.pools.map((p) => p.run), [4, 5, 6]);
+  assert.deepEqual(two?.pools.map((p) => p.run), [4, 5, 6, 7]);
   assert.equal(two?.pool, two?.pools[0]?.id);
   assert.deepEqual(views.find((v) => v.name === 'stack 1')?.pools.map((p) => p.run), [undefined]);
 });

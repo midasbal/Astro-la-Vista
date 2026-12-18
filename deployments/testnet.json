@@ -194,7 +194,8 @@
     "served": [
       4,
       5,
-      6
+      6,
+      7
     ],
     "accounts": {
       "lender": "GAZQ6WWL34HYIGEKNGEDIZMX5A5MKQQK3ATAJOTT6YHUSDOC632FCKXD",
@@ -370,6 +371,25 @@
       {
         "run": 6,
         "id": "CAMOFXS5P5YVGG67NZKZ3HGBGAFRQLJ765WJSEWCOVLF2PAOYWYWXFCM",
+        "wasmHash": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
+        "reserves": [
+          {
+            "asset": "CCIUWDLKPGJ34SOCV7QG6QD7ZY6PSABTLH3EJYATUZCF5A333MY2JNTW",
+            "index": 0,
+            "cFactor": 9000000,
+            "lFactor": 9000000
+          },
+          {
+            "asset": "CDQRJDRQIMQOVWH7CWL2W7Q2WC2SBDDZCLDQS35ERT57PKQF7A4YPACW",
+            "index": 1,
+            "cFactor": 9000000,
+            "lFactor": 9000000
+          }
+        ]
+      },
+      {
+        "run": 7,
+        "id": "CC6YIESKANZFBW6F6YN24XVRSF5ZHPK6YR2IDDQFS4IFHS7FTFKCA2TZ",
         "wasmHash": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
         "reserves": [
           {

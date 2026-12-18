@@ -11,7 +11,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body>
         <nav>
-          <a href="/">Home</a> | <a href="/w">Wallet</a> | <a href="/gate">Passkey gate</a>
+          <a href="/">Home</a> | <a href="/w">Wallet</a> | <a href="/gate">Passkey gate</a> | <a href="/replay">Replay</a>
         </nav>
         {children}
       </body>
