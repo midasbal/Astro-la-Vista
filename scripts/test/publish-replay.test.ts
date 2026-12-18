@@ -15,7 +15,7 @@ function record(label = 'The attacker borrows'): Record<string, unknown> {
     run: 6,
     pool: POOL,
     startedAt: '2026-12-19T10:00:00.000Z',
-    steps: [{ id: 'borrow', label, ledger: 202, at: '2026-12-19T10:10:10.000Z', txs: [hash(1)], data: { ledger: 202 } }],
+    steps: [{ id: 'side-note', label, ledger: 202, at: '2026-12-19T10:10:10.000Z', txs: [hash(1)], data: { ledger: 202 } }],
     results: {
       meta: { mode: 'bot', revision: '0dc8c67abcde', revisions: ['0dc8c67abcde'] },
       events: [{ wallet: 'w', step: 'alarm 3', alarm: 3, asked: 'everything', returned: '100000000000', hash: hash(2), by: 'bot', source: bot, ledger: 190 }],

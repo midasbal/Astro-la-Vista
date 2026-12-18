@@ -74,8 +74,12 @@ export interface PublicReplay {
   exits: PublicExit[];
   /** From the accepted price to the borrow, in ledgers, when both were recorded. */
   window?: { acceptedLedger: number; borrowLedger: number; ledgers: number; seconds: number };
-  /** Set when the replay stopped at a divergence from the model; the text is ours (a fixed label list), not copied. */
-  divergence?: { at: string };
+  /**
+   * Set when the replay stopped at a divergence from the model. `at` is the label of the last step that was recorded before it (the replay
+   * stopped after that step). `what`, `step` and `stepLabel` say where it stopped: the record's own words for what was being done, the id of the
+   * step that did not complete, and that step's public label. The closing (settle) steps still ran after the divergence.
+   */
+  divergence?: { at: string; what?: string; step?: string; stepLabel?: string };
 }
 
 export interface NotPublished {
@@ -91,6 +95,66 @@ export class ReplayRefusal extends Error {
     this.name = 'ReplayRefusal';
   }
 }
+
+/**
+ * The public label of every step of the replay, by step id: the ONE table. demo-replay.ts takes the label it records from here
+ * (`stepLabel`), and the publisher takes the public label from here too, falling back to the recorded label only for an id this table
+ * does not know. So a label can be corrected without a rerun, and no label names an amount that the run computes (those are in the numbers).
+ */
+export const STEP_LABELS: Readonly<Record<string, string>> = {
+  'start': "Start",
+  'base-lender': "Base: the lender supplies 150,000 PUSDC",
+  'base-u': "Base: U (unarmed) supplies 10,000 with its passkey",
+  'base-w3': "Base: W3 (armed, the sentinel) supplies 10,000 and arms",
+  'base-filler': "Base: the filler supplies 60,000 PCOL as collateral",
+  'b1-collateral': "B1 supplies 25,200 PCOL as collateral",
+  'b1-borrow': "B1 borrows 20,000 PUSDC",
+  'b1-crash': "B1's market falls: PCOL swapped down to 0.82 (a swap on our PCOL market)",
+  'b1-flash': "B1: the price fall flashed alarm 3 (no price) for about 12 ledgers; the bot exits W3 for it (a false alarm: one exit and nothing lost)",
+  'b1-liquidation': "B1: a user liquidation auction, filled by the filler 300 blocks in; the part nobody covers goes to the backstop as bad debt",
+  'b1-observe-1': "B1: the keeper observes the bad debt; alarm 6 must stay quiet (T after the auction stays over the line)",
+  'b1-bad-debt': "B1: the bad debt auction, filled 200 blocks in (the filler takes all the debt and draws backstop tokens); no default",
+  'b1-observe-2': "B1: observe again; every wallet still quiet, B1 is not counted",
+  'b1-repay': "B1: the filler repays the debt it took on",
+  'b1-restore': "B1: the price returns to 1.0, so the main attack starts on a clean pool",
+  'arm-w': "W supplies 10,000 and arms (the cover is about 80.8 LP now, so its anchor is that)",
+  'arm-w2': "W2 supplies 10,000 and arms (the cover is about 80.8 LP now, so its anchor is that)",
+  'attacker-collateral': "The attacker supplies 2,300 PCOL as collateral at price 1.0 (the only thing left to do in the window is to borrow)",
+  'pump': "The attacker pumps the thin PCOL market to 100 (a swap on our PCOL market)",
+  'exit-alarm-3': "Alarm 3 (no price): the bot exits every armed wallet that is still in the pool, before the attacker can borrow",
+  'exit-w': "Alarm 3 (no price): a stranger exits W before the borrow",
+  'accepted': "The adapter accepts the pumped price: the window to the borrow starts",
+  'exit-w2': "Alarm 4 (outside the band): a stranger exits W2, if the window allows",
+  'borrow': "The attacker borrows as much as the pool allows",
+  'after-borrow': "After the borrow: U (unarmed) withdraws what the pool allows; an armed wallet that is still in the pool would be exited by a stranger for what is left",
+  'sell-back': "The attacker sells the PCOL back: the price returns to 1.0 (a swap on our PCOL market)",
+  'main-liquidation': "The attacker is liquidated: a user liquidation auction, filled 390 blocks in",
+  'observe-6': "The keeper observes: W3 reads alarm 6 (bad debt headed to suppliers)",
+  'main-bad-debt': "The bad debt auction, filled 390 blocks in: the backstop's tokens go to the filler and Blend defaults the rest",
+  'observe-2': "The keeper observes after the default: the cover is gone, so W3 reads alarm 2 (cover first in the alarm order)",
+  'refill': "The filler puts the backstop tokens it drew back into our own pool's backstop; the keeper observes: W3 reads alarm 7 (a loss to suppliers)",
+  'settle': "Settle",
+  'final-w3': "Final: W3 takes out what is left",
+  'final-w': "Final: W takes out what is left",
+  'final-w2': "Final: W2 takes out what is left",
+  'final-u': "Final: U takes out what is left",
+};
+
+/** The label for a step id, for the script that records the steps. An id that is not in the table is a mistake in the script. */
+export function stepLabel(id: string): string {
+  const label = STEP_LABELS[id];
+  if (label === undefined) throw new Error(`No public label for step ${id}.`);
+  return label;
+}
+
+/** The steps before the closing ones, in the order they run in each mode: the place of a divergence is the step after the last one recorded before the closing steps. */
+const COMMON_BEFORE = ['start', 'base-lender', 'base-u', 'base-w3', 'base-filler', 'b1-collateral', 'b1-borrow', 'b1-crash'];
+const COMMON_B1 = ['b1-liquidation', 'b1-observe-1', 'b1-bad-debt', 'b1-observe-2', 'b1-repay', 'b1-restore', 'arm-w', 'arm-w2', 'attacker-collateral', 'pump'];
+const COMMON_AFTER = ['borrow', 'after-borrow', 'sell-back', 'main-liquidation', 'observe-6', 'main-bad-debt', 'observe-2', 'refill'];
+export const STEP_ORDER: Readonly<Record<'bot' | 'script', readonly string[]>> = {
+  bot: [...COMMON_BEFORE, 'b1-flash', ...COMMON_B1, 'exit-alarm-3', 'accepted', ...COMMON_AFTER],
+  script: [...COMMON_BEFORE, ...COMMON_B1, 'exit-w', 'accepted', 'exit-w2', ...COMMON_AFTER],
+};
 
 const ADDRESS = /^[GC][A-Z2-7]{55}$/;
 const HASH = /^[0-9a-f]{64}$/;
@@ -277,7 +341,8 @@ export function buildPublicReplay(raw: PrivateRecordLike, finishedAt: string): P
     const path = `steps[${index}]`;
     if (!isRecord(entry)) throw new ReplayRefusal(`A step is not an object ${where(path)}.`);
     const txs = Array.isArray(entry['txs']) ? entry['txs'].map((value, i) => hash(value, `${path}.txs[${i}]`)) : [];
-    return { id: text(entry['id'], `${path}.id`, 60), label: text(entry['label'], `${path}.label`, 300), ledger: whole(entry['ledger'], `${path}.ledger`), time: when(entry['at'], `${path}.at`), txs, numbers: stepNumbers(entry['data'], `${path}.data`) };
+    const id = text(entry['id'], `${path}.id`, 60);
+    return { id, label: STEP_LABELS[id] ?? text(entry['label'], `${path}.label`, 300), ledger: whole(entry['ledger'], `${path}.ledger`), time: when(entry['at'], `${path}.at`), txs, numbers: stepNumbers(entry['data'], `${path}.data`) };
   });
 
   const startRaw = (raw.steps as unknown[]).find((entry) => isRecord(entry) && entry['id'] === 'start');
@@ -315,9 +380,20 @@ export function buildPublicReplay(raw: PrivateRecordLike, finishedAt: string): P
   }
   const divergence = results['divergence'];
   if (isRecord(divergence)) {
-    // the model and chain values are not copied (they can be long); the page says where the replay stopped
-    const last = steps[steps.length - 1];
-    out.divergence = { at: last === undefined ? 'the start' : last.label };
+    // the model and chain values are not copied (they can be long). Where it stopped: the last step recorded before the closing steps,
+    // and the step that comes after it in the run's order, which did not complete. The record's own `what` is ours; it passes the same check as everything else.
+    const order = STEP_ORDER[mode];
+    const settleAt = steps.findIndex((step) => step.id === 'settle');
+    const before = settleAt === -1 ? steps : steps.slice(0, settleAt);
+    const last = before[before.length - 1];
+    const lastAt = last === undefined ? -1 : order.indexOf(last.id);
+    const stopped = lastAt === -1 ? undefined : order[lastAt + 1];
+    const what = divergence['what'];
+    out.divergence = {
+      at: last === undefined ? 'the start' : last.label,
+      ...(typeof what === 'string' && what.length > 0 ? { what: text(what, 'divergence.what', 300) } : {}),
+      ...(stopped !== undefined ? { step: stopped, stepLabel: STEP_LABELS[stopped] as string } : {}),
+    };
   }
   refuseUnsafeStrings(out);
   return out;

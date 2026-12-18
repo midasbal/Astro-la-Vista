@@ -42,7 +42,13 @@ function Replay({ data }: { data: PublicReplay }) {
       </p>
       {data.divergence ? (
         <p role="alert" className="alert">
-          This replay stopped where the model and the chain parted: after the step "{data.divergence.at}". What is shown is what happened up to there and in the closing steps.
+          This replay stopped where the model and the chain parted
+          {data.divergence.what ? `, while it was ${data.divergence.what}` : ''}
+          {data.divergence.stepLabel ? ` (step: ${data.divergence.stepLabel})` : ''}.{' '}
+          {data.divergence.step === 'refill'
+            ? 'The model expected the deposit into the backstop to be accepted, so that alarm 7 would show. Blend refused it: a drained backstop holds no tokens while shares are still outstanding, so nothing can be deposited. Alarms 2 to 6 all showed; alarm 7 did not. '
+            : ''}
+          The closing steps still ran after it: the filler repaid its debt and every wallet took out what it could.
         </p>
       ) : null}
 

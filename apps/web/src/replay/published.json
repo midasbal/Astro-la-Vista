@@ -1,3 +1,644 @@
 {
- "published": false
+ "published": true,
+ "network": "testnet",
+ "run": 6,
+ "pool": "CAMOFXS5P5YVGG67NZKZ3HGBGAFRQLJ765WJSEWCOVLF2PAOYWYWXFCM",
+ "mode": "bot",
+ "revision": "7234eef8f30a",
+ "startedAt": "2026-12-18T08:07:22.537Z",
+ "finishedAt": "2026-12-18T10:21:08.000Z",
+ "steps": [
+  {
+   "id": "start",
+   "label": "Start",
+   "ledger": 6311522,
+   "time": "2026-12-18T08:07:46.253Z",
+   "txs": [],
+   "numbers": {}
+  },
+  {
+   "id": "base-lender",
+   "label": "Base: the lender supplies 150,000 PUSDC",
+   "ledger": 6311524,
+   "time": "2026-12-18T08:07:56.762Z",
+   "txs": [
+    "41d5f7f62a28229f285bcd3bb0570d0a4fb08cbbc323729e2538bdb4ce8f71ac"
+   ],
+   "numbers": {
+    "supplied": "1500000000000"
+   }
+  },
+  {
+   "id": "base-u",
+   "label": "Base: U (unarmed) supplies 10,000 with its passkey",
+   "ledger": 6311526,
+   "time": "2026-12-18T08:08:06.605Z",
+   "txs": [
+    "b5f37cc6d571d048646f9e2521333817d4ce79de40924cb0fcecb9f901f79e76"
+   ],
+   "numbers": {
+    "supplied": "100000000000"
+   }
+  },
+  {
+   "id": "base-w3",
+   "label": "Base: W3 (armed, the sentinel) supplies 10,000 and arms",
+   "ledger": 6311528,
+   "time": "2026-12-18T08:08:16.534Z",
+   "txs": [
+    "fc6078d3ad9a33d5bd65a8cdff5397f2be472cf3a42eceb6f1f6c424c98c7c25"
+   ],
+   "numbers": {
+    "supplied": "100000000000"
+   }
+  },
+  {
+   "id": "base-filler",
+   "label": "Base: the filler supplies 60,000 PCOL as collateral",
+   "ledger": 6311530,
+   "time": "2026-12-18T08:08:25.767Z",
+   "txs": [
+    "a340a97bd00ddcd0e09f2de635abceff9f936784e64f4c8baa366d2b53570fa1"
+   ],
+   "numbers": {}
+  },
+  {
+   "id": "b1-collateral",
+   "label": "B1 supplies 25,200 PCOL as collateral",
+   "ledger": 6311532,
+   "time": "2026-12-18T08:08:36.836Z",
+   "txs": [
+    "9e7463022de5d78ceb1b6eac25de77f3381f73d64c25638e8109a199ddad5057"
+   ],
+   "numbers": {}
+  },
+  {
+   "id": "b1-borrow",
+   "label": "B1 borrows 20,000 PUSDC",
+   "ledger": 6311533,
+   "time": "2026-12-18T08:08:40.899Z",
+   "txs": [
+    "25ee0d056d6f451ed890d19833ed1e298f6df0efa4d9c3ebca9c842bf03296a5"
+   ],
+   "numbers": {}
+  },
+  {
+   "id": "b1-crash",
+   "label": "B1's market falls: PCOL swapped down to 0.82 (a swap on our PCOL market)",
+   "ledger": 6311549,
+   "time": "2026-12-18T08:10:03.048Z",
+   "txs": [
+    "395a482809e41076556a34a5c4682c2cedf1d97a1c5c9c871e5c3ebf016272b0"
+   ],
+   "numbers": {
+    "acceptedLedger": 6311549,
+    "noPriceReads": 40,
+    "w3AlarmsSeen": [
+     0,
+     3,
+     0
+    ],
+    "price": 0.8200001
+   }
+  },
+  {
+   "id": "b1-flash",
+   "label": "B1: the price fall flashed alarm 3 (no price) for about 12 ledgers; the bot exits W3 for it (a false alarm: one exit and nothing lost)",
+   "ledger": 6311550,
+   "time": "2026-12-18T08:10:06.268Z",
+   "txs": [
+    "2a6b71fa4898b34ad5f93f2a70b81d852bfdfb9e8f24192151c4d0ec3eacbb02"
+   ],
+   "numbers": {
+    "exitReturned": "100000000149"
+   }
+  },
+  {
+   "id": "b1-liquidation",
+   "label": "B1: a user liquidation auction, filled by the filler 300 blocks in; the part nobody covers goes to the backstop as bad debt",
+   "ledger": 6311852,
+   "time": "2026-12-18T08:35:17.434Z",
+   "txs": [
+    "6dfe2944a3b6c5bef3da3ead80c37fd40a2d7c68978705f90e2e80564f9b181b",
+    "b73f22e843f0056ef7c398c6ea901cce54994f2138b6231f6c633a4f43a4577f"
+   ],
+   "numbers": {
+    "auctionBlock": 6311552,
+    "fillBlocks": 300,
+    "fillLedger": 6311852,
+    "badDebt": "100000092658",
+    "modelBadDebt": 10000.00923675
+   }
+  },
+  {
+   "id": "b1-observe-1",
+   "label": "B1: the keeper observes the bad debt; alarm 6 must stay quiet (T after the auction stays over the line)",
+   "ledger": 6311863,
+   "time": "2026-12-18T08:36:13.223Z",
+   "txs": [],
+   "numbers": {
+    "alarms": {
+     "w3": 0
+    },
+    "status": {
+     "cover": "1000000000",
+     "coverAnchor": "1000000000",
+     "threshold": "200000000000",
+     "thresholdAfter": "68872004465",
+     "warningLine": "30000000000"
+    }
+   }
+  },
+  {
+   "id": "b1-bad-debt",
+   "label": "B1: the bad debt auction, filled 200 blocks in (the filler takes all the debt and draws backstop tokens); no default",
+   "ledger": 6312065,
+   "time": "2026-12-18T08:53:02.165Z",
+   "txs": [
+    "3269c6602d0a0e9c826b1b59cbba5ecfe545a76c9dc8b363e7b64bdfa9fe7f1f",
+    "537f230eda27bcab7a3e301b92e33862ce4b21d25fe3916c76f88c2c82a9c22b"
+   ],
+   "numbers": {
+    "before": {
+     "cover": "1000000000",
+     "coverAnchor": "1000000000",
+     "threshold": "200000000000",
+     "thresholdAfter": "68872004465",
+     "warningLine": "30000000000"
+    },
+    "after": {
+     "cover": "807999816",
+     "coverAnchor": "1000000000",
+     "threshold": "68872004465",
+     "thresholdAfter": "17736819274",
+     "warningLine": "30000000000"
+    },
+    "debtLeft": "0",
+    "fillBlocks": 200
+   }
+  },
+  {
+   "id": "b1-observe-2",
+   "label": "B1: observe again; every wallet still quiet, B1 is not counted",
+   "ledger": 6312075,
+   "time": "2026-12-18T08:53:52.750Z",
+   "txs": [],
+   "numbers": {
+    "alarms": {
+     "w3": 0
+    },
+    "status": {
+     "cover": "807999816",
+     "coverAnchor": "1000000000",
+     "threshold": "68872004465",
+     "thresholdAfter": "68872004465",
+     "warningLine": "30000000000"
+    }
+   }
+  },
+  {
+   "id": "b1-repay",
+   "label": "B1: the filler repays the debt it took on",
+   "ledger": 6312077,
+   "time": "2026-12-18T08:54:01.615Z",
+   "txs": [
+    "e6fa03962312b5391f81722d054a22c87cf64d031480edcf7987a2b0c9a3a77a"
+   ],
+   "numbers": {
+    "owed": "200000312295"
+   }
+  },
+  {
+   "id": "b1-restore",
+   "label": "B1: the price returns to 1.0, so the main attack starts on a clean pool",
+   "ledger": 6312101,
+   "time": "2026-12-18T08:56:01.756Z",
+   "txs": [
+    "af0b4a105554b2689b53704fd10e494da28fe47432dac81d46de02f66bdbc217"
+   ],
+   "numbers": {
+    "w3AlarmsSeen": [
+     0,
+     3,
+     0
+    ],
+    "borrowedAfter": "0"
+   }
+  },
+  {
+   "id": "arm-w",
+   "label": "W supplies 10,000 and arms (the cover is about 80.8 LP now, so its anchor is that)",
+   "ledger": 6312103,
+   "time": "2026-12-18T08:56:11.099Z",
+   "txs": [
+    "966b58b78c5f0f48a645edffd0a88509b992e24306968f26761d788414cd6a34"
+   ],
+   "numbers": {
+    "supplied": "100000000000"
+   }
+  },
+  {
+   "id": "arm-w2",
+   "label": "W2 supplies 10,000 and arms (the cover is about 80.8 LP now, so its anchor is that)",
+   "ledger": 6312111,
+   "time": "2026-12-18T08:56:51.785Z",
+   "txs": [
+    "3c90302315089743bf7e6d3732b2b9ec8a1b35c19d3f8bda9e90337000645b78"
+   ],
+   "numbers": {
+    "supplied": "100000000000"
+   }
+  },
+  {
+   "id": "attacker-collateral",
+   "label": "The attacker supplies 2,300 PCOL as collateral at price 1.0 (the only thing left to do in the window is to borrow)",
+   "ledger": 6312114,
+   "time": "2026-12-18T08:57:07.484Z",
+   "txs": [
+    "fe4c6e5c0edaaba363024e974a27824fbba6432643dcb973c49c1e14599e213a"
+   ],
+   "numbers": {
+    "alarms": {
+     "w3": 0,
+     "w": 0,
+     "w2": 0
+    }
+   }
+  },
+  {
+   "id": "pump",
+   "label": "The attacker pumps the thin PCOL market to 100 (a swap on our PCOL market)",
+   "ledger": 6312117,
+   "time": "2026-12-18T08:57:21.517Z",
+   "txs": [
+    "39abeb0f6deead0aebe1b66b5e53f73066dbd6828a120b03f3b09cde698a27e2"
+   ],
+   "numbers": {
+    "ledger": 6312117
+   }
+  },
+  {
+   "id": "exit-alarm-3",
+   "label": "Alarm 3 (no price): the bot exits every armed wallet that is still in the pool, before the attacker can borrow",
+   "ledger": 6312126,
+   "time": "2026-12-18T08:58:07.914Z",
+   "txs": [
+    "5c19f4418a8cda5b96d3e6ed8d7d99e17cbf0f020b1af9ae0ac18c2d40d27a5c",
+    "5f0603b224f6e7455f9021c9d25baaae5b13c7af0d258f6aa57e1a268307d98a"
+   ],
+   "numbers": {}
+  },
+  {
+   "id": "accepted",
+   "label": "The adapter accepts the pumped price: the window to the borrow starts",
+   "ledger": 6312137,
+   "time": "2026-12-18T08:59:01.973Z",
+   "txs": [],
+   "numbers": {
+    "ledger": 6312137,
+    "noPriceReads": 35,
+    "w3AlarmsSeen": [
+     3,
+     4
+    ]
+   }
+  },
+  {
+   "id": "borrow",
+   "label": "The attacker borrows as much as the pool allows",
+   "ledger": 6312138,
+   "time": "2026-12-18T08:59:07.563Z",
+   "txs": [
+    "abf3b53d37a77a699e1f7c26ed6d6db8c50cd55679446bb348b811e57c21054d"
+   ],
+   "numbers": {
+    "ledger": 6312138,
+    "borrowed": "1580800278542",
+    "windowLedgers": 1,
+    "windowSeconds": 4.732,
+    "utilizationPercent": 98.7999999999445,
+    "free": "19200003384",
+    "withdrawable": "3232323802",
+    "borrowAprPercent": 164.21943899839172,
+    "alarms": {
+     "w3": 4,
+     "w": 4,
+     "w2": 4
+    }
+   }
+  },
+  {
+   "id": "after-borrow",
+   "label": "After the borrow: U (unarmed) withdraws what the pool allows; an armed wallet that is still in the pool would be exited by a stranger for what is left",
+   "ledger": 6312140,
+   "time": "2026-12-18T08:59:18.192Z",
+   "txs": [
+    "160bd28d7027c2422f35c0860158fb5ae732a757e61e4593a4a2f081b8cf71ee"
+   ],
+   "numbers": {
+    "uReturned": "3232323800"
+   }
+  },
+  {
+   "id": "sell-back",
+   "label": "The attacker sells the PCOL back: the price returns to 1.0 (a swap on our PCOL market)",
+   "ledger": 6312161,
+   "time": "2026-12-18T09:01:01.604Z",
+   "txs": [
+    "d588910011c78044fe7847c551bc470cb45c0f25414e20731d8b4c6f777bcb9b"
+   ],
+   "numbers": {
+    "w3AlarmsSeen": [
+     4,
+     3,
+     0
+    ],
+    "ledger": 6312161
+   }
+  },
+  {
+   "id": "main-liquidation",
+   "label": "The attacker is liquidated: a user liquidation auction, filled 390 blocks in",
+   "ledger": 6312553,
+   "time": "2026-12-18T09:33:41.851Z",
+   "txs": [
+    "b4eafe01adedeca147befa585c56a74f871c8a8382fde549b138620b5a5d2abc",
+    "bdf17bed7ea9a0a89548c62784df5e7a3d487979853a7f1543497f282239459b"
+   ],
+   "numbers": {
+    "auctionBlock": 6312163,
+    "fillBlocks": 390,
+    "fillLedger": 6312553,
+    "badDebt": "1501932267572",
+    "modelBadDebt": 150193.18530373002
+   }
+  },
+  {
+   "id": "observe-6",
+   "label": "The keeper observes: W3 reads alarm 6 (bad debt headed to suppliers)",
+   "ledger": 6312565,
+   "time": "2026-12-18T09:34:43.993Z",
+   "txs": [],
+   "numbers": {
+    "alarms": {
+     "w3": 6,
+     "w": 6,
+     "w2": 6
+    },
+    "status": {
+     "cover": "807999816",
+     "coverAnchor": "1000000000",
+     "threshold": "68872004465",
+     "thresholdAfter": "0",
+     "warningLine": "30000000000"
+    },
+    "exitReturned": "0"
+   }
+  },
+  {
+   "id": "main-bad-debt",
+   "label": "The bad debt auction, filled 390 blocks in: the backstop's tokens go to the filler and Blend defaults the rest",
+   "ledger": 6312958,
+   "time": "2026-12-18T10:07:27.812Z",
+   "txs": [
+    "8e9de981127fe9053ee576e91ccb1e1a46a79bee004621fd5074a0dc4c2f8a52",
+    "39f17ac81a71d1a19c8a57507b1d932717983ff305261146f87d017fd36b5a1e"
+   ],
+   "numbers": {
+    "before": {
+     "cover": "807999816",
+     "coverAnchor": "1000000000",
+     "threshold": "68872004465",
+     "thresholdAfter": "0",
+     "warningLine": "30000000000"
+    },
+    "after": {
+     "cover": "0",
+     "coverAnchor": "1000000000",
+     "threshold": "0",
+     "thresholdAfter": "0",
+     "warningLine": "30000000000"
+    },
+    "bRateFallPercent": 89.34867462721049,
+    "fillBlocks": 390,
+    "debtBefore": "1501937259460",
+    "filledDebt": "75113641632",
+    "writtenOff": "1426823617828",
+    "modelWrittenOff": 142684.0396487
+   }
+  },
+  {
+   "id": "observe-2",
+   "label": "The keeper observes after the default: the cover is gone, so W3 reads alarm 2 (cover first in the alarm order)",
+   "ledger": 6312969,
+   "time": "2026-12-18T10:08:24.787Z",
+   "txs": [],
+   "numbers": {
+    "alarms": {
+     "w3": 2,
+     "w": 2,
+     "w2": 2
+    },
+    "status": {
+     "cover": "0",
+     "coverAnchor": "1000000000",
+     "threshold": "0",
+     "thresholdAfter": "0",
+     "warningLine": "30000000000"
+    },
+    "exitReturned": "0"
+   }
+  },
+  {
+   "id": "settle",
+   "label": "Settle",
+   "ledger": 6312972,
+   "time": "2026-12-18T10:08:36.711Z",
+   "txs": [
+    "7d38cd37d2b0751b3c4ae2686b26ca9cdbdb4108e12cc528c37105a8db4b04fa"
+   ],
+   "numbers": {
+    "filledOwed": "154163090556"
+   }
+  },
+  {
+   "id": "final-w3",
+   "label": "Final: W3 takes out what is left",
+   "ledger": 6312972,
+   "time": "2026-12-18T10:08:37.713Z",
+   "txs": [],
+   "numbers": {
+    "valueBefore": "0"
+   }
+  },
+  {
+   "id": "final-w",
+   "label": "Final: W takes out what is left",
+   "ledger": 6312972,
+   "time": "2026-12-18T10:08:38.717Z",
+   "txs": [],
+   "numbers": {
+    "valueBefore": "0"
+   }
+  },
+  {
+   "id": "final-w2",
+   "label": "Final: W2 takes out what is left",
+   "ledger": 6312972,
+   "time": "2026-12-18T10:08:39.486Z",
+   "txs": [],
+   "numbers": {
+    "valueBefore": "0"
+   }
+  },
+  {
+   "id": "final-u",
+   "label": "Final: U takes out what is left",
+   "ledger": 6312974,
+   "time": "2026-12-18T10:08:46.789Z",
+   "txs": [],
+   "numbers": {
+    "valueBefore": "10308132731"
+   }
+  }
+ ],
+ "wallets": [
+  {
+   "wallet": "W",
+   "role": "armed",
+   "alarms": [
+    3
+   ],
+   "supplied": "100000000000",
+   "returned": "99999999999",
+   "stillInPool": "0",
+   "lost": "1",
+   "txs": [
+    "5c19f4418a8cda5b96d3e6ed8d7d99e17cbf0f020b1af9ae0ac18c2d40d27a5c"
+   ],
+   "address": "CC2ZYMCQWXPKGU7NAXWMHY7VHPOUMM7QC6F7FYTKDDLNA4DIJFIO6ZGI"
+  },
+  {
+   "wallet": "W2",
+   "role": "armed",
+   "alarms": [
+    3
+   ],
+   "supplied": "100000000000",
+   "returned": "99999999999",
+   "stillInPool": "0",
+   "lost": "1",
+   "txs": [
+    "5f0603b224f6e7455f9021c9d25baaae5b13c7af0d258f6aa57e1a268307d98a"
+   ],
+   "address": "CDCR5M6YBTCUIUUFTJ7ZEP75QPU2V2XMBMWHNOSQ6FLAOW4E4ULKXEQJ"
+  },
+  {
+   "wallet": "W3",
+   "role": "armed",
+   "alarms": [
+    3
+   ],
+   "supplied": "100000000000",
+   "returned": "100000000149",
+   "stillInPool": "0",
+   "lost": "-149",
+   "txs": [
+    "2a6b71fa4898b34ad5f93f2a70b81d852bfdfb9e8f24192151c4d0ec3eacbb02"
+   ],
+   "address": "CDZ2WZMYCJBK7V4SKBIZJWKYFXAOJVDA4X4ASLHI2XTSXFETO3E7R66G"
+  },
+  {
+   "wallet": "U",
+   "role": "unarmed",
+   "alarms": [
+    -1
+   ],
+   "supplied": "100000000000",
+   "returned": "13540456531",
+   "stillInPool": "0",
+   "lost": "86459543469",
+   "txs": [
+    "160bd28d7027c2422f35c0860158fb5ae732a757e61e4593a4a2f081b8cf71ee",
+    "20e65f17dc18c78c424babb0b9436147b91a72f38944f38407db9fdf309d1876"
+   ],
+   "address": "CBAKNQMU2UD4HOHYNFKZZ24GI24XIZ4K5DI7XRPBM5ZYEMGWYVMAUBYM"
+  }
+ ],
+ "exits": [
+  {
+   "wallet": "w3",
+   "step": "alarm 3 flash in B1 (a false alarm)",
+   "alarm": 3,
+   "by": "bot",
+   "returned": "100000000149",
+   "source": "GCTYUEXBJLLKXP7QQF6KIB7KYZSA7LNUHZAX4YXQK77G6YR7ZMJMIJWF",
+   "tx": "2a6b71fa4898b34ad5f93f2a70b81d852bfdfb9e8f24192151c4d0ec3eacbb02",
+   "ledger": 6311538,
+   "triggerLedger": 6311535,
+   "alarmSeenLedger": 6311535,
+   "deltaFromRead": 3,
+   "deltaFromTrigger": 3
+  },
+  {
+   "wallet": "w",
+   "step": "alarm 3, before the borrow",
+   "alarm": 3,
+   "by": "bot",
+   "returned": "99999999999",
+   "source": "GASABB7IMB35LEH6V5GS7Q37H54BDKJFRTFTKWYYDCFFRA22AAAP7YLE",
+   "tx": "5c19f4418a8cda5b96d3e6ed8d7d99e17cbf0f020b1af9ae0ac18c2d40d27a5c",
+   "ledger": 6312126,
+   "triggerLedger": 6312117,
+   "alarmSeenLedger": 6312125,
+   "deltaFromRead": 1,
+   "deltaFromTrigger": 9
+  },
+  {
+   "wallet": "w2",
+   "step": "alarm 3, before the borrow",
+   "alarm": 3,
+   "by": "bot",
+   "returned": "99999999999",
+   "source": "GCTYUEXBJLLKXP7QQF6KIB7KYZSA7LNUHZAX4YXQK77G6YR7ZMJMIJWF",
+   "tx": "5f0603b224f6e7455f9021c9d25baaae5b13c7af0d258f6aa57e1a268307d98a",
+   "ledger": 6312126,
+   "triggerLedger": 6312117,
+   "alarmSeenLedger": 6312125,
+   "deltaFromRead": 1,
+   "deltaFromTrigger": 9
+  },
+  {
+   "wallet": "u",
+   "step": "after the borrow",
+   "alarm": -1,
+   "by": "owner",
+   "returned": "3232323800",
+   "source": "GDHAIQG7NOPEWMNFGE3JG3WISL5LI5LBUOQHMJV3FDVLFUKJ5QSEMN27",
+   "tx": "160bd28d7027c2422f35c0860158fb5ae732a757e61e4593a4a2f081b8cf71ee",
+   "ledger": 6312140
+  },
+  {
+   "wallet": "u",
+   "step": "final",
+   "alarm": -1,
+   "by": "owner",
+   "returned": "10308132731",
+   "source": "GDHAIQG7NOPEWMNFGE3JG3WISL5LI5LBUOQHMJV3FDVLFUKJ5QSEMN27",
+   "tx": "20e65f17dc18c78c424babb0b9436147b91a72f38944f38407db9fdf309d1876",
+   "ledger": 6312974
+  }
+ ],
+ "window": {
+  "acceptedLedger": 6312137,
+  "borrowLedger": 6312138,
+  "ledgers": 1,
+  "seconds": 5
+ },
+ "divergence": {
+  "at": "The keeper observes after the default: the cover is gone, so W3 reads alarm 2 (cover first in the alarm order)",
+  "what": "refilling the drained backstop so that alarm 7 can show",
+  "step": "refill",
+  "stepLabel": "The filler puts the backstop tokens it drew back into our own pool's backstop; the keeper observes: W3 reads alarm 7 (a loss to suppliers)"
+ }
 }

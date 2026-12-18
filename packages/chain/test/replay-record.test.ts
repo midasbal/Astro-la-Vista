@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ReplayRefusal, buildPublicReplay, isPublicReplay, refuseUnsafeStrings } from '../src/replay-record.ts';
+import { ReplayRefusal, STEP_LABELS, STEP_ORDER, buildPublicReplay, isPublicReplay, refuseUnsafeStrings, stepLabel } from '../src/replay-record.ts';
 
 const POOL = 'CAMOFXS5P5YVGG67NZKZ3HGBGAFRQLJ765WJSEWCOVLF2PAOYWYWXFCM';
 const W = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
@@ -54,7 +54,8 @@ test('the public record keeps only the allow-listed fields', () => {
 test('a seeded violation stops the publishing and the message never repeats the value', () => {
   const seed = `S${'A'.repeat(55)}`;
   const record = privateRecord();
-  (record['steps'] as { label: string }[])[1]!.label = `The adapter accepts ${seed}`;
+  // an id the label table does not know: the recorded label is the fallback, and it is checked
+  (record['steps'] as Record<string, unknown>[]).push({ id: 'side-note', label: `A note ${seed}`, ledger: 203, at: '2026-12-19T10:10:20.000Z', txs: [], data: {} });
   assert.throws(
     () => buildPublicReplay(record, '2026-12-19T12:00:00.000Z'),
     (error: unknown) => error instanceof ReplayRefusal && !error.message.includes(seed) && /secret key/.test(error.message),
@@ -98,9 +99,64 @@ test('the page guard rejects a file that is not a published replay', () => {
   assert.equal(isPublicReplay({ published: true, run: 6 }), false);
 });
 
-test('a divergence is published as a place, not as the values', () => {
+const publicLabelOf = (out: ReturnType<typeof buildPublicReplay>, id: string): string | undefined => out.steps.find((step) => step.id === id)?.label;
+
+test('the label table is used for known step ids, and the recorded label only for unknown ones', () => {
   const record = privateRecord();
-  (record['results'] as Record<string, unknown>)['divergence'] = { what: 'x', model: '1', chain: '2' };
+  (record['steps'] as Record<string, unknown>[]).push({ id: 'side-note', label: 'A plain note from a later script', ledger: 203, at: '2026-12-19T10:10:20.000Z', txs: [], data: {} });
   const out = buildPublicReplay(record, '2026-12-19T12:00:00.000Z');
-  assert.deepEqual(out.divergence, { at: 'The attacker borrows' });
+  assert.equal(publicLabelOf(out, 'start'), STEP_LABELS['start']);
+  assert.equal(publicLabelOf(out, 'side-note'), 'A plain note from a later script');
+  assert.equal(stepLabel('accepted'), STEP_LABELS['accepted']);
+  assert.throws(() => stepLabel('no-such-step'), /No public label/);
+});
+
+test('a stale recorded label is replaced, and the borrow label names no fixed amount', () => {
+  const record = privateRecord();
+  (record['steps'] as Record<string, unknown>[])[2]!['label'] = 'The attacker borrows 168,000 PUSDC, as much as the pool allows';
+  const out = buildPublicReplay(record, '2026-12-19T12:00:00.000Z');
+  assert.equal(publicLabelOf(out, 'borrow'), 'The attacker borrows as much as the pool allows');
+  assert.ok(!JSON.stringify(out.steps.map((step) => step.label)).includes('168,000'));
+  for (const label of Object.values(STEP_LABELS)) assert.doesNotThrow(() => refuseUnsafeStrings({ label }), label);
+});
+
+test('every step the script can record has a label, in each mode', () => {
+  for (const mode of ['bot', 'script'] as const) for (const id of STEP_ORDER[mode]) assert.ok(STEP_LABELS[id] !== undefined, `${mode} ${id}`);
+});
+
+test('a divergence is published with its own words and the step where it stopped', () => {
+  const record = privateRecord();
+  const steps = record['steps'] as Record<string, unknown>[];
+  for (const id of ['observe-2', 'settle', 'final-u']) steps.push({ id, label: 'a recorded label that is not used', ledger: 300, at: '2026-12-19T10:20:00.000Z', txs: [], data: {} });
+  (record['results'] as Record<string, unknown>)['divergence'] = { what: 'refilling the drained backstop so that alarm 7 can show', model: 'accepted', chain: 'refused (HostError: Error(Contract, #1005))' };
+  const out = buildPublicReplay(record, '2026-12-19T12:00:00.000Z');
+  assert.equal(out.divergence?.what, 'refilling the drained backstop so that alarm 7 can show');
+  // the replay stopped after the last step recorded before the closing steps, in the step after it
+  assert.equal(out.divergence?.at, STEP_LABELS['observe-2']);
+  assert.equal(out.divergence?.step, 'refill');
+  assert.equal(out.divergence?.stepLabel, STEP_LABELS['refill']);
+  // the model and chain values are never copied
+  assert.ok(!JSON.stringify(out).includes('HostError'));
+  assert.ok(isPublicReplay(out));
+});
+
+test('a divergence text that looks unsafe is refused, and the message does not repeat it', () => {
+  const record = privateRecord();
+  const seed = `S${'A'.repeat(55)}`;
+  (record['results'] as Record<string, unknown>)['divergence'] = { what: `refilling ${seed}`, model: '1', chain: '2' };
+  assert.throws(
+    () => buildPublicReplay(record, '2026-12-19T12:00:00.000Z'),
+    (error: unknown) => error instanceof ReplayRefusal && !error.message.includes(seed) && /secret key/.test(error.message),
+  );
+  (record['results'] as Record<string, unknown>)['divergence'] = { what: 'written to /root/astro-state/x', model: '1', chain: '2' };
+  assert.throws(() => buildPublicReplay(record, '2026-12-19T12:00:00.000Z'), /path/);
+});
+
+test('a divergence without text or with no closing steps still publishes a place', () => {
+  const record = privateRecord();
+  (record['results'] as Record<string, unknown>)['divergence'] = { model: '1', chain: '2' };
+  const out = buildPublicReplay(record, '2026-12-19T12:00:00.000Z');
+  assert.equal(out.divergence?.what, undefined);
+  assert.equal(out.divergence?.at, STEP_LABELS['borrow']);
+  assert.equal(out.divergence?.step, 'after-borrow');
 });

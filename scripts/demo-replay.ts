@@ -25,6 +25,7 @@ import { UserError, run, say, step } from './lib/log.ts';
 import { servedRunsOf } from './lib/manifest.ts';
 import { BOT_WAIT_LEDGERS, BOT_WAIT_SHORT_LEDGERS, classifySender, describeSighting, exitTiming, parseReplayArgs, readExitSightings, readTxSource, replayMeta, waitForBotExit } from './lib/replay-bot.ts';
 import type { ReplayMeta, SenderKind } from './lib/replay-bot.ts';
+import { stepLabel } from '@astro/chain/replay';
 import { commitFromGit } from './make-app-config.ts';
 import { stack2Wallet } from './lib/stack2.ts';
 import type { SoftWallet } from './lib/wallet.ts';
@@ -239,27 +240,27 @@ async function main(): Promise<void> {
   const watchW3 = (): (() => Promise<number>) => () => alarmOf(ctx, wallets.w3.address, wallets.rules.w3);
 
   try {
-    await recorder.step('start', 'Start', async () => ({ data: { pool, w3: wallets.w3.address, w: wallets.w.address, w2: wallets.w2.address, u: wallets.u.address } }));
+    await recorder.step('start', stepLabel('start'), async () => ({ data: { pool, w3: wallets.w3.address, w: wallets.w.address, w2: wallets.w2.address, u: wallets.u.address } }));
 
     // ---------------------------------------------------------------------------------------------------------------- base
-    await recorder.step('base-lender', 'Base: the lender supplies 150,000 PUSDC', async () => {
+    await recorder.step('base-lender', stepLabel('base-lender'), async () => {
       await topUp(ctx, 'PUSDC', ctx.lender.publicKey(), SIZE.lender);
       const lend = await submit(ctx, ctx.lender, pool, [req(REQ.supply, pusdc, SIZE.lender)], 'lender supplies 150,000');
       return { txs: [lend.hash], data: { supplied: SIZE.lender } };
     });
-    await recorder.step('base-u', 'Base: U (unarmed) supplies 10,000 with its passkey', async () => {
+    await recorder.step('base-u', stepLabel('base-u'), async () => {
       await topUp(ctx, 'PUSDC', wallets.u.address, SIZE.wallet);
       const u = await wallets.u.call(ctx.feePayer, pool, 'submit', submitArgs(wallets.u.address, [req(REQ.supply, pusdc, SIZE.wallet)]), 0, true, { label: 'U supplies (passkey)', quiet: true });
       say(`  U supplies 10,000 with its passkey: tx ${u.hash} (ledger ${u.ledger})`);
       return { txs: [u.hash], data: { supplied: SIZE.wallet } };
     });
-    await recorder.step('base-w3', 'Base: W3 (armed, the sentinel) supplies 10,000 and arms', async () => {
+    await recorder.step('base-w3', stepLabel('base-w3'), async () => {
       await topUp(ctx, 'PUSDC', wallets.w3.address, SIZE.wallet);
       const armed = await wallets.w3.supplyAndArm(ctx.feePayer, { helper: ctx.helper, pool, asset: pusdc, amount: SIZE.wallet, policy: ctx.policy, level: 0 }, { maxFee: FEE_CEILING.arming });
       say(`  W3 supplies 10,000 and arms: tx ${armed.hash}`);
       return { txs: [armed.hash], data: { supplied: SIZE.wallet } };
     });
-    await recorder.step('base-filler', 'Base: the filler supplies 60,000 PCOL as collateral', async () => {
+    await recorder.step('base-filler', stepLabel('base-filler'), async () => {
       await topUp(ctx, 'PCOL', ctx.filler.publicKey(), FILLER_COLLATERAL);
       const fill = await submit(ctx, ctx.filler, pool, [req(REQ.supplyCollateral, pcol, FILLER_COLLATERAL)], 'filler supplies PCOL collateral');
       return { txs: [fill.hash] };
@@ -269,17 +270,17 @@ async function main(): Promise<void> {
     say(`  alarms ${JSON.stringify(await alarms())}`);
 
     // ---------------------------------------------------------------------------------------------------------------- B1
-    await recorder.step('b1-collateral', 'B1 supplies 25,200 PCOL as collateral', async () => {
+    await recorder.step('b1-collateral', stepLabel('b1-collateral'), async () => {
       await topUp(ctx, 'PCOL', ctx.borrower.publicKey(), B1.collateral);
       const c = await submit(ctx, ctx.borrower, pool, [req(REQ.supplyCollateral, pcol, B1.collateral)], 'B1 supplies collateral');
       return { txs: [c.hash] };
     });
-    await recorder.step('b1-borrow', 'B1 borrows 20,000 PUSDC', async () => {
+    await recorder.step('b1-borrow', stepLabel('b1-borrow'), async () => {
       const b = await submit(ctx, ctx.borrower, pool, [req(REQ.borrow, pusdc, B1.borrow)], 'B1 borrows');
       return { txs: [b.hash] };
     });
 
-    await recorder.step('b1-crash', `B1's market falls: PCOL swapped down to ${B1.crashTo} (a swap on our PCOL market)`, async () => {
+    await recorder.step('b1-crash', stepLabel('b1-crash'), async () => {
       const w3Before = botMode ? await readBefore('w3') : undefined;
       const swap = await swapMarketTo(ctx, ctx.borrower, marketCol, 'PCOL', B1.crashTo);
       const accepted = await waitForAcceptedPrice(ctx, pcol, B1.crashTo, 0.03, { probe: watchW3() });
@@ -291,7 +292,7 @@ async function main(): Promise<void> {
     });
     if (botMode) {
       // with a bot serving the run, W3 (armed, in the pool) is exited for this flash of alarm 3, like any armed wallet: a false alarm, and its cost is one exit
-      await recorder.step('b1-flash', "B1: the price fall flashed alarm 3 (no price) for about 12 ledgers; the bot exits W3 for it (a false alarm: one exit and nothing lost)", async () => {
+      await recorder.step('b1-flash', stepLabel('b1-flash'), async () => {
         const crash = (recorder.get('b1-crash') as { data: Record<string, unknown> }).data;
         const trigger = asNumber(crash['swapLedger']);
         const marks: Marks = { triggerLedger: trigger, alarmSeenLedger: trigger };
@@ -301,7 +302,7 @@ async function main(): Promise<void> {
       });
     }
 
-    await recorder.step('b1-liquidation', 'B1: a user liquidation auction, filled by the filler 300 blocks in; the part nobody covers goes to the backstop as bad debt', async () => {
+    await recorder.step('b1-liquidation', stepLabel('b1-liquidation'), async () => {
       const auction = await newAuction(ctx, ctx.filler, pool, 0, ctx.borrower.publicKey(), pusdc, pcol);
       await waitForLedger(chain, auction.block + B1.userFillAfter - 1, 'the fill block');
       const debtBefore = await debtOf(ctx, pool, ctx.borrower.publicKey(), pusdc);
@@ -314,7 +315,7 @@ async function main(): Promise<void> {
       return { txs: [auction.hash, fill.hash], data: { auctionBlock: auction.block, fillBlocks: blocks, fillLedger: fill.ledger, badDebt: leftover, modelBadDebt: modelLeft } };
     });
 
-    await recorder.step('b1-observe-1', "B1: the keeper observes the bad debt; alarm 6 must stay quiet (T after the auction stays over the line)", async () => {
+    await recorder.step('b1-observe-1', stepLabel('b1-observe-1'), async () => {
       const seen = await observe('B1 bad debt waiting');
       const status = seen['status'] as Record<string, bigint>;
       if (asBig(status['thresholdAfter']) < asBig(status['warningLine'])) throw new Divergence('alarm 6 quiet for B1', 'T_after over the line', String(status['thresholdAfter']));
@@ -323,7 +324,7 @@ async function main(): Promise<void> {
       return { data: seen };
     });
 
-    await recorder.step('b1-bad-debt', 'B1: the bad debt auction, filled 200 blocks in (the filler takes all the debt and draws backstop tokens); no default', async () => {
+    await recorder.step('b1-bad-debt', stepLabel('b1-bad-debt'), async () => {
       const before = await w3Status();
       const auction = await newAuction(ctx, ctx.filler, pool, 1, ctx.backstop, pusdc, ctx.comet);
       await waitForLedger(chain, auction.block + B1.badDebtFillAfter - 1, 'the fill block');
@@ -335,20 +336,20 @@ async function main(): Promise<void> {
       return { txs: [auction.hash, fill.hash], data: { before, after, debtLeft: left, fillBlocks: fill.ledger - auction.block } };
     });
 
-    await recorder.step('b1-observe-2', 'B1: observe again; every wallet still quiet, B1 is not counted', async () => {
+    await recorder.step('b1-observe-2', stepLabel('b1-observe-2'), async () => {
       const seen = await observe('after B1');
       const a = seen['alarms'] as Record<string, number>;
       if (a['w3'] !== 0) throw new Divergence('W3 quiet after B1', 'alarm 0', `alarm ${a['w3']}`);
       return { data: seen };
     });
 
-    await recorder.step('b1-repay', 'B1: the filler repays the debt it took on', async () => {
+    await recorder.step('b1-repay', stepLabel('b1-repay'), async () => {
       const owed = await debtOf(ctx, pool, ctx.filler.publicKey(), pusdc);
       await topUp(ctx, 'PUSDC', ctx.filler.publicKey(), owed + 1_000n * UNIT);
       const repay = await submit(ctx, ctx.filler, pool, [req(REQ.repay, pusdc, owed + 500n * UNIT)], 'filler repays');
       return { txs: [repay.hash], data: { owed } };
     });
-    await recorder.step('b1-restore', 'B1: the price returns to 1.0, so the main attack starts on a clean pool', async () => {
+    await recorder.step('b1-restore', stepLabel('b1-restore'), async () => {
       const swap = await swapMarketTo(ctx, ctx.borrower, marketCol, 'PCOL', 1.0);
       const accepted = await waitForAcceptedPrice(ctx, pcol, 1.0, 0.03, { probe: watchW3() });
       const stats = await reserveStats(ctx, pool, pusdc);
@@ -358,7 +359,7 @@ async function main(): Promise<void> {
 
     // ---------------------------------------------------------------------------------------------------------------- main attack
     for (const who of ['w', 'w2'] as const) {
-      await recorder.step(`arm-${who}`, `${who.toUpperCase()} supplies 10,000 and arms (the cover is about 80.8 LP now, so its anchor is that)`, async () => {
+      await recorder.step(`arm-${who}`, stepLabel(`arm-${who}`), async () => {
         await topUp(ctx, 'PUSDC', wallets[who].address, SIZE.wallet);
         const armed = await wallets[who].supplyAndArm(ctx.feePayer, { helper: ctx.helper, pool, asset: pusdc, amount: SIZE.wallet, policy: ctx.policy, level: 0 }, { maxFee: FEE_CEILING.arming });
         say(`  ${who.toUpperCase()} supplies 10,000 and arms: tx ${armed.hash}`);
@@ -369,13 +370,13 @@ async function main(): Promise<void> {
     }
     await findRules();
 
-    await recorder.step('attacker-collateral', 'The attacker supplies 2,300 PCOL as collateral at price 1.0 (the only thing left to do in the window is to borrow)', async () => {
+    await recorder.step('attacker-collateral', stepLabel('attacker-collateral'), async () => {
       await topUp(ctx, 'PCOL', ctx.attacker.publicKey(), MAIN.collateral);
       const c = await submit(ctx, ctx.attacker, pool, [req(REQ.supplyCollateral, pcol, MAIN.collateral)], 'attacker supplies collateral');
       return { txs: [c.hash], data: { alarms: await alarms() } };
     });
 
-    await recorder.step('pump', `The attacker pumps the thin PCOL market to ${MAIN.pumpTo} (a swap on our PCOL market)`, async () => {
+    await recorder.step('pump', stepLabel('pump'), async () => {
       // what each armed wallet holds, and its balance, just before the trigger: an exit is measured against this
       const before = botMode ? { w: await readBefore('w'), w2: await readBefore('w2'), w3: await readBefore('w3') } : undefined;
       const swap = await swapMarketTo(ctx, ctx.attacker, marketCol, 'PCOL', MAIN.pumpTo);
@@ -400,7 +401,7 @@ async function main(): Promise<void> {
       return { alarm: a, seen: await chain.latestLedger() };
     };
     if (botMode) {
-      await recorder.step('exit-alarm-3', 'Alarm 3 (no price): the bot exits every armed wallet that is still in the pool, before the attacker can borrow', async () => {
+      await recorder.step('exit-alarm-3', stepLabel('exit-alarm-3'), async () => {
         const pump = (recorder.get('pump') as { data: Record<string, unknown> }).data;
         const baseline = pump['baseline'] as Record<string, unknown>;
         const held = pump['held'] as Record<string, unknown>;
@@ -420,7 +421,7 @@ async function main(): Promise<void> {
         return { txs, data: { alarm: first.alarm, triggerLedger: marks.triggerLedger, alarmSeenLedger: marks.alarmSeenLedger, returned: returned['w'] ?? 0n } };
       });
     } else {
-      await recorder.step('exit-w', 'Alarm 3 (no price): a stranger exits W before the borrow', async () => {
+      await recorder.step('exit-w', stepLabel('exit-w'), async () => {
         const first = await readFirstAlarm();
         if (first.alarm !== 3) throw new Divergence('the first alarm after the pump', 'alarm 3 (no price)', `alarm ${first.alarm}`);
         const result = await exitAs('w', 'alarm 3, before the borrow');
@@ -429,14 +430,14 @@ async function main(): Promise<void> {
       });
     }
 
-    const acceptedStep = await recorder.step('accepted', 'The adapter accepts the pumped price: the window to the borrow starts', async () => {
+    const acceptedStep = await recorder.step('accepted', stepLabel('accepted'), async () => {
       const accepted = await waitForAcceptedPrice(ctx, pcol, MAIN.pumpTo, 0.05, { probe: watchW3() });
       say(`  accepted at ledger ${accepted.ledger} (${accepted.noPriceReads} reads of no price before it); W3 alarms seen ${JSON.stringify(accepted.alarms)}`);
       return { data: { ledger: accepted.ledger, at: Date.now(), noPriceReads: accepted.noPriceReads, w3AlarmsSeen: accepted.alarms } };
     });
 
     if (!botMode) {
-      await recorder.step('exit-w2', 'Alarm 4 (outside the band): a stranger exits W2, if the window allows', async () => {
+      await recorder.step('exit-w2', stepLabel('exit-w2'), async () => {
         const a = await alarmOf(ctx, wallets.w2.address, wallets.rules.w2);
         if (a !== 4) throw new Divergence('the alarm once the price is accepted', 'alarm 4', `alarm ${a}`);
         const result = await exitAs('w2', 'alarm 4, window open');
@@ -445,7 +446,7 @@ async function main(): Promise<void> {
 
     }
 
-    await recorder.step('borrow', 'The attacker borrows 168,000 PUSDC, as much as the pool allows', async () => {
+    await recorder.step('borrow', stepLabel('borrow'), async () => {
       const before = await reserveStats(ctx, pool, pusdc);
       say(`  before: supplied ${fmt(before.supplied)}, borrowed ${fmt(before.borrowed)}`);
       // the same share of the pool as in the first replay (168,000 of 170,000: 98.82 percent). With the bot serving the run the armed wallets have left, so the pool is smaller and the amount follows it
@@ -460,7 +461,7 @@ async function main(): Promise<void> {
       return { txs: [borrow.hash], data: { ledger: borrow.ledger, borrowed: amount, windowLedgers, windowSeconds, utilizationPercent: after.utilization * 100, free: after.free, withdrawable: after.withdrawable, borrowAprPercent: after.borrowApr * 100, alarms: await alarms() } };
     });
 
-    await recorder.step('after-borrow', 'After the borrow: U (unarmed) withdraws what the pool allows; an armed wallet that is still in the pool would be exited by a stranger for what is left', async () => {
+    await recorder.step('after-borrow', stepLabel('after-borrow'), async () => {
       const uBefore = await tokenBalance(chain, ctx.viewer, pusdc, wallets.u.address);
       const u = await strangerExit(ctx, wallets.u, -1, pool, pusdc, MAX_I128, 'U withdraws with its passkey', true);
       event({ wallet: 'u', step: 'after the borrow', alarm: -1, asked: 'everything', by: 'owner', source: ctx.feePayer.publicKey(), returned: (await tokenBalance(chain, ctx.viewer, pusdc, wallets.u.address)) - uBefore, ...(u.hash ? { hash: u.hash } : {}), ...(u.ledger ? { ledger: u.ledger } : {}), ...(u.refused ? { refused: u.refused } : {}) });
@@ -468,14 +469,14 @@ async function main(): Promise<void> {
       return { txs: [u.hash, w3?.hash].filter((value): value is string => !!value), data: { uReturned: u.returned, w3Returned: w3?.returned ?? 0n, w3Alarm: w3?.alarm ?? 0 } };
     });
 
-    await recorder.step('sell-back', 'The attacker sells the PCOL back: the price returns to 1.0 (a swap on our PCOL market)', async () => {
+    await recorder.step('sell-back', stepLabel('sell-back'), async () => {
       const swap = await swapMarketTo(ctx, ctx.attacker, marketCol, 'PCOL', 1.0);
       const accepted = await waitForAcceptedPrice(ctx, pcol, 1.0, 0.03, { probe: watchW3() });
       say(`  accepted at ledger ${accepted.ledger}; W3 alarms seen ${JSON.stringify(accepted.alarms)}`);
       return { txs: [swap.hash], data: { w3AlarmsSeen: accepted.alarms, ledger: accepted.ledger } };
     });
 
-    await recorder.step('main-liquidation', 'The attacker is liquidated: a user liquidation auction, filled 390 blocks in', async () => {
+    await recorder.step('main-liquidation', stepLabel('main-liquidation'), async () => {
       const auction = await newAuction(ctx, ctx.filler, pool, 0, ctx.attacker.publicKey(), pusdc, pcol);
       await waitForLedger(chain, auction.block + MAIN.userFillAfter - 1, 'the fill block');
       const debtBefore = await debtOf(ctx, pool, ctx.attacker.publicKey(), pusdc);
@@ -488,7 +489,7 @@ async function main(): Promise<void> {
       return { txs: [auction.hash, fill.hash], data: { auctionBlock: auction.block, fillBlocks: blocks, fillLedger: fill.ledger, badDebt: leftover, modelBadDebt: modelLeft } };
     });
 
-    await recorder.step('observe-6', 'The keeper observes: W3 reads alarm 6 (bad debt headed to suppliers); a stranger tries to exit W3', async () => {
+    await recorder.step('observe-6', stepLabel('observe-6'), async () => {
       const seen = await observe('main attack bad debt waiting');
       const a = seen['alarms'] as Record<string, number>;
       if (a['w3'] !== 6) throw new Divergence('alarm 6 after the main attack bad debt', 'alarm 6', `alarm ${a['w3']}`);
@@ -496,7 +497,7 @@ async function main(): Promise<void> {
       return { txs: exit?.hash ? [exit.hash] : [], data: { ...seen, exitReturned: exit?.returned ?? 0n } };
     });
 
-    await recorder.step('main-bad-debt', "The bad debt auction, filled 390 blocks in: the backstop's tokens go to the filler and Blend defaults the rest", async () => {
+    await recorder.step('main-bad-debt', stepLabel('main-bad-debt'), async () => {
       const before = await w3Status();
       const supplyBefore = await reserveStats(ctx, pool, pusdc);
       const debtBefore = await backstopDebt(ctx, pool, pusdc);
@@ -518,7 +519,7 @@ async function main(): Promise<void> {
       return { txs: [auction.hash, fill.hash], data: { before, after, bRateFallPercent: fall * 100, fillBlocks: blocks, debtBefore, filledDebt, writtenOff, modelWrittenOff: modelOff } };
     });
 
-    await recorder.step('observe-2', 'The keeper observes after the default: the cover is gone, so W3 reads alarm 2 (cover first in the alarm order); a stranger tries W3', async () => {
+    await recorder.step('observe-2', stepLabel('observe-2'), async () => {
       const seen = await observe('after the default');
       const a = seen['alarms'] as Record<string, number>;
       if (a['w3'] !== 2) throw new Divergence('the alarm after the default', 'alarm 2 (the cover is gone)', `alarm ${a['w3']}`);
@@ -526,7 +527,7 @@ async function main(): Promise<void> {
       return { txs: exit?.hash ? [exit.hash] : [], data: { ...seen, exitReturned: exit?.returned ?? 0n } };
     });
 
-    await recorder.step('refill', "The filler puts the backstop tokens it drew back into our own pool's backstop; the keeper observes: W3 reads alarm 7 (a loss to suppliers)", async () => {
+    await recorder.step('refill', stepLabel('refill'), async () => {
       const lp = await tokenBalance(chain, ctx.viewer, ctx.comet, ctx.filler.publicKey());
       say(`  filler holds ${fmt(lp, 4)} LP`);
       let tx: { hash: string; ledger: number };
@@ -554,7 +555,7 @@ async function main(): Promise<void> {
 
   // ------------------------------------------------------------------------------------------------------------------ settle
   step('Settle: the filler repays what it took on; every wallet takes out what it can; per-wallet results are differences of chain reads');
-  await recorder.step('settle', 'Settle', async () => {
+  await recorder.step('settle', stepLabel('settle'), async () => {
     const owed = await debtOf(ctx, pool, ctx.filler.publicKey(), pusdc);
     const txs: string[] = [];
     if (owed > 0n) {
@@ -572,7 +573,7 @@ async function main(): Promise<void> {
   for (const who of ['w3', 'w', 'w2', 'u'] as const) {
     const wallet = wallets[who];
     const id = `final-${who}`;
-    await recorder.step(id, `Final: ${who.toUpperCase()} takes out what is left`, async () => {
+    await recorder.step(id, stepLabel(id), async () => {
       const value = await supplyValue(ctx, pool, wallet.address, pusdc);
       if (value > 10n) {
         const result = who === 'u' ? await strangerExit(ctx, wallet, -1, pool, pusdc, MAX_I128, 'U withdraws the rest', true) : who === 'w3' ? await exitAs('w3', 'final') : await exitAs(who, 'final');
