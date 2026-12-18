@@ -13,7 +13,7 @@
 // number the plan reports, not a guess: the market holds under 1 token on each side, a stroop of rounding is about 0.00002 percent of the price.
 import { Asset } from '@stellar/stellar-sdk';
 import type { Chain } from './chain.ts';
-import { UNIT } from './format.ts';
+import { UNIT, ledgersText } from './format.ts';
 import { KNOWN } from './network.ts';
 import { PRACTICE_LIMITS, readLastChange, readTransfers } from './practice.ts';
 import { addr, sym, vec } from './scval.ts';
@@ -174,13 +174,13 @@ export function decideStep(facts: FollowerFacts, use?: FollowerUse, limits: type
   const age = facts.nowSeconds - facts.reference.timestamp;
   if (age > limits.maxReferenceAgeSeconds) return { act: false, why: `the reference price is ${Math.round(age / 60)} minutes old (limit ${Math.round(limits.maxReferenceAgeSeconds / 60)}), so it is not used`, level: 'warn' };
   if (facts.moved) return wait('a visitor has moved the price; waiting until it is put back');
-  if (facts.jumperChange !== undefined && facts.latest - facts.jumperChange < limits.afterRestoreLedgers) return wait(`the price was put back ${facts.latest - facts.jumperChange} ledgers ago; waiting ${limits.afterRestoreLedgers} ledgers after a restore`);
+  if (facts.jumperChange !== undefined && facts.latest - facts.jumperChange < limits.afterRestoreLedgers) return wait(`the price was put back ${ledgersText(facts.latest - facts.jumperChange)} ago; waiting ${ledgersText(limits.afterRestoreLedgers)} after a restore`);
   if (facts.token <= 0n || facts.quote <= 0n) return { act: false, why: 'the market holds no price', level: 'warn' };
   const spot = spotOf(facts.token, facts.quote);
   const drift = driftPercent(spot, facts.reference.price);
   if (drift <= limits.deadBandPercent) return { act: false, why: `${drift.toFixed(2)} percent apart, inside the ${limits.deadBandPercent} percent dead band`, level: 'quiet' };
   if (drift > limits.maxDriftPercent) return { act: false, why: `the price is ${drift.toFixed(1)} percent from the reference, more than ${limits.maxDriftPercent}: the follower stops, something is wrong with the feed or the market`, level: 'warn' };
-  if (facts.traderChange !== undefined && facts.latest - facts.traderChange < limits.minGapLedgers) return wait(`the last step was ${facts.latest - facts.traderChange} ledgers ago; one step per ${limits.minGapLedgers} ledgers`);
+  if (facts.traderChange !== undefined && facts.latest - facts.traderChange < limits.minGapLedgers) return wait(`the last step was ${ledgersText(facts.latest - facts.traderChange)} ago; one step per ${ledgersText(limits.minGapLedgers)}`);
   if (facts.closed !== undefined && driftPercent(facts.closed, spot) > limits.settledPercent) return wait('a trade is not yet in a closed round; waiting for it');
   const plan = planStep(facts.token, facts.quote, facts.reference.price, limits);
   if ('refused' in plan) return { act: false, why: plan.refused, level: 'warn' };

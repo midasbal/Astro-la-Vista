@@ -132,7 +132,7 @@ export const STEP_LABELS: Readonly<Record<string, string>> = {
   'observe-6': "The keeper observes: W3 reads alarm 6 (bad debt headed to suppliers)",
   'main-bad-debt': "The bad debt auction, filled 390 blocks in: the backstop's tokens go to the filler and Blend defaults the rest",
   'observe-2': "The keeper observes after the default: the cover is gone, so W3 reads alarm 2 (cover first in the alarm order)",
-  'refill': "The filler puts the backstop tokens it drew back into our own pool's backstop; the keeper observes: W3 reads alarm 7 (a loss to suppliers)",
+  'refill': "The filler tries to put the backstop tokens it drew back into our pool's backstop, so that the keeper could observe alarm 7",
   'settle': "Settle",
   'final-w3': "Final: W3 takes out what is left",
   'final-w': "Final: W takes out what is left",
@@ -176,6 +176,9 @@ const ALARM_KEYS = new Set(['w3', 'w', 'w2', 'u']);
 /** The status of the sentinel wallet's rule, as the policy reported it. Names carry no word that a secret scan would trip on. */
 const STATUS_KEYS = new Set(['threshold', 'thresholdAfter', 'warningLine', 'cover', 'coverAnchor']);
 const STATUS_ALIASES: Record<string, string> = { tokens: 'cover', tokensAnchor: 'coverAnchor' };
+
+/** Every name a published step's numbers can carry: the page text has a phrase for each (replay-text.ts keeps them in one map, and a test checks it). */
+export const PUBLISHED_FIELDS: readonly string[] = [...STEP_NUMBERS, ...STEP_ALARM_LISTS, ...STEP_ALARM_MAPS, 'before', 'after', 'status'];
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const where = (path: string): string => `at ${path}`;

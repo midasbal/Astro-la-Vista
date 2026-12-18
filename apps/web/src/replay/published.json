@@ -6,7 +6,7 @@
  "mode": "bot",
  "revision": "7234eef8f30a",
  "startedAt": "2026-12-18T08:07:22.537Z",
- "finishedAt": "2026-12-18T10:21:08.000Z",
+ "finishedAt": "2026-12-18T10:51:30.000Z",
  "steps": [
   {
    "id": "start",
@@ -639,6 +639,6 @@
   "at": "The keeper observes after the default: the cover is gone, so W3 reads alarm 2 (cover first in the alarm order)",
   "what": "refilling the drained backstop so that alarm 7 can show",
   "step": "refill",
-  "stepLabel": "The filler puts the backstop tokens it drew back into our own pool's backstop; the keeper observes: W3 reads alarm 7 (a loss to suppliers)"
+  "stepLabel": "The filler tries to put the backstop tokens it drew back into our pool's backstop, so that the keeper could observe alarm 7"
  }
 }

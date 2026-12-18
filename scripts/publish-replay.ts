@@ -8,6 +8,7 @@
 // string that looks like a key, a secret, a path or a long opaque value stops the run with a message that says where, never what.
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { ledgersText } from '@astro/chain';
 import { buildPublicReplay } from '@astro/chain/replay';
 import type { PrivateRecordLike, PublicReplay } from '@astro/chain/replay';
 import { loadNetwork } from './lib/config.ts';
@@ -69,7 +70,7 @@ export function summary(record: PublicReplay): string[] {
     `run ${record.run}, pool ${record.pool}, mode ${record.mode}, revision ${record.revision}${record.laterRevisions ? ` then ${record.laterRevisions.join(', ')}` : ''}`,
     `${record.steps.length} steps, ${record.steps.reduce((sum, step) => sum + step.txs.length, 0)} transaction links, ${record.wallets.length} wallets`,
     `${record.exits.length} exits: ${bot} sent by the bot, ${script} by the script`,
-    record.window ? `window from the accepted price to the borrow: ${record.window.ledgers} ledgers` : 'no window recorded (the replay stopped before the borrow)',
+    record.window ? `window from the accepted price to the borrow: ${ledgersText(record.window.ledgers)}` : 'no window recorded (the replay stopped before the borrow)',
     record.divergence ? `STOPPED at a divergence after: ${record.divergence.at}` : 'ran to the end',
   ];
 }

@@ -1,6 +1,9 @@
 // Number text for the pages. Every amount is shown in whole units of its token with four decimals.
 export const UNIT = 10_000_000n;
-export const lumens = (stroops: bigint | number): string => (Number(stroops) / Number(UNIT)).toFixed(4);
+export const lumens = (stroops: bigint | number): string => {
+  const text = (Number(stroops) / Number(UNIT)).toFixed(4);
+  return text === '-0.0000' ? '0.0000' : text; // never a negative zero
+};
 /** A price with the decimals the policy reports it in. */
 export const priceText = (value: bigint | undefined, decimals: number): string => (value === undefined ? 'none' : (Number(value) / 10 ** decimals).toFixed(Math.min(decimals, 6)));
 

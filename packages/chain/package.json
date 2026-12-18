@@ -12,7 +12,8 @@
     "./network": "./src/network.ts",
     "./errors": "./src/errors.ts",
     "./scval": "./src/scval.ts",
-    "./replay": "./src/replay-record.ts"
+    "./replay": "./src/replay-record.ts",
+    "./replay-text": "./src/replay-text.ts"
   },
   "scripts": {
     "test": "node --test test/*.test.ts"
