@@ -24,8 +24,8 @@ test('development policy adds only eval and the dev websocket, and does not upgr
   assert.ok(!csp.includes('upgrade-insecure-requests') && !csp.includes("'unsafe-inline'"));
 });
 
-test('the allow list is the two testnet services and nothing else', () => {
-  assert.deepEqual([...CONNECT_ALLOW_LIST], ['https://soroban-testnet.stellar.org', 'https://friendbot.stellar.org']);
+test('the allow list is the three testnet services and nothing else', () => {
+  assert.deepEqual([...CONNECT_ALLOW_LIST], ['https://soroban-testnet.stellar.org', 'https://friendbot.stellar.org', 'https://horizon-testnet.stellar.org']);
 });
 
 test('a missing or short nonce is refused', () => {

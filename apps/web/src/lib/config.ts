@@ -10,4 +10,10 @@ interface PracticeControls {
 }
 
 /** Public deployment facts, made at build time from the manifest (see scripts/make-app-config.ts). */
-export const appConfig = generated as Omit<typeof generated, 'practiceControls'> & { practiceControls?: PracticeControls };
+export const appConfig = generated as Omit<typeof generated, 'practiceControls' | 'botSources' | 'checkWallets'> & {
+  practiceControls?: PracticeControls;
+  /** The bot's paying accounts (public keys). */
+  botSources?: string[];
+  /** One armed wallet of ours per stack: the board reads the policy's view of it for the independent feed's price. */
+  checkWallets?: { stack: 'stack1' | 'stack2'; wallet: string; rule: number }[];
+};

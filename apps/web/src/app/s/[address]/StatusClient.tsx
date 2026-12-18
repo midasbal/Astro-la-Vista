@@ -7,6 +7,7 @@ import type { PoolStatus } from '@astro/wallet';
 import { explorerUrl, makeChain, poolRead, stackIds } from '../../../lib/client.ts';
 import type { StackId } from '../../../lib/client.ts';
 import { priceText } from '../../../lib/format.ts';
+import { StrangerAsk } from './StrangerAsk.tsx';
 import { PracticePanel } from '../../w/PracticePanel.tsx';
 import { StackSwitch } from '../../w/StackSwitch.tsx';
 import { messageOf } from '../../w/useAction.ts';
@@ -15,7 +16,7 @@ const money = (stroops: bigint): string => fmt(stroops, 4);
 const percent = (value: bigint): string => `${(Number(value) / 1e5).toFixed(2)} percent`;
 
 /** The public status of a wallet on one stack. Every number is read from the policy, the pool or the backstop when the page opens; nothing is worked out here. */
-export function StatusClient({ address, initialStack }: { address: string; initialStack: StackId }) {
+export function StatusClient({ address, initialStack, reaction }: { address: string; initialStack: StackId; reaction?: string }) {
   const ids = stackIds();
   const [stack, setStack] = useState<StackId>(ids.includes(initialStack) ? initialStack : 'stack1');
   const [status, setStatus] = useState<PoolStatus | undefined>();
@@ -176,6 +177,7 @@ export function StatusClient({ address, initialStack }: { address: string; initi
               </p>
             </>
           )}
+          {status.armed !== undefined && <StrangerAsk address={address} stack={stack} status={status} lastExit={lastExit} reaction={reaction} />}
           <p>
             <a href="/w">Your wallet</a>
           </p>

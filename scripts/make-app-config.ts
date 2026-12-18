@@ -27,6 +27,10 @@ export interface AppConfig {
   stacks: StackConfig[];
   /** The two practice accounts the site's server signs with: public keys only, so the page can read their state from the chain. */
   practiceControls?: { jumper: string; dispenser: string; cover2?: string; trader?: string };
+  /** The bot's paying accounts (public keys), for the replay check on the site. Absent when the deployment record lists none. */
+  botSources?: string[];
+  /** One armed wallet of ours per stack, whose policy reading the home page's board uses for the independent feed's price (public contract addresses). */
+  checkWallets?: { stack: 'stack1' | 'stack2'; wallet: string; rule: number }[];
 }
 
 /** Token symbol to contract address, copied entry by entry; anything that is not a contract address stops the build. */
@@ -148,12 +152,20 @@ export function buildAppConfig(manifest: Manifest, build: BuildInfo): AppConfig 
     contractAddresses(Object.fromEntries(stack.reserves.map((reserve, i) => [`reserve ${i}`, reserve.asset])));
     contractAddresses(Object.fromEntries((stack.runs ?? []).map((r) => [`pool of run ${r.run}`, r.pool])));
   }
+  const botSources = manifest.practice?.botSources ?? [];
+  for (const key of botSources) if (!StrKey.isValidEd25519PublicKey(key)) throw new UserError('A bot paying account in the deployment record is not a public account key; it was not copied to the app config');
+  const checkWallets: NonNullable<AppConfig['checkWallets']> = [];
+  const practiceCheck = manifest.practice?.checkWallet;
+  if (practiceCheck !== undefined) checkWallets.push({ stack: 'stack1', wallet: practiceCheck.id, rule: practiceCheck.armedRule });
+  const stack2Check = (s2?.pools ?? []).find((p) => p.run === s2?.run && p.checkWallet !== undefined)?.checkWallet ?? (s2?.pools ?? []).find((p) => p.checkWallet !== undefined)?.checkWallet;
+  if (stack2Check !== undefined) checkWallets.push({ stack: 'stack2', wallet: stack2Check.id, rule: stack2Check.armedRule });
+  contractAddresses(Object.fromEntries(checkWallets.map((c, i) => [`check wallet ${i}`, c.wallet])));
   const controls = manifest.practiceControls;
   if (controls !== undefined) {
     for (const [name, key] of Object.entries(controls)) if (!StrKey.isValidEd25519PublicKey(key)) throw new UserError(`The practice account ${name} in the deployment record is not a public account key.`);
     if (manifest.practice?.trader !== undefined && !StrKey.isValidEd25519PublicKey(manifest.practice.trader)) throw new UserError('The practice trader in the deployment record is not a public account key.');
   }
-  return { network: { name: manifest.network, passphrase: manifest.passphrase, rpc: RPC_URL, rpcs: [...DEFAULT_RPC_URLS] }, ...(controls !== undefined ? { practiceControls: { jumper: controls.jumper, dispenser: controls.dispenser, ...(controls.cover2 !== undefined ? { cover2: controls.cover2 } : {}), ...(manifest.practice?.trader !== undefined ? { trader: manifest.practice.trader } : {}) } } : {}), build, stacks };
+  return { network: { name: manifest.network, passphrase: manifest.passphrase, rpc: RPC_URL, rpcs: [...DEFAULT_RPC_URLS] }, ...(botSources.length > 0 ? { botSources: [...botSources] } : {}), ...(checkWallets.length > 0 ? { checkWallets } : {}), ...(controls !== undefined ? { practiceControls: { jumper: controls.jumper, dispenser: controls.dispenser, ...(controls.cover2 !== undefined ? { cover2: controls.cover2 } : {}), ...(manifest.practice?.trader !== undefined ? { trader: manifest.practice.trader } : {}) } } : {}), build, stacks };
 }
 
 export function main(argv: string[]): void {

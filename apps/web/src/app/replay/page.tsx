@@ -2,6 +2,8 @@ import { isPublicReplay } from '@astro/chain/replay';
 import { buildReplayView } from '@astro/chain/replay-text';
 import type { Para, Piece, Table } from '@astro/chain/replay-text';
 import published from '../../replay/published.json';
+import { appConfig } from '../../lib/config.ts';
+import { VerifyReplay } from './VerifyReplay.tsx';
 
 export const metadata = { title: 'The replay' };
 
@@ -114,6 +116,7 @@ export default function ReplayPage() {
           <p>The replay has not been published yet.</p>
         </>
       )}
+      {isPublicReplay(data) && (appConfig.botSources ?? []).length > 0 ? <VerifyReplay replay={data} botSources={appConfig.botSources ?? []} /> : null}
       <h2>What this does not show</h2>
       <ul>
         {(view?.limits ?? NO_LIMITS).map((text) => (

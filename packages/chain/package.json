@@ -13,7 +13,8 @@
     "./errors": "./src/errors.ts",
     "./scval": "./src/scval.ts",
     "./replay": "./src/replay-record.ts",
-    "./replay-text": "./src/replay-text.ts"
+    "./replay-text": "./src/replay-text.ts",
+    "./replay-check": "./src/replay-check.ts"
   },
   "scripts": {
     "test": "node --test test/*.test.ts"

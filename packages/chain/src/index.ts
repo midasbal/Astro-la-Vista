@@ -8,6 +8,7 @@ export * from './follower.ts';
 export * from './network.ts';
 export * from './rpc.ts';
 export * from './health.ts';
+export * from './board.ts';
 export * from './practice.ts';
 export * from './cover.ts';
 export * from './reply.ts';

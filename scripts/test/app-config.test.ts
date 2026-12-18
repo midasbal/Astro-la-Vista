@@ -127,3 +127,22 @@ test('the commit id comes from the files of .git first, then Vercel, then Railwa
   writeFileSync(join(broken, '.git', 'HEAD'), 'ref: refs/heads/gone\n');
   assert.equal(commitFromGit(broken), undefined);
 });
+
+test('the config carries the bot paying accounts and one armed check wallet per stack, as public keys and contract addresses only', () => {
+  const manifest = readManifest();
+  assert.ok(manifest);
+  const config = buildAppConfig(manifest, build);
+  assert.deepEqual(config.botSources, manifest.practice?.botSources);
+  assert.ok((config.botSources ?? []).length > 0 && (config.botSources ?? []).every((key) => /^G[A-Z2-7]{55}$/.test(key)));
+  const checks = config.checkWallets ?? [];
+  assert.deepEqual(checks.map((c) => c.stack), ['stack1', 'stack2']);
+  assert.equal(checks[0]?.wallet, manifest.practice?.checkWallet?.id);
+  assert.equal(checks[0]?.rule, manifest.practice?.checkWallet?.armedRule);
+  assert.ok(checks.every((c) => /^C[A-Z2-7]{55}$/.test(c.wallet) && c.rule > 0));
+  // a deployment record without them says nothing about them
+  const bare = buildAppConfig({ ...manifest, practice: { ...manifest.practice!, botSources: undefined, checkWallet: undefined }, stack2: { ...manifest.stack2!, pools: (manifest.stack2?.pools ?? []).map((p) => ({ ...p, checkWallet: undefined })) } }, build);
+  assert.equal(bare.botSources, undefined);
+  assert.equal(bare.checkWallets, undefined);
+  // a bot account that is not a public key stops the build
+  assert.throws(() => buildAppConfig({ ...manifest, practice: { ...manifest.practice!, botSources: ['not a key'] } }, build), /not a public account key/);
+});

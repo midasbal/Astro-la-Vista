@@ -10,3 +10,4 @@ export * from './settle.ts';
 export * from './createflow.ts';
 export * from './messages.ts';
 export * from './stranger.ts';
+export * from './stranger-ask.ts';

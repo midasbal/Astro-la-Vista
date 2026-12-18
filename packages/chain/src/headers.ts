@@ -1,8 +1,11 @@
 // The security headers of the site, as pure data and pure functions, so that the server (proxy.ts, next.config) and the checker
 // (scripts/check-site.ts) use the very same text. The content security policy has a nonce per request.
 
-/** The only places the page may talk to. Phase 4 adds the API host here. */
-export const CONNECT_ALLOW_LIST: readonly string[] = ['https://soroban-testnet.stellar.org', 'https://friendbot.stellar.org'];
+/**
+ * The only places the page may talk to. Horizon is the test network's public history service: the replay page reads the replay's exit
+ * transactions from it, with plain GET requests, so a visitor can check them (packages/chain/src/replay-check.ts).
+ */
+export const CONNECT_ALLOW_LIST: readonly string[] = ['https://soroban-testnet.stellar.org', 'https://friendbot.stellar.org', 'https://horizon-testnet.stellar.org'];
 
 /** Headers that do not change per request. */
 export const STATIC_HEADERS: ReadonlyArray<{ key: string; value: string }> = [
