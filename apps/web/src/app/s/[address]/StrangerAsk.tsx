@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { StrangerWallet, STRANGER_TEXT, askNetworkAsStranger } from '@astro/wallet';
+import { StrangerWallet, STRANGER_TEXT, askNetworkAsStranger, noAnswer } from '@astro/wallet';
 import type { PoolStatus, StrangerAnswer } from '@astro/wallet';
 import { makeChain, poolRead } from '../../../lib/client.ts';
 import type { StackId } from '../../../lib/client.ts';
@@ -21,7 +21,7 @@ export function StrangerAsk({ address, stack, status, lastExit, reaction }: { ad
       const spec = await StrangerWallet.loadSpec(chain);
       setAnswer(await askNetworkAsStranger(poolRead(chain, stack), address, status, spec));
     } catch (error) {
-      setAnswer({ kind: 'unknown', text: `Unknown. The network could not be asked: ${error instanceof Error ? (error.message.split('\n')[0] ?? 'an error') : 'an error'}. Nothing was sent.` });
+      setAnswer(noAnswer(error instanceof Error ? (error.message.split('\n')[0] ?? 'an error') : 'an error'));
     } finally {
       setAsking(false);
     }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SimulationError } from '@astro/chain';
-import { STRANGER_TEXT, acceptedAnswer, askAsStranger, refusedAnswer } from '../src/stranger-ask.ts';
+import { STRANGER_TEXT, acceptedAnswer, askAsStranger, noAnswer, refusedAnswer } from '../src/stranger-ask.ts';
 import type { AskDeps } from '../src/stranger-ask.ts';
 
 const deps = (over: Partial<AskDeps>): AskDeps => ({ verdict: async () => 0, simulate: async () => ({ fee: 123_456 }), refusalOf: () => undefined, ...over });
@@ -35,16 +35,20 @@ test('refused: the policy accepted a moment ago but refuses in the simulation, a
   assert.match(pool.text, /The policy accepts, but the network refused the whole transaction in its check: HostError: Error\(Contract, #1205\)/);
 });
 
-test('unknown: a network that cannot be asked is unknown, never accepted and never refused', async () => {
+test('no answer: a network that did not answer is neither accepted nor refused, and it is said it may work on a retry', async () => {
   const noVerdict = await askAsStranger(deps({ verdict: async () => { throw new Error('RPC error 503'); } }));
   assert.equal(noVerdict.kind, 'unknown');
-  assert.match(noVerdict.text, /could not be asked: RPC error 503\. Nothing was sent\./);
+  assert.equal(noVerdict.text, 'No answer from the network: RPC error 503. Nothing was sent. Try again in a moment.');
+  assert.equal(noAnswer('x').kind, 'unknown');
+});
+
+test('partly answered: the policy said yes but the whole transaction could not be simulated, and which part answered is said', async () => {
   const noSimulation = await askAsStranger(deps({ simulate: async () => { throw new Error('timeout'); } }));
-  assert.equal(noSimulation.kind, 'unknown');
-  assert.match(noSimulation.text, /the whole transaction could not be simulated: timeout/);
+  assert.equal(noSimulation.kind, 'partial');
+  assert.equal(noSimulation.text, 'Partly answered. The policy accepts this exit, but the network could not simulate the whole transaction: timeout. Nothing was sent.');
 });
 
 test('the words carry no dash and the refusal always ends on the same plain sentence', () => {
-  for (const text of [...Object.values(STRANGER_TEXT), acceptedAnswer(1).text, refusedAnswer('A reason').text]) assert.ok(!/[\u2013\u2014]/.test(text));
+  for (const text of [...Object.values(STRANGER_TEXT), acceptedAnswer(1).text, refusedAnswer('A reason').text, noAnswer('x').text]) assert.ok(!/[\u2013\u2014]/.test(text));
   assert.equal(refusedAnswer('A reason.').text, refusedAnswer('A reason').text);
 });

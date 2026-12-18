@@ -72,6 +72,11 @@ export default function ReplayPage() {
           <h2>Who sent the exits</h2>
           <p>{view.exitsIntro}</p>
           <Grid table={view.exits} />
+          {view.alsoExited ? (
+            <p>
+              <Pieces of={view.alsoExited} />
+            </p>
+          ) : null}
 
           {view.window ? (
             <>

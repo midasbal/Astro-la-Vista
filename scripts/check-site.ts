@@ -68,7 +68,7 @@ export function scriptUrls(body: string, base: string): string[] {
  * Requests, and what each must show: the three pages (the gate twice, to see a fresh nonce), a page that does not exist, and a prefetch
  * request, which once slipped past the proxy. Every one must carry the full set of headers.
  */
-const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string> }> = [
+const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true }> = [
   { path: '/', status: 200 },
   { path: '/gate', status: 200 },
   { path: '/gate', status: 200 },
@@ -83,8 +83,23 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
   // the public status page: a well formed address is served (200), the page reads the chain in the browser
   { path: `/s/C${'A'.repeat(55)}`, status: 200 },
   { path: `/s/C${'A'.repeat(55)}?stack=stack2`, status: 200 },
+  // the board's read: a plain GET that answers 200 with JSON (it reads the chain on our side; a failed reading is said inside the answer, not by a status)
+  { path: '/api/board', status: 200, json: true },
   { path: '/no-such-page', status: 404 },
 ];
+
+/** Problems with a JSON answer of the board: the content type, and a body that is an object with the board's lists. */
+export function jsonProblems(contentType: string | null, body: string): string[] {
+  const problems: string[] = [];
+  if (contentType === null || !/^application\/json/i.test(contentType)) problems.push(`content type ${contentType === null ? 'missing' : `"${contentType}"`}, expected application/json`);
+  try {
+    const parsed = JSON.parse(body) as { stacks?: unknown; problems?: unknown; bot?: unknown };
+    if (typeof parsed !== 'object' || parsed === null || !Array.isArray(parsed.stacks) || !Array.isArray(parsed.problems) || typeof parsed.bot !== 'object') problems.push('the answer is JSON but is not a board (stacks, bot and problems are expected)');
+  } catch {
+    problems.push('the body is not JSON');
+  }
+  return problems;
+}
 
 export async function checkSite(base: string, development: boolean, fetcher: typeof fetch = fetch): Promise<HeaderReport[]> {
   const reports: HeaderReport[] = [];
@@ -96,6 +111,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
     const problems = headerProblems(response.headers, development);
     const body = await response.text();
     if (response.status !== request.status) problems.push(`status ${response.status}, expected ${request.status}`);
+    if (request.json === true) problems.push(...jsonProblems(response.headers.get('content-type'), body));
     const nonce = nonceOf(response.headers.get('content-security-policy') ?? '');
     if (nonce !== undefined) {
       if (nonces.has(nonce)) problems.push('the nonce was used before: it must be fresh for every request');

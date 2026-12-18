@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STATIC_HEADERS, buildCsp } from '@astro/chain';
-import { checkSite, headerProblems, liveBundleReport, markupProblems, scriptUrls } from '../check-site.ts';
+import { checkSite, headerProblems, jsonProblems, liveBundleReport, markupProblems, scriptUrls } from '../check-site.ts';
 
 const good = (nonce: string): Headers => {
   const headers = new Headers(STATIC_HEADERS.map((h) => [h.key, h.value] as [string, string]));
@@ -80,4 +80,30 @@ test('live bundle: fails when no chunk holds the host rule, when localhost sits 
   const tampered = 'function h(l){return"astro-la-vista.vercel.app"===l.hostname?"canonical":"localhost"===l.hostname?"development":"other"}';
   assert.ok((await liveBundleReport(['https://x.test/a.js'], served({ '/a.js': tampered }))).problems.some((p) => p.includes('development rule')));
   assert.ok((await liveBundleReport(['https://x.test/missing.js'], served({}))).problems.some((p) => p.includes('status 404')));
+});
+
+test('the board answer must be JSON with the board lists: a wrong type, a body that is not JSON and a JSON that is not a board are each a problem', () => {
+  const board = JSON.stringify({ stacks: [], bot: { state: 'ok', text: 'x' }, problems: [] });
+  assert.deepEqual(jsonProblems('application/json; charset=utf-8', board), []);
+  assert.match(jsonProblems('text/html', board).join(), /expected application\/json/);
+  assert.match(jsonProblems(null, board).join(), /missing/);
+  assert.match(jsonProblems('application/json', '<html>').join(), /not JSON/);
+  assert.match(jsonProblems('application/json', '{"a":1}').join(), /not a board/);
+  assert.match(jsonProblems('application/json', 'null').join(), /not a board/);
+});
+
+test('the site check asks for /api/board and expects JSON from it', async () => {
+  const seen: string[] = [];
+  let n = 0;
+  const fake = (async (url: URL) => {
+    seen.push(url.pathname);
+    const json = url.pathname === '/api/board';
+    const headers = good(`bm9uY2UtMTIzNDU2Nzg5${n++}`);
+    if (json) headers.set('content-type', 'text/html');
+    return new Response(json ? '{}' : '<html></html>', { status: url.pathname === '/no-such-page' ? 404 : 200, headers });
+  }) as unknown as typeof fetch;
+  const reports = await checkSite('http://x.test/', false, fake);
+  assert.ok(seen.includes('/api/board'));
+  const board = reports.find((r) => r.path === '/api/board');
+  assert.ok(board !== undefined && board.problems.some((p) => p.includes('expected application/json')) && board.problems.some((p) => p.includes('not a board')));
 });

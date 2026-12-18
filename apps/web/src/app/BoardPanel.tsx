@@ -1,14 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { BoardReport, BoardState } from '@astro/chain';
+import type { BoardReport } from '@astro/chain';
 import { txUrl } from '../lib/client.ts';
-
-const WORD: Record<BoardState, string> = { quiet: 'quiet', on: 'ON', unknown: 'unknown', na: 'does not apply' };
 
 /**
  * The live board: what the chain says about each stack's pool right now, from /api/board. Pool-wide conditions only; the two that depend on when
- * a wallet armed are said to be on the wallet's own page. A failed read says "unknown". `framing` is the one sentence the recorded replay gives.
+ * a wallet armed are said to be on the wallet's own page. A reading that does not come back says so, and a record too old or missing says the condition is not judged. `framing` is the one sentence the recorded replay gives.
  */
 export function BoardPanel({ framing }: { framing?: string }) {
   const [report, setReport] = useState<(BoardReport & { readAt?: string }) | 'failed' | undefined>();
@@ -29,9 +27,9 @@ export function BoardPanel({ framing }: { framing?: string }) {
   return (
     <section>
       <h2>Live board</h2>
-      <p>Read from the chain a moment ago, not from a record of ours. Where a reading fails, it says unknown.</p>
+      <p>Read from the chain a moment ago, not from a record of ours. Where a reading does not come back, it says so; where a record is too old or missing, it says the condition is not judged.</p>
       {report === undefined && <p>Reading the chain.</p>}
-      {report === 'failed' && <p>The board: unknown (it could not be reached).</p>}
+      {report === 'failed' && <p>The board: could not be read, the board did not come back. It may read on the next refresh.</p>}
       {report !== undefined && report !== 'failed' && (
         <>
           {report.ledger !== undefined && <p>Read at ledger {report.ledger}.</p>}
@@ -41,7 +39,7 @@ export function BoardPanel({ framing }: { framing?: string }) {
               <ul>
                 {stack.conditions.map((condition) => (
                   <li key={condition.id}>
-                    Alarm {condition.alarm}. {condition.text} ({WORD[condition.state]})
+                    Alarm {condition.alarm}. {condition.text} ({condition.tag})
                   </li>
                 ))}
               </ul>
@@ -58,12 +56,12 @@ export function BoardPanel({ framing }: { framing?: string }) {
           <h3>The exit bot</h3>
           <ul>
             <li>
-              {report.bot.text} ({report.bot.state === 'ok' ? 'fine' : report.bot.state === 'bad' ? 'NOT fine' : 'unknown'})
+              {report.bot.text} ({report.bot.state === 'ok' ? 'fine' : report.bot.state === 'bad' ? 'NOT fine' : 'could not be read'})
             </li>
             {report.armed !== undefined && <li>{report.armed.text}</li>}
           </ul>
           {report.exits === undefined ? (
-            <p>Recent exits: unknown (the events could not be read).</p>
+            <p>Recent exits: could not be read, the events did not come back. They may read on the next refresh.</p>
           ) : (
             <>
               <p>{report.exits.text}</p>

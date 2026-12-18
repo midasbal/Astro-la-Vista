@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Address, StrKey, xdr } from '@stellar/stellar-sdk';
 import type { rpc } from '@stellar/stellar-sdk';
-import { ageText, armedWallets, divergenceFromStatus, exitsFrom, judgeBoardCover, judgeDebt, judgeDivergence, judgePrices, parseEvent, boardPriceText } from '../src/board.ts';
+import { ageText, armedWallets, divergenceFromStatus, exitsFrom, judgeBoardCover, judgeDebt, judgeDivergence, judgePrices, knownWallets, parseEvent, boardPriceText } from '../src/board.ts';
 import type { ParsedEvent } from '../src/board.ts';
 import type { StatusView } from '../src/readers.ts';
 
@@ -147,4 +147,59 @@ test('prices and ages read plainly', () => {
   assert.equal(ageText(310), '5 minutes');
   assert.equal(ageText(7_200), '2 hours');
   assert.equal(ageText(300_000), '3 days');
+});
+
+test('every condition carries a tag that matches its reason: quiet, ON, does not apply, could not be read, or not judged', () => {
+  assert.equal(judgePrices([{ symbol: 'XLM', price: 1n, timestamp: BigInt(NOW) }], NOW).tag, 'quiet');
+  assert.equal(judgePrices([{ symbol: 'XLM' }], NOW).tag, 'ON');
+  assert.equal(judgeBoardCover({ queuedPct: 3_000_000n }).tag, 'ON');
+  assert.equal(judgeDivergence({ symbol: 'XLM', poolPrice: 5n, poolDecimals: 7, referencePrice: 5n, referenceDecimals: 7, room: 1n }).condition.tag, 'quiet');
+  assert.equal(judgeDivergence({ symbol: 'XLM', poolPrice: 5n, poolDecimals: 7, referencePrice: 5n, referenceDecimals: 7, room: -1n }).condition.tag, 'ON');
+  // a reading that did not come back says it may work on a retry
+  const unread = [judgePrices([{ symbol: 'XLM', unreadable: true }], NOW), judgePrices([], NOW), judgeBoardCover(undefined), judgeDebt({ record: undefined, latest: 1, threshold: undefined }), judgeDivergence(undefined).condition];
+  for (const condition of unread) {
+    assert.equal(condition.state, 'unknown');
+    assert.equal(condition.tag, 'could not be read');
+    assert.match(condition.text, /could not be read, .* It may read on the next refresh\.$/);
+  }
+  assert.equal(judgePrices([{ symbol: 'XLM', unreadable: true }], NOW).text, 'Prices: could not be read, the price of XLM did not come back. It may read on the next refresh.');
+  // a record that is too old or missing is not judged, and says why
+  const old = judgeDebt({ record: { ledger: 1, value: 0n, complete: true }, latest: 2_600, threshold: 40n });
+  assert.equal(old.tag, 'not judged');
+  assert.match(old.text, /^Bad debt: not judged, the last record is 2599 ledgers old \(the policy uses a record up to 2520 ledgers old\)\./);
+  assert.equal(judgeDebt({ record: null, latest: 1, threshold: undefined }).tag, 'not judged');
+  const noFeed = judgeDivergence({ symbol: 'XLM', poolPrice: 5n, poolDecimals: 7, referencePrice: null, referenceDecimals: 7, room: null }).condition;
+  assert.equal(noFeed.tag, 'not judged');
+  assert.match(noFeed.text, /not judged, the feed has no fresh price for XLM, so the policy does not compare/);
+});
+
+test('no visible text of a judge says "unknown" or "failed"', () => {
+  const texts = [
+    judgePrices([{ symbol: 'XLM', unreadable: true }], NOW).text, judgePrices([], NOW).text, judgeBoardCover(undefined).text, judgeDebt({ record: undefined, latest: 1, threshold: undefined }).text,
+    judgeDebt({ record: null, latest: 1, threshold: undefined }).text, judgeDivergence(undefined).condition.text, judgeDivergence({ symbol: 'X', poolPrice: null, poolDecimals: 7, referencePrice: null, referenceDecimals: null, room: null }).condition.text,
+  ];
+  for (const text of texts) assert.ok(!/unknown|failed/i.test(text), text);
+});
+
+test('an exit says whose wallet it was when it is one of ours, and an unknown wallet gets no label', () => {
+  const labels = new Map([[WALLET, 'our own check wallet on Stack 2, run 5']]);
+  const [ours, others] = exitsFrom([exit(10, 'a'), { ...exit(5, 'b'), wallet: POLICY }], policies, new Map([['a', BOT]]), new Set([BOT]), labels);
+  assert.equal(ours?.label, 'our own check wallet on Stack 2, run 5');
+  assert.equal(ours?.wallet, WALLET);
+  assert.match(ours?.text ?? '', /Sent by the exit bot\. This was our own check wallet on Stack 2, run 5\.$/);
+  assert.equal(others?.label, undefined);
+  assert.ok(!/This was/.test(others?.text ?? ''));
+  assert.match(others?.text ?? '', /the sender did not come back from the network \(it may read on the next refresh\)\.$/i);
+});
+
+test('roles are read from the replay, the check wallets and the probe wallet, and from nothing else', () => {
+  const replay = { run: 6, wallets: [{ wallet: 'W3', role: 'armed', alarms: [3], supplied: '1', returned: '1', stillInPool: '0', lost: '0', txs: [], address: POLICY }, { wallet: 'U', role: 'unarmed', alarms: [], supplied: '1', returned: '1', stillInPool: '0', lost: '0', txs: [] }] };
+  const known = knownWallets({ replay, checkWallets: [{ stack: 'stack1', wallet: WALLET }, { stack: 'stack2', run: 5, wallet: POLICY2 }], probeWallet: BOT });
+  assert.deepEqual(known, [
+    { address: POLICY, label: "the replay's wallet W3 (run 6)" },
+    { address: WALLET, label: 'our own check wallet on Stack 1' },
+    { address: POLICY2, label: 'our own check wallet on Stack 2, run 5' },
+    { address: BOT, label: 'our own probe wallet' },
+  ]);
+  assert.deepEqual(knownWallets({}), []);
 });

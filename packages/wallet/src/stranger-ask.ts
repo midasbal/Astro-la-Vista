@@ -5,15 +5,19 @@
 // under the exit rule); it never touches the bot's sending path.
 import { Operation } from '@stellar/stellar-sdk';
 import type { contract } from '@stellar/stellar-sdk';
-import { READER_ADDRESS, REQ, SimulationError, buildExit, describeError, describeVerdict, readContextFor, request, verdictOf } from '@astro/chain';
+import { READER_ADDRESS, REQ, SimulationError, buildExit, describeError, describeVerdict, readContextFor, request, stackForPool, verdictOf } from '@astro/chain';
+import type { StackConfig } from '@astro/chain';
 import { INCLUSION_BID, SIGNATURE_LEDGERS, holderOf, hostFunction } from './smart-wallet.ts';
 import { policyRefusal, partsOf } from './pool.ts';
 import type { PoolRead, PoolStatus } from './pool.ts';
 import { StrangerWallet } from './stranger.ts';
 
 export interface StrangerAnswer {
-  /** `accepted`: the network would take it. `refused`: it would not. `nothing`: there is no exit to ask about. `unknown`: it could not be asked. */
-  kind: 'accepted' | 'refused' | 'nothing' | 'unknown';
+  /**
+   * `accepted`: the network would take it. `refused`: it would not. `nothing`: there is no exit to ask about. `unknown`: no answer came back.
+   * `partial`: the policy said yes but the whole transaction could not be simulated.
+   */
+  kind: 'accepted' | 'refused' | 'nothing' | 'unknown' | 'partial';
   text: string;
 }
 
@@ -43,6 +47,9 @@ export const refusedAnswer = (reason: string): StrangerAnswer => ({
   text: `Refused. ${reason.endsWith('.') ? reason : `${reason}.`} Nothing was sent. Anyone who tried now would get the same answer, the bot included.`,
 });
 
+/** The answer when nothing came back from the network. */
+export const noAnswer = (reason: string): StrangerAnswer => ({ kind: 'unknown', text: `No answer from the network: ${reason}. Nothing was sent. Try again in a moment.` });
+
 export interface AskDeps {
   /** The policy's verdict for this exit: 0 accepts. */
   verdict(): Promise<number>;
@@ -52,13 +59,13 @@ export interface AskDeps {
   refusalOf(error: unknown): string | undefined;
 }
 
-/** The logic of the question, with the network behind `deps`. Never throws: a failure to ask is "unknown". */
+/** The logic of the question, with the network behind `deps`. Never throws: no answer is said as "No answer from the network". */
 export async function askAsStranger(deps: AskDeps): Promise<StrangerAnswer> {
   let code: number;
   try {
     code = await deps.verdict();
   } catch (error) {
-    return { kind: 'unknown', text: `Unknown. The network could not be asked: ${describeError(error)}. Nothing was sent.` };
+    return noAnswer(describeError(error));
   }
   if (code !== 0) return refusedAnswer(describeVerdict(code));
   try {
@@ -67,8 +74,26 @@ export async function askAsStranger(deps: AskDeps): Promise<StrangerAnswer> {
     const policy = deps.refusalOf(error);
     if (policy !== undefined) return refusedAnswer(policy);
     if (error instanceof SimulationError) return refusedAnswer(`The policy accepts, but the network refused the whole transaction in its check: ${error.message}`);
-    return { kind: 'unknown', text: `Unknown. The policy accepts, but the whole transaction could not be simulated: ${describeError(error)}. Nothing was sent.` };
+    return { kind: 'partial', text: `Partly answered. The policy accepts this exit, but the network could not simulate the whole transaction: ${describeError(error)}. Nothing was sent.` };
   }
+}
+
+/**
+ * The whole exit of a wallet, simulated from the all-zero address: the network says which authorizations the call needs, the wallet's own is made
+ * (empty signer list, exit rule) and the call is simulated again as the policy enforces it. Resolves with the fee, throws what the network refused with.
+ * `amount` is what to ask to withdraw and `rule` the wallet's exit rule. Nothing is signed or sent.
+ */
+export async function simulateExitAsStranger(env: PoolRead, wallet: string, asset: string, amount: bigint, rule: number, spec: contract.Spec): Promise<{ fee: number }> {
+  const { pool } = partsOf(env.stack);
+  const stranger = await StrangerWallet.open(env.chain, wallet, spec, { checkCode: false });
+  const call = buildExit(wallet, pool, asset, amount);
+  const func = hostFunction(call.contract, call.function, call.args);
+  const recorded = await env.chain.simulateDirect(Operation.invokeHostFunction({ func, auth: [] }), READER_ADDRESS);
+  const entries = 'result' in recorded && recorded.result ? recorded.result.auth : [];
+  const until = (await env.chain.latestLedger()) + SIGNATURE_LEDGERS;
+  const auth = await Promise.all(entries.map((entry) => (holderOf(entry) === wallet ? stranger.authorize(entry, rule, until) : entry)));
+  const enforced = await env.chain.simulateDirect(Operation.invokeHostFunction({ func, auth }), READER_ADDRESS);
+  return { fee: Number(enforced.minResourceFee) + INCLUSION_BID };
 }
 
 /** The question for a wallet on a pool, answered by the real network. `spec` is `StrangerWallet.loadSpec(chain)`. */
@@ -76,23 +101,15 @@ export async function askNetworkAsStranger(env: PoolRead, wallet: string, status
   if (status.armed === undefined) return { kind: 'nothing', text: STRANGER_TEXT.notArmed };
   const amount = status.position?.canWithdraw ?? 0n;
   if (amount <= 0n) return { kind: 'nothing', text: STRANGER_TEXT.noPosition };
-  const { pool, policy } = partsOf(env.stack);
+  // the wallet's own pool: a wallet on another run of Stack 2 than the default is asked on that run's pool, as the status was read there
+  const runPool = status.run === undefined ? undefined : env.stack.runs?.find((r) => r.run === status.run)?.pool;
+  const own: PoolRead = runPool === undefined || runPool === env.stack.pool ? env : { ...env, stack: stackForPool(env.stack, runPool) as StackConfig };
+  const { pool, policy } = partsOf(own.stack);
   const rule = status.armed.rule;
-  const ctx = readContextFor(env.chain, env.stack, env.viewer ?? READER_ADDRESS);
+  const ctx = readContextFor(own.chain, own.stack, own.viewer ?? READER_ADDRESS);
   return askAsStranger({
     verdict: () => verdictOf(ctx, wallet, rule, pool, [request(REQ.withdraw, status.asset, amount)]),
-    simulate: async () => {
-      const stranger = await StrangerWallet.open(env.chain, wallet, spec, { checkCode: false });
-      const call = buildExit(wallet, pool, status.asset, amount);
-      const func = hostFunction(call.contract, call.function, call.args);
-      // first the network says which authorizations the call needs, then the wallet's own is made (empty signer list, exit rule) and the call is simulated again as the policy enforces it
-      const recorded = await env.chain.simulateDirect(Operation.invokeHostFunction({ func, auth: [] }), READER_ADDRESS);
-      const entries = 'result' in recorded && recorded.result ? recorded.result.auth : [];
-      const until = (await env.chain.latestLedger()) + SIGNATURE_LEDGERS;
-      const auth = await Promise.all(entries.map((entry) => (holderOf(entry) === wallet ? stranger.authorize(entry, rule, until) : entry)));
-      const enforced = await env.chain.simulateDirect(Operation.invokeHostFunction({ func, auth }), READER_ADDRESS);
-      return { fee: Number(enforced.minResourceFee) + INCLUSION_BID };
-    },
+    simulate: () => simulateExitAsStranger(own, wallet, status.asset, amount, rule, spec),
     refusalOf: (error) => policyRefusal(error, policy),
   });
 }

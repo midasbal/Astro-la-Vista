@@ -157,7 +157,9 @@ export function replayFraming(replay: PublicReplay): string | undefined {
   const last = Math.max(...botExits.map((exit) => exit.ledger as number));
   const before = window.acceptedLedger - last;
   const who = botExits.length === 1 ? 'the armed wallet' : botExits.length === 2 ? 'both armed wallets' : `all ${botExits.length} armed wallets`;
-  return `In the recorded rescue, the pool accepted the manipulated price for ${ledgersText(window.ledgers)} (about ${window.seconds} seconds) before the attacker could borrow, and the bot had ${who} out ${ledgersText(before)} before the pool accepted that price.`;
+  // a gap this short is too fast for anyone to act by hand; a longer one is not claimed to be
+  const byHand = window.ledgers <= 2 ? ', too fast for anyone to withdraw by hand' : '';
+  return `In the recorded rescue, the attacker borrowed ${ledgersText(window.ledgers)} (about ${window.seconds} seconds) after the pool accepted the manipulated price${byHand}. The bot had ${who} out ${ledgersText(before)} before the pool accepted that price.`;
 }
 
 /**

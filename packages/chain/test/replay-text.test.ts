@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PUBLISHED_FIELDS, isPublicReplay } from '../src/replay-record.ts';
 import type { PublicReplay } from '../src/replay-record.ts';
-import { FIELD_PHRASES, GROUPS, apartText, buildReplayView, clockText, dateText, durationText, floatUnitsText, lostText, percentText, stepFacts, unitsText, viewText } from '../src/replay-text.ts';
+import { CHECK_WALLET_EXIT, FIELD_PHRASES, GROUPS, apartText, buildReplayView, clockText, dateText, durationText, floatUnitsText, lostText, percentText, stepFacts, txHref, unitsText, viewText } from '../src/replay-text.ts';
 
 const published = JSON.parse(readFileSync(new URL('../../../apps/web/src/replay/published.json', import.meta.url), 'utf8')) as unknown;
 const data = published as PublicReplay;
@@ -133,4 +133,19 @@ test('the divergence reads naturally with the refill step label', () => {
   assert.match(text, /parted, at the step "The filler tries to put the backstop tokens it drew back into our pool's backstop, so that the keeper could observe alarm 7"\./);
   assert.match(text, /Blend refused it/);
   assert.match(text, /The closing steps still ran after it/);
+});
+
+test('the exit of our own check wallet is explained on the page, only for the record it belongs to', () => {
+  const view = buildReplayView(data);
+  const text = (view.alsoExited ?? []).map((p) => (typeof p === 'string' ? p : p.text)).join('');
+  assert.match(text, /^The bot also exited our own check wallet on run 5 of this stack, at ledger 6311538, the same ledger as the first exit in the table \(transaction ecfc18\.\.\.52b0\)/);
+  assert.match(text, /It is not in the table because the table lists only the wallets of this run\. Both runs read one price feed, so the first false alarm set alarm 3 on that wallet too, and the bot exited it as well\.$/);
+  const link = (view.alsoExited ?? []).find((p) => typeof p !== 'string');
+  assert.equal(typeof link === 'object' && link.href, txHref(CHECK_WALLET_EXIT.tx));
+  assert.ok(viewText(view).some((line) => line.includes('also exited our own check wallet') || line.startsWith('The bot also exited')));
+  // the ledger it names is the ledger of an exit in the record, so the sentence cannot outlive a different record
+  assert.ok(data.exits.some((e) => e.by === 'bot' && e.ledger === CHECK_WALLET_EXIT.ledger));
+  assert.equal(buildReplayView({ ...data, run: 7 }).alsoExited, undefined);
+  assert.equal(buildReplayView({ ...data, exits: data.exits.filter((e) => e.ledger !== CHECK_WALLET_EXIT.ledger) }).alsoExited, undefined);
+  assert.ok(!/[\u2013\u2014]/.test(text));
 });

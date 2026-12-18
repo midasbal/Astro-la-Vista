@@ -188,6 +188,8 @@ export interface ReplayView {
   divergence?: Para;
   exitsIntro: string;
   exits: Table;
+  /** One sentence about an exit the table leaves out (see `CHECK_WALLET_EXIT`), when it applies to this record. */
+  alsoExited?: Para;
   window?: string;
   wallets: Table;
   groups: GroupView[];
@@ -201,6 +203,12 @@ const SENDER: Record<PublicExit['by'], string> = {
   other: 'another account',
   unknown: 'not found (the position was already gone)',
 };
+/**
+ * An exit that happened during run 6 and is not in its published record, because the record lists the wallets of the run only: the bot also exited our
+ * own check wallet on run 5 of the same stack, at the ledger of the first false alarm (read on the chain, notes/55). The two runs read one price feed.
+ */
+export const CHECK_WALLET_EXIT = { run: 6, ledger: 6311538, tx: 'ecfc1846b2999eb352f847102149bf4365bfe088ebd92c8d29f73ed0542152b0' } as const;
+
 const linkTx = (hash: string): Piece => ({ text: shortId(hash), href: txHref(hash) });
 
 /** Lost, as a person reads it: never negative, and a small gain is said as a gain. */
@@ -301,6 +309,15 @@ export function buildReplayView(data: PublicReplay): ReplayView {
     ? `From the ledger where the new price was accepted (${data.window.acceptedLedger}) to the attacker's borrow (${data.window.borrowLedger}) there ${data.window.ledgers === 1 ? 'was' : 'were'} ${ledgersText(data.window.ledgers)}, about ${plural(data.window.seconds, 'second')}. A wallet that is armed must be out before the borrow; a wallet that is not armed has no one to send its exit.`
     : undefined;
 
+  const alsoExited: Para | undefined =
+    data.run === CHECK_WALLET_EXIT.run && data.exits.some((e) => e.by === 'bot' && e.ledger === CHECK_WALLET_EXIT.ledger)
+      ? [
+          `The bot also exited our own check wallet on run 5 of this stack, at ledger ${CHECK_WALLET_EXIT.ledger}, the same ledger as the first exit in the table (transaction `,
+          linkTx(CHECK_WALLET_EXIT.tx),
+          '). It is not in the table because the table lists only the wallets of this run. Both runs read one price feed, so the first false alarm set alarm 3 on that wallet too, and the bot exited it as well.',
+        ]
+      : undefined;
+
   return {
     about: [
       'A staged rerun of the pattern behind the February lending-pool losses, on a practice pool of our own with our own tokens and our own small market, on the test network only. It shows the order of events and what the exit rule did in them. It does not show that depositors in any other pool would have been saved.',
@@ -310,6 +327,7 @@ export function buildReplayView(data: PublicReplay): ReplayView {
     ...(divergence ? { divergence } : {}),
     exitsIntro: `${botExits === strangerExits ? `All ${strangerExits}` : `${botExits} of ${strangerExits}`} exits of armed wallets were sent by the bot that serves this site. The script only waited, and sent an exit itself only if the bot had not within a few ledgers.`,
     exits,
+    ...(alsoExited ? { alsoExited } : {}),
     ...(sentence ? { window: sentence } : {}),
     wallets,
     groups,
@@ -340,6 +358,7 @@ export function viewText(view: ReplayView): string[] {
   for (const table of [view.exits, view.wallets]) {
     table.head.forEach((h) => out.push(h));
     table.rows.forEach((row) => row.forEach(piece));
+    if (table === view.exits) view.alsoExited?.forEach(piece);
   }
   if (view.window) out.push(view.window);
   for (const group of view.groups) {

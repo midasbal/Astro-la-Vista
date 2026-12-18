@@ -110,9 +110,10 @@ test('the fetcher asks Horizon for one transaction by a well formed hash and for
 
 test('the framing sentence is made from the replay record, not written in', () => {
   const sentence = replayFraming(replay)!;
-  assert.equal(sentence, 'In the recorded rescue, the pool accepted the manipulated price for 1 ledger (about 5 seconds) before the attacker could borrow, and the bot had both armed wallets out 11 ledgers before the pool accepted that price.');
+  assert.equal(sentence, 'In the recorded rescue, the attacker borrowed 1 ledger (about 5 seconds) after the pool accepted the manipulated price, too fast for anyone to withdraw by hand. The bot had both armed wallets out 11 ledgers before the pool accepted that price.');
   const other = replayFraming({ ...replay, window: { acceptedLedger: replay.window!.acceptedLedger + 4, borrowLedger: replay.window!.borrowLedger + 6, ledgers: 2, seconds: 10 } })!;
-  assert.match(other, /for 2 ledgers \(about 10 seconds\)/);
+  assert.match(other, /borrowed 2 ledgers \(about 10 seconds\) after the pool accepted the manipulated price, too fast/);
+  assert.doesNotMatch(replayFraming({ ...replay, window: { acceptedLedger: replay.window!.acceptedLedger, borrowLedger: replay.window!.acceptedLedger + 5, ledgers: 5, seconds: 25 } })!, /by hand/);
   assert.match(other, /out 15 ledgers before/);
   const { window: _window, ...without } = replay;
   assert.equal(replayFraming(without as PublicReplay), undefined);

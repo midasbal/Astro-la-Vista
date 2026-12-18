@@ -1,9 +1,10 @@
 // The live board on the home page: what the chain says about each stack right now, read with no key and no wallet of a visitor. The judges
 // here are pure (numbers in, one plain line out) so they can be tested; the readers below them only fetch the numbers. Every number is read
-// from the chain; a reading that fails is "unknown", never a guess, and a condition that depends on one wallet (alarm 4, alarm 7, and the
+// from the chain; a reading that does not come back is said as "could not be read", a record too old or missing as "not judged", never a guess, and a condition that depends on one wallet (alarm 4, alarm 7, and the
 // halving of the cover since arming) is not judged here at all: it is shown per wallet on that wallet's status page.
 import { TransactionBuilder, scValToNative, xdr } from '@stellar/stellar-sdk';
 import type { rpc } from '@stellar/stellar-sdk';
+import type { PublicReplay } from './replay-record.ts';
 import type { Chain } from './chain.ts';
 import { READER_ADDRESS } from './chain.ts';
 import { describeError, readTwice } from './errors.ts';
@@ -20,13 +21,22 @@ import type { StackConfig } from './stack.ts';
 /** `quiet`: the condition is not met. `on`: it is met. `unknown`: it could not be read. `na`: it does not apply to this stack. */
 export type BoardState = 'quiet' | 'on' | 'unknown' | 'na';
 
+/** The short tag shown after a condition: what the state means, in words that match the reason. */
+export type BoardTag = 'quiet' | 'ON' | 'does not apply' | 'could not be read' | 'not judged';
+
 export interface BoardCondition {
   id: 'price' | 'cover' | 'debt' | 'diverged';
   /** The alarm this condition belongs to. */
   alarm: number;
   state: BoardState;
+  /** `could not be read`: the reading did not come back (it may work on a retry). `not judged`: the record is too old or missing, so the condition is not judged. */
+  tag: BoardTag;
   text: string;
 }
+
+const RETRY = 'It may read on the next refresh.';
+const unread = (base: { id: BoardCondition['id']; alarm: number }, what: string, why: string): BoardCondition => ({ ...base, state: 'unknown', tag: 'could not be read', text: `${what}: could not be read, ${why} ${RETRY}` });
+const unjudged = (base: { id: BoardCondition['id']; alarm: number }, what: string, why: string): BoardCondition => ({ ...base, state: 'unknown', tag: 'not judged', text: `${what}: not judged, ${why}` });
 
 /** The pool's price beside the independent one, as plain strings for the page. */
 export interface BoardReflector {
@@ -48,6 +58,9 @@ export interface BoardStackReport {
 
 export interface BoardExit {
   stack: StackConfig['id'];
+  wallet: string;
+  /** Whose wallet it was, when it is one of ours with a role in the committed configuration or the published replay; absent for any other wallet. */
+  label?: string;
   ledger: number;
   alarm: number;
   tx?: string;
@@ -106,7 +119,7 @@ export interface PriceReading {
 /** Alarm 3's condition for the pool as a whole: does every reserve have a usable price? `nowSeconds` is the time the readings are judged at. */
 export function judgePrices(readings: readonly PriceReading[], nowSeconds: number): BoardCondition {
   const base = { id: 'price', alarm: 3 } as const;
-  if (readings.length === 0) return { ...base, state: 'unknown', text: 'Prices: no reserve of this pool could be read.' };
+  if (readings.length === 0) return unread(base, 'Prices', 'no reserve of this pool came back.');
   const missing: string[] = [];
   const stale: string[] = [];
   const unreadable: string[] = [];
@@ -124,21 +137,21 @@ export function judgePrices(readings: readonly PriceReading[], nowSeconds: numbe
     if (age > BOARD_LIMITS.priceMaxAgeSeconds || -age > BOARD_LIMITS.priceMaxAheadSeconds) stale.push(reading.symbol);
     else oldest = Math.max(oldest, age);
   }
-  if (missing.length > 0) return { ...base, state: 'on', text: `Prices: the pool has no price for ${missing.join(', ')}. That is the condition behind alarm 3.` };
-  if (stale.length > 0) return { ...base, state: 'on', text: `Prices: the price of ${stale.join(', ')} is more than a day old, or stamped ahead of the ledger. The policy counts that as no price (alarm 3).` };
-  if (unreadable.length > 0) return { ...base, state: 'unknown', text: `Prices: unknown, the price of ${unreadable.join(', ')} could not be read.` };
-  return { ...base, state: 'quiet', text: `Prices: every reserve has a current price (the oldest is ${ageText(oldest)} old).` };
+  if (missing.length > 0) return { ...base, state: 'on', tag: 'ON', text: `Prices: the pool has no price for ${missing.join(', ')}. That is the condition behind alarm 3.` };
+  if (stale.length > 0) return { ...base, state: 'on', tag: 'ON', text: `Prices: the price of ${stale.join(', ')} is more than a day old, or stamped ahead of the ledger. The policy counts that as no price (alarm 3).` };
+  if (unreadable.length > 0) return unread(base, 'Prices', `the price of ${unreadable.join(', ')} did not come back.`);
+  return { ...base, state: 'quiet', tag: 'quiet', text: `Prices: every reserve has a current price (the oldest is ${ageText(oldest)} old).` };
 }
 
 /** Alarm 2's pool-wide part: the share of the backstop's cover queued to leave. The halving of the cover since a wallet armed is per wallet. */
 export function judgeBoardCover(cover: { queuedPct: bigint; queueLimit?: bigint } | undefined): BoardCondition {
   const base = { id: 'cover', alarm: 2 } as const;
-  if (cover === undefined) return { ...base, state: 'unknown', text: 'Backstop cover: unknown, it could not be read.' };
+  if (cover === undefined) return unread(base, 'Backstop cover', 'the reading did not come back.');
   const limit = cover.queueLimit ?? BOARD_LIMITS.queueLimit;
   const line = `${percentOf(cover.queuedPct)} of the backstop cover is queued to leave (alarm 2 at ${percentOf(limit)}).`;
   return cover.queuedPct >= limit
-    ? { ...base, state: 'on', text: `Backstop cover: ${line} Whether the cover has halved since a wallet armed is shown on that wallet's page.` }
-    : { ...base, state: 'quiet', text: `Backstop cover: ${line}` };
+    ? { ...base, state: 'on', tag: 'ON', text: `Backstop cover: ${line} Whether the cover has halved since a wallet armed is shown on that wallet's page.` }
+    : { ...base, state: 'quiet', tag: 'quiet', text: `Backstop cover: ${line}` };
 }
 
 /**
@@ -151,13 +164,14 @@ export function judgeDebt(input: { record: { ledger: number; value: bigint; comp
   const line = input.warningLine ?? WARNING_LINE;
   const size =
     input.threshold === undefined ? '' : input.threshold >= line ? " The backstop is above alarm 6's warning line." : " The backstop is below alarm 6's warning line, so a small amount of bad debt would be enough to matter.";
-  if (input.record === undefined || input.record === null) return { ...base, state: 'unknown', text: `Bad debt: unknown, the observer has no record of this pool's debt.${size}` };
+  if (input.record === undefined) return unread(base, 'Bad debt', `the observer's record of this pool's debt did not come back.${size}`);
+  if (input.record === null) return unjudged(base, 'Bad debt', `the observer has no record of this pool's debt.${size}`);
   const age = input.latest - input.record.ledger;
   if (!(age <= BOARD_LIMITS.badDebtMaxAgeLedgers)) {
-    return { ...base, state: 'unknown', text: `Bad debt: unknown, the last record is ${ledgersText(Math.max(0, age))} old (the policy uses a record up to ${BOARD_LIMITS.badDebtMaxAgeLedgers} ledgers old).${size}` };
+    return unjudged(base, 'Bad debt', `the last record is ${ledgersText(Math.max(0, age))} old (the policy uses a record up to ${BOARD_LIMITS.badDebtMaxAgeLedgers} ledgers old).${size}`);
   }
-  if (input.record.value > 0n) return { ...base, state: 'on', text: `Bad debt: the observer recorded bad debt ${ledgersText(age)} ago.${input.record.complete ? '' : ' The record may be a lower bound.'}${size}` };
-  return { ...base, state: 'quiet', text: `Bad debt: none in the observer's record from ${ledgersText(age)} ago.${size}` };
+  if (input.record.value > 0n) return { ...base, state: 'on', tag: 'ON', text: `Bad debt: the observer recorded bad debt ${ledgersText(age)} ago.${input.record.complete ? '' : ' The record may be a lower bound.'}${size}` };
+  return { ...base, state: 'quiet', tag: 'quiet', text: `Bad debt: none in the observer's record from ${ledgersText(age)} ago.${size}` };
 }
 
 export interface DivergenceInput {
@@ -173,9 +187,9 @@ export interface DivergenceInput {
 /** Alarm 5's pool-wide part: the pool's price against the independent feed. Which side of a wallet's own line it is on depends on the wallet's level. */
 export function judgeDivergence(input: DivergenceInput | undefined): { condition: BoardCondition; reflector?: Omit<BoardReflector, 'feed'> } {
   const base = { id: 'diverged', alarm: 5 } as const;
-  if (input === undefined) return { condition: { ...base, state: 'unknown', text: 'Pool price against the independent feed: unknown, it could not be read.' } };
+  if (input === undefined) return { condition: unread(base, 'Pool price against the independent feed', 'the reading did not come back.') };
   if (input.poolPrice === null || input.referencePrice === null || input.referenceDecimals === null || input.room === null) {
-    return { condition: { ...base, state: 'unknown', text: `Pool price against the independent feed: unknown, ${input.referencePrice === null ? 'the feed has no fresh price for ' + input.symbol : 'the policy could not compare the two for ' + input.symbol}.` } };
+    return { condition: unjudged(base, 'Pool price against the independent feed', `${input.referencePrice === null ? 'the feed has no fresh price for ' + input.symbol + ', so the policy does not compare' : 'the policy could not compare the two for ' + input.symbol}.`) };
   }
   const reference = (input.referencePrice * 10n ** BigInt(input.poolDecimals)) / 10n ** BigInt(input.referenceDecimals);
   const bps = reference === 0n ? 0 : Number(((input.poolPrice - reference) * 10_000n) / reference);
@@ -184,8 +198,8 @@ export function judgeDivergence(input: DivergenceInput | undefined): { condition
   const lines = `the pool's ${input.symbol} price is ${reflector.apart} the independent feed's.`;
   const note = ' A wallet\'s alarm 5 line is 11.7 percent above the feed at the Cautious level and 23.5 percent at Standard.';
   return input.room < 0n
-    ? { condition: { ...base, state: 'on', text: `Pool price against the independent feed: ${lines} That is past the highest price the feed supports (alarm 5 for the widest line).${note}` }, reflector }
-    : { condition: { ...base, state: 'quiet', text: `Pool price against the independent feed: ${lines}${note}` }, reflector };
+    ? { condition: { ...base, state: 'on', tag: 'ON', text: `Pool price against the independent feed: ${lines} That is past the highest price the feed supports (alarm 5 for the widest line).${note}` }, reflector }
+    : { condition: { ...base, state: 'quiet', tag: 'quiet', text: `Pool price against the independent feed: ${lines}${note}` }, reflector };
 }
 
 /** What the policy's status says about an asset's independent feed (the fields exist on the chain's view; the shared type does not name them). */
@@ -235,7 +249,13 @@ export function parseEvent(event: rpc.Api.EventResponse): ParsedEvent | undefine
 export const BOARD_MAX_EXITS = 8;
 
 /** The exits, newest first, from events and a map of which sender each transaction had. A pure function of its inputs. */
-export function exitsFrom(events: readonly ParsedEvent[], stackOfPolicy: ReadonlyMap<string, StackConfig['id']>, senders: ReadonlyMap<string, string | undefined>, botSources: ReadonlySet<string>): BoardExit[] {
+export function exitsFrom(
+  events: readonly ParsedEvent[],
+  stackOfPolicy: ReadonlyMap<string, StackConfig['id']>,
+  senders: ReadonlyMap<string, string | undefined>,
+  botSources: ReadonlySet<string>,
+  labels: ReadonlyMap<string, string> = new Map(),
+): BoardExit[] {
   return events
     .filter((event) => event.kind === 'exit' && event.rule > 0 && stackOfPolicy.has(event.policy))
     .sort((a, b) => b.ledger - a.ledger)
@@ -243,14 +263,17 @@ export function exitsFrom(events: readonly ParsedEvent[], stackOfPolicy: Readonl
     .map((event) => {
       const sender = event.txHash === undefined ? undefined : senders.get(event.txHash);
       const by = sender === undefined ? 'unknown' : botSources.has(sender) ? 'bot' : 'other';
-      const who = by === 'bot' ? 'sent by the exit bot' : by === 'other' ? "sent by an account that is not one of the bot's paying accounts" : 'the sender could not be read';
+      const who = by === 'bot' ? 'sent by the exit bot' : by === 'other' ? "sent by an account that is not one of the bot's paying accounts" : 'the sender did not come back from the network (it may read on the next refresh)';
+      const label = labels.get(event.wallet);
       return {
         stack: stackOfPolicy.get(event.policy) as StackConfig['id'],
+        wallet: event.wallet,
+        ...(label !== undefined ? { label } : {}),
         ledger: event.ledger,
         alarm: event.reason,
         ...(event.txHash !== undefined ? { tx: event.txHash } : {}),
         by,
-        text: `${exitCauseText(event.ledger, event.reason)} ${who[0]?.toUpperCase()}${who.slice(1)}.`,
+        text: `${exitCauseText(event.ledger, event.reason)} ${who[0]?.toUpperCase()}${who.slice(1)}.${label !== undefined ? ` This was ${label}.` : ''}`,
       } satisfies BoardExit;
     });
 }
@@ -266,6 +289,8 @@ export interface BoardOptions {
   checkWallets: readonly { stack: StackConfig['id']; wallet: string; rule: number }[];
   /** The bot's paying accounts, public keys. */
   botSources: readonly string[];
+  /** Wallets of ours with a known role (see `knownWallets`): an exit of one of them says whose it was. Any other wallet gets no label. */
+  known?: readonly { address: string; label: string }[];
   /** The time the readings are judged at, in seconds. Default: now. */
   nowSeconds?: number;
 }
@@ -330,12 +355,12 @@ async function readStack(chain: Chain, stack: StackConfig, options: BoardOptions
     const status = await again(() => statusOf(ctx, check.wallet, check.rule), "the policy's reading for our check wallet");
     const found = divergenceFromStatus(status, symbolOf);
     if (found === 'none') {
-      report.conditions.push({ id: 'diverged', alarm: 5, state: 'na', text: `Pool price against the independent feed: no independent feed lists this stack's assets, so alarm 5 does not apply here (read on our own armed check wallet).` });
+      report.conditions.push({ id: 'diverged', alarm: 5, state: 'na', tag: 'does not apply', text: `Pool price against the independent feed: no independent feed lists this stack's assets, so alarm 5 does not apply here (read on our own armed check wallet).` });
     } else {
       const judged = judgeDivergence(found);
       report.conditions.push(judged.condition);
       if (judged.reflector !== undefined) {
-        report.reflector = { feed: `Reflector's testnet Stellar DEX price feed (contract ${(status.assets as WithReference[]).find((a) => a.reference)?.reference ?? 'unknown'}), asset ${found.symbol}`, ...judged.reflector };
+        report.reflector = { feed: `Reflector's testnet Stellar DEX price feed (contract ${(status.assets as WithReference[]).find((a) => a.reference)?.reference ?? 'not named'}), asset ${found.symbol}`, ...judged.reflector };
       }
     }
   } catch (error) {
@@ -357,14 +382,14 @@ export async function senderOf(chain: Chain, hash: string): Promise<string | und
   }
 }
 
-/** The whole board. Never throws: each failed read becomes "unknown" for what it feeds, and a line in `problems`. */
+/** The whole board. Never throws: each failed read is said as "could not be read" (or "not judged") for what it feeds, and a line in `problems`. */
 export async function readBoard(chain: Chain, stacks: readonly StackConfig[], options: BoardOptions): Promise<BoardReport> {
   const problems: string[] = [];
   let latest: number;
   try {
     latest = await again(() => chain.latestLedger(), 'the latest ledger');
   } catch (error) {
-    return { stacks: [], bot: { state: 'unknown', text: 'Exit bot: unknown, the network could not be read.' }, problems: [describeError(error)] };
+    return { stacks: [], bot: { state: 'unknown', text: `Exit bot: could not be read, the network did not answer. ${RETRY}` }, problems: [describeError(error)] };
   }
   const reports = await Promise.all(stacks.map((stack) => readStack(chain, stack, options, latest, problems)));
 
@@ -376,7 +401,7 @@ export async function readBoard(chain: Chain, stacks: readonly StackConfig[], op
       ? { state: 'ok', text: `Exit bot: it last looked ${ledgersText(Math.max(0, latest - (ledger as number)))} ago (it records a look about every 5 minutes; more than ${HEALTH_LIMITS.livenessLedgers} ledgers would mean it is not running).` }
       : { state: 'bad', text: `Exit bot: ${verdict.reason}.` };
   } catch (error) {
-    bot = { state: 'unknown', text: `Exit bot: unknown, ${describeError(error)}` };
+    bot = { state: 'unknown', text: `Exit bot: could not be read, ${describeError(error)}. ${RETRY}` };
   }
 
   const stackOfPolicy = new Map<string, StackConfig['id']>();
@@ -397,7 +422,7 @@ export async function readBoard(chain: Chain, stacks: readonly StackConfig[], op
       const senders = new Map<string, string | undefined>();
       await Promise.all(wanted.flatMap((event) => (event.txHash === undefined ? [] : [senderOf(chain, event.txHash).then((who) => void senders.set(event.txHash as string, who))])));
       const botSources = new Set(options.botSources);
-      const items = exitsFrom(parsed, stackOfPolicy, senders, botSources);
+      const items = exitsFrom(parsed, stackOfPolicy, senders, botSources, new Map((options.known ?? []).map((k) => [k.address, k.label])));
       out.exits = { items, text: items.length === 0 ? `No exit ${window}.` : `Exits ${window} that this node still holds, newest first.` };
       const wallets = armedWallets(parsed, stackOfPolicy);
       out.armed = { wallets, text: `${wallets} ${wallets === 1 ? 'wallet' : 'wallets'} armed ${window} (counted from the arming events the node still holds; some may have disarmed or exited since).` };
@@ -405,5 +430,22 @@ export async function readBoard(chain: Chain, stacks: readonly StackConfig[], op
       problems.push(describeError(error));
     }
   }
+  return out;
+}
+
+/** The roles of our own wallets, read from the committed configuration and the published replay (never from a list of hashes written by hand). */
+export function knownWallets(input: {
+  replay?: Pick<PublicReplay, 'run' | 'wallets'>;
+  checkWallets?: readonly { stack: StackConfig['id']; run?: number; wallet: string }[];
+  probeWallet?: string;
+}): { address: string; label: string }[] {
+  const out: { address: string; label: string }[] = [];
+  for (const wallet of input.replay?.wallets ?? []) {
+    if (wallet.address !== undefined) out.push({ address: wallet.address, label: `the replay's wallet ${wallet.wallet.toUpperCase()} (run ${input.replay?.run})` });
+  }
+  for (const check of input.checkWallets ?? []) {
+    out.push({ address: check.wallet, label: `our own check wallet on ${check.stack === 'stack1' ? 'Stack 1' : `Stack 2${check.run !== undefined ? `, run ${check.run}` : ''}`}` });
+  }
+  if (input.probeWallet !== undefined) out.push({ address: input.probeWallet, label: 'our own probe wallet' });
   return out;
 }
