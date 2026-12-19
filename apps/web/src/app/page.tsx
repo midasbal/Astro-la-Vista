@@ -4,8 +4,10 @@ import { HostPanel } from './HostPanel.tsx';
 import { isPublicReplay } from '@astro/chain/replay';
 import { replayFraming } from '@astro/chain/replay-check';
 import { Landing } from '../components/Landing.tsx';
+import { ReplayStory } from '../components/ReplayStory.tsx';
 import { HERO } from '../landing/copy.ts';
 import { revealCopy, windowFacts } from '../landing/facts.ts';
+import { buildStory } from '../landing/story.ts';
 import { appConfig } from '../lib/config.ts';
 import published from '../replay/published.json';
 import './landing.css';
@@ -18,9 +20,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   const replay = isPublicReplay(data) ? data : undefined;
   const framing = replay !== undefined ? replayFraming(replay) : undefined;
   const facts = replay !== undefined ? windowFacts(replay) : undefined;
+  const story = replay !== undefined ? buildStory(replay) : undefined;
   return (
     <main className="landing">
       <Landing reveal={facts !== undefined ? revealCopy(facts) : undefined} debug={debug} />
+      {story !== undefined && <ReplayStory story={story} />}
       <div className="home-rest">
         <div className="home-rest-inner">
           <HostPanel />

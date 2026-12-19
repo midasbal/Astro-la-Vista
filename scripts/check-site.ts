@@ -4,7 +4,11 @@
 //
 // Usage: node scripts/check-site.ts <url> [--development]
 //   --development  expect the policy a `next dev` server serves (eval allowed, no upgrade of insecure requests)
+import { readFileSync } from 'node:fs';
+import { isPublicReplay } from '@astro/chain/replay';
 import { HERO } from '../apps/web/src/landing/copy.ts';
+import { buildStory } from '../apps/web/src/landing/story.ts';
+import type { Story } from '../apps/web/src/landing/story.ts';
 import { cspProblems, nonceOf, STATIC_HEADERS } from '@astro/chain';
 import { bundleProblems, clientProblems, hostRuleVerdict } from './check-bundle.ts';
 
@@ -128,6 +132,59 @@ export function landingProblems(body: string, debug = false): string[] {
   return problems;
 }
 
+/** The committed replay record, the one the home page is built from. */
+function publishedReplay() {
+  const data: unknown = JSON.parse(readFileSync(new URL('../apps/web/src/replay/published.json', import.meta.url), 'utf8'));
+  return isPublicReplay(data) ? data : undefined;
+}
+
+function storyOfRecord(): Story | undefined {
+  const replay = publishedReplay();
+  return replay === undefined ? undefined : buildStory(replay);
+}
+
+/**
+ * The landing's replay section as the server sends it: six steps as an ordered list of real text, in order, each with the title and sentences the record
+ * gives (landing/story.ts), the section in its plain state (the pinned scroll is switched on only by script), the drawing hidden from screen readers, no
+ * style attribute inside it, and the two links at the end (our /replay page and a Horizon transaction on the test network).
+ */
+export function storyProblems(body: string, story: Story | undefined): string[] {
+  if (story === undefined) return ['the committed record gives no story, so there is nothing to check the page against'];
+  const problems: string[] = [];
+  const text = (html: string): string =>
+    html
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&#x27;|&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const section = /<section\b[^>]*class="story"[\s\S]*?<\/section>/.exec(body);
+  if (section === null) return ['the home page has no replay section'];
+  const html = section[0];
+  if (!/id="replay-scene"[^>]*data-replay="off"/.test(html)) problems.push('the replay section is not in its plain state (data-replay="off") in the served page');
+  const list = /<ol\b[^>]*class="story-steps"[^>]*>([\s\S]*?)<\/ol>/.exec(html);
+  const items = list === null ? [] : [...(list[1] ?? '').matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)];
+  if (items.length !== story.steps.length) problems.push(`the replay section has ${items.length} steps, expected ${story.steps.length}`);
+  story.steps.forEach((step, i) => {
+    const item = items[i]?.[1] ?? '';
+    const title = /<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(item);
+    if (text(title?.[1] ?? '') !== step.title) problems.push(`step ${i + 1} is titled "${text(title?.[1] ?? '')}", expected "${step.title}"`);
+    if (!text(item).includes(step.text)) problems.push(`step ${i + 1} does not hold the sentences the record gives`);
+  });
+  const visual = /<div\b[^>]*class="story-visual"[^>]*>/.exec(html);
+  if (visual === null || !/aria-hidden="true"/.test(visual[0])) problems.push('the replay drawing is not hidden from screen readers');
+  if ((html.match(/<svg\b/g) ?? []).length !== 1) problems.push('the replay section should hold exactly one drawing');
+  if (/\sstyle=/.test(html)) problems.push('the replay section has a style attribute');
+  const hrefs = [...html.matchAll(/<a\b[^>]*href="([^"]*)"/g)].map((m) => m[1] ?? '');
+  if (!hrefs.includes(story.links.all.href)) problems.push(`the replay section does not link to ${story.links.all.href}`);
+  if (!hrefs.includes(story.links.check.href) || !/^https:\/\/horizon-testnet\.stellar\.org\/transactions\/[0-9a-f]{64}$/.test(story.links.check.href)) problems.push('the replay section does not link to a Horizon transaction on the test network');
+  if (!text(html).includes(story.scope)) problems.push('the replay section does not say that it is a staged replay on the test network');
+  return problems;
+}
+
 /**
  * The icons and fonts a page asks for must be there, from this origin, and be what they claim to be: the page names an icon and an Apple touch icon, each answers 200 with an
  * image type; every stylesheet it loads declares its fonts with a font-display that never hides text (swap or optional), and each font file answers 200 as font/woff2.
@@ -210,7 +267,10 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
       nonces.add(nonce);
       problems.push(...markupProblems(body, nonce, base));
       if (request.assets === true && response.status === 200) problems.push(...(await assetProblems(body, base, fetcher)));
-      if (request.landing !== undefined && response.status === 200) problems.push(...landingProblems(body, request.landing === 'debug'));
+      if (request.landing !== undefined && response.status === 200) {
+        problems.push(...landingProblems(body, request.landing === 'debug'));
+        problems.push(...storyProblems(body, storyOfRecord()));
+      }
       if (response.status === 200 && request.headers === undefined) for (const url of scriptUrls(body, base)) chunkUrls.add(url);
     }
     reports.push({ path: label, status: response.status, problems });

@@ -9,16 +9,18 @@ import { COLOUR_STEPS, fillFrame, makePlan, newFrame, progressOf, sampleCells, s
 import type { Cell, Frame, Plan } from './dissolve-math.ts';
 import { advanceOf, directionOf, fitReason, needsFrame, pitchReport, placeAfterSwitch, stickyState } from './scene-logic.ts';
 import { formatDebug } from './scene-debug.ts';
+import { debugNotes } from './debug-bus.ts';
+import { viewWidth } from './viewport.ts';
 import type { LineReport, TraceRow } from './scene-debug.ts';
 
 /** Settings of the page side. Cells per em of the type: how fine the squares are (fewer, larger squares on a phone). */
 export const SETTINGS = {
   cellsPerEm: (width: number): number => (width < 640 ? 10 : width < 1000 ? 15 : 20),
   /** the dissolve is not offered on a screen smaller than this (a phone held sideways, a tiny window) */
-  minWidth: 481,
+  minWidth: 320,
   minHeight: 520,
-  // Since Round 5.3c every phone held upright (up to 430 wide) gets the plain headings: the effect is not yet proven on a first downward pass on Android Chrome
-  // (notes/62). The debug page, /?scene=debug, lifts this limit so that a phone can still run the effect. Back to 320 once the phone is proven.
+  // Round 5.3c raised this to 481 (plain headings on every upright phone) while the first downward pass on Android Chrome was unexplained; the page's sideways
+  // overflow was the cause and is fixed (notes/62, 63), so phones run the effect again. The debug page keeps its own limit so that a smaller screen can still be tried.
   minWidthDebug: 320,
   /** the pixel ratio the canvas is drawn at is at most this */
   maxPixelRatio: 2,
@@ -193,8 +195,6 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   };
 
   const faceName = (): string => getComputedStyle(source).fontFamily.split(',')[0]?.replace(/["']/g, '').trim() ?? '';
-  /** The narrowest width the browser reports (a page that overflows sideways can make the window report a much wider one than the screen). */
-  const viewWidth = (): number => Math.min(window.innerWidth, window.visualViewport?.width ?? Infinity, document.documentElement.clientWidth || Infinity);
   const progress = (): number => {
     const rect = scene.getBoundingClientRect();
     return progressOf(rect.top, rect.height, stage.offsetHeight);
@@ -261,8 +261,9 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     if (debugBody === null) return;
     // the tab always says the verdict and the position; the body, when open, says everything
     const s = snapshot();
-    if (debugTab !== null) debugTab.textContent = `debug: ${s.state === 'on' ? 'ON' : s.state === 'off' ? 'OFF' : 'WAITING'} ${s.direction.toUpperCase()} p${s.p.toFixed(2)} d${s.drawn.toFixed(2)}${s.sticky === 'NOT HOLDING' ? ' NOT STICKY' : ''} (tap)`;
-    if (readoutOpen()) debugBody.textContent = formatDebug(s);
+    const notes = [...debugNotes.values()];
+    if (debugTab !== null) debugTab.textContent = `debug: ${s.state === 'on' ? 'ON' : s.state === 'off' ? 'OFF' : 'WAITING'} ${s.direction.toUpperCase()} p${s.p.toFixed(2)} d${s.drawn.toFixed(2)}${s.sticky === 'NOT HOLDING' ? ' NOT STICKY' : ''}${notes.map((n) => ` | ${n.tab}`).join('')} (tap)`;
+    if (readoutOpen()) debugBody.textContent = [formatDebug(s), ...notes.map((n) => n.body)].join('\n\n');
   };
 
   /** Why the effect is not offered on this screen right now, or undefined. */
