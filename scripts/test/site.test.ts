@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STATIC_HEADERS, buildCsp } from '@astro/chain';
-import { checkSite, headerProblems, jsonProblems, liveBundleReport, markupProblems, scriptUrls } from '../check-site.ts';
+import { checkSite, headerProblems, jsonProblems, liveBundleReport, markupProblems, noindexProblems, scriptUrls } from '../check-site.ts';
 
 const good = (nonce: string): Headers => {
   const headers = new Headers(STATIC_HEADERS.map((h) => [h.key, h.value] as [string, string]));
@@ -106,4 +106,28 @@ test('the site check asks for /api/board and expects JSON from it', async () => 
   assert.ok(seen.includes('/api/board'));
   const board = reports.find((r) => r.path === '/api/board');
   assert.ok(board !== undefined && board.problems.some((p) => p.includes('expected application/json')) && board.problems.some((p) => p.includes('not a board')));
+});
+
+// The design lab's tests leave with the lab (the lab is temporary).
+test('the lab must say noindex in a header and in the page: either one missing is a problem', () => {
+  const meta = '<meta name="robots" content="noindex, nofollow"/>';
+  assert.deepEqual(noindexProblems(new Headers({ 'x-robots-tag': 'noindex, nofollow' }), meta), []);
+  assert.equal(noindexProblems(new Headers(), meta).length, 1);
+  assert.equal(noindexProblems(new Headers({ 'x-robots-tag': 'noindex' }), '<meta name="robots" content="index, follow"/>').length, 1);
+  assert.equal(noindexProblems(new Headers(), '<html></html>').length, 2);
+});
+
+test('the site check asks for the lab, with and without a query, and reports a lab that is open to search engines', async () => {
+  const seen: string[] = [];
+  let n = 0;
+  const fake = (async (url: URL) => {
+    seen.push(url.pathname + url.search);
+    return new Response('<html></html>', { status: url.pathname === '/no-such-page' ? 404 : 200, headers: good(`bm9uY2UtMTIzNDU2Nzg5${n++}`) });
+  }) as unknown as typeof fetch;
+  const reports = await checkSite('http://x.test/', false, fake);
+  assert.ok(seen.includes('/lab'));
+  assert.ok(seen.some((s) => s.startsWith('/lab?palette=')));
+  const lab = reports.filter((r) => r.path.startsWith('/lab'));
+  assert.equal(lab.length, 2);
+  assert.ok(lab.every((r) => r.problems.some((p) => p.includes('noindex'))));
 });

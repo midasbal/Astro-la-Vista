@@ -1,0 +1,796 @@
+/*
+ * The design lab's styles. Temporary: this file, the fonts, the palettes and the rest of the lab folder go away together.
+ * Rules: no inline styles anywhere (the policy forbids them), every switch is a data attribute on .lab-root, every colour and
+ * face is a custom property set by a palette or a type option, and every size that should follow the frame (desktop or phone)
+ * is in container units, so the 390 pixel frame behaves like a phone even on a wide screen.
+ */
+
+/* ---- type options: display, body, numbers, and the look of the accent words ---- */
+.lab-root[data-type='a'] {
+  --f-display: 'Lab Archivo Wide', system-ui, sans-serif;
+  --f-body: 'Lab Archivo Wide', system-ui, sans-serif;
+  --f-num: 'Lab Plex Mono', ui-monospace, monospace;
+  --d-weight: 800;
+  --d-stretch: 125%;
+  --d-track: -0.02em;
+  --d-lh: 0.94;
+  --d-case: none;
+  --a-family: var(--f-display);
+  --a-style: normal;
+  --a-weight: 800;
+  --a-stretch: 125%;
+  --a-size: 1;
+  --a-track: -0.02em;
+  --hero-k: 12.3;
+  --hero-max: 11rem;
+}
+.lab-root[data-type='b'] {
+  --f-display: 'Lab Bricolage', system-ui, sans-serif;
+  --f-body: 'Lab Instrument Sans', system-ui, sans-serif;
+  --f-num: 'Lab JetBrains Mono', ui-monospace, monospace;
+  --d-weight: 800;
+  --d-stretch: 100%;
+  --d-track: -0.03em;
+  --d-lh: 0.9;
+  --d-case: none;
+  --a-family: 'Lab Instrument Serif', Georgia, serif;
+  --a-style: italic;
+  --a-weight: 400;
+  --a-stretch: 100%;
+  --a-size: 1.12;
+  --a-track: -0.01em;
+  --hero-k: 16;
+  --hero-max: 15rem;
+}
+.lab-root[data-type='c'] {
+  --f-display: 'Lab Instrument Serif', Georgia, serif;
+  --f-body: 'Lab Archivo', system-ui, sans-serif;
+  --f-num: 'Lab Plex Mono', ui-monospace, monospace;
+  --d-weight: 400;
+  --d-stretch: 100%;
+  --d-track: -0.02em;
+  --d-lh: 0.9;
+  --d-case: none;
+  --a-family: var(--f-display);
+  --a-style: italic;
+  --a-weight: 400;
+  --a-stretch: 100%;
+  --a-size: 1;
+  --a-track: -0.02em;
+  --hero-k: 20;
+  --hero-max: 17rem;
+}
+.lab-root[data-type='d'] {
+  --f-display: 'Lab Syne', system-ui, sans-serif;
+  --f-body: 'Lab Instrument Sans', system-ui, sans-serif;
+  --f-num: 'Lab Martian Mono', ui-monospace, monospace;
+  --d-weight: 800;
+  --d-stretch: 100%;
+  --d-track: -0.03em;
+  --d-lh: 0.95;
+  --d-case: none;
+  --a-family: var(--f-display);
+  --a-style: normal;
+  --a-weight: 800;
+  --a-stretch: 100%;
+  --a-size: 1;
+  --a-track: -0.03em;
+  --hero-k: 9.4;
+  --hero-max: 9rem;
+}
+.lab-root[data-type='e'] {
+  --f-display: 'Lab Shoulders', system-ui, sans-serif;
+  --f-body: 'Lab Schibsted', system-ui, sans-serif;
+  --f-num: 'Lab JetBrains Mono', ui-monospace, monospace;
+  --d-weight: 800;
+  --d-stretch: 100%;
+  --d-track: 0;
+  --d-lh: 0.86;
+  --d-case: uppercase;
+  --a-family: var(--f-display);
+  --a-style: normal;
+  --a-weight: 800;
+  --a-stretch: 100%;
+  --a-size: 1;
+  --a-track: 0;
+  --hero-k: 17;
+  --hero-max: 15rem;
+}
+.lab-root[data-type='f'] {
+  --f-display: 'Lab Anybody', system-ui, sans-serif;
+  --f-body: 'Lab Schibsted', system-ui, sans-serif;
+  --f-num: 'Lab Plex Mono', ui-monospace, monospace;
+  --d-weight: 800;
+  --d-stretch: 125%;
+  --d-track: -0.02em;
+  --d-lh: 0.94;
+  --d-case: none;
+  --a-family: var(--f-display);
+  --a-style: normal;
+  --a-weight: 800;
+  --a-stretch: 125%;
+  --a-size: 1;
+  --a-track: -0.02em;
+  --hero-k: 9.6;
+  --hero-max: 9rem;
+}
+
+/* ---- the layer ---- */
+.lab-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--f-body);
+  font-size: 16px;
+  line-height: 1.55;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+.lab-root *,
+.lab-root *::before,
+.lab-root *::after {
+  box-sizing: border-box;
+}
+/* undo the site's plain element rules inside the lab (:where keeps these resets weaker than every class rule below) */
+:where(.lab-root) nav,
+:where(.lab-root) button,
+:where(.lab-root) p,
+:where(.lab-root) ul {
+  margin: 0;
+}
+:where(.lab-root) ul {
+  padding: 0;
+  list-style: none;
+}
+:where(.lab-root) table {
+  border-collapse: collapse;
+  width: 100%;
+}
+:where(.lab-root) th,
+:where(.lab-root) td {
+  border: 0;
+  padding: 0;
+}
+:where(.lab-root) li {
+  overflow-wrap: normal;
+}
+
+/* the lab's own controls use one fixed neutral face and colours, so that comparing options never moves them */
+.lab-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: #f4f4f2;
+  color: #111;
+  border-bottom: 2px solid #111;
+  padding: 8px 12px;
+  font: 600 13px/1.4 system-ui, sans-serif;
+}
+.lab-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 40px;
+  padding: 24px 16px 220px;
+}
+.lab-view,
+.lab-marks {
+  width: min(100%, 1280px);
+}
+.lab-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.lab-view > .lab-frame {
+  align-self: center;
+}
+.lab-cap {
+  font: 12px/1.4 system-ui, sans-serif;
+  color: var(--muted);
+}
+
+/* ---- the switch panel ---- */
+.lab-panel {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(70vh, calc(100vh - 24px));
+  overflow: auto;
+  background: #f4f4f2;
+  color: #111;
+  border: 2px solid #111;
+  padding: 10px 12px 12px;
+  font: 13px/1.35 system-ui, sans-serif;
+}
+.lab-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.lab-group {
+  margin-top: 8px;
+}
+.lab-group-title {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 11px;
+  margin-bottom: 3px;
+}
+.lab-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 4px 4px 0;
+  padding: 4px 8px;
+  border: 1px solid #111;
+  background: #fff;
+  color: #111;
+  text-decoration: none;
+  font: 13px/1.2 system-ui, sans-serif;
+}
+.lab-opt[aria-current='true'] {
+  background: #111;
+  color: #fff;
+}
+.lab-opt:focus-visible,
+.lab-panel-open:focus-visible,
+.lab-compare a:focus-visible {
+  outline: 3px solid #1a56ff;
+  outline-offset: 2px;
+}
+.lab-chip {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 8px);
+  height: 12px;
+}
+.lab-chip i {
+  display: block;
+}
+.lab-chip i:nth-child(1) {
+  background: var(--c1);
+  box-shadow: inset 0 0 0 1px #888;
+}
+.lab-chip i:nth-child(2) {
+  background: var(--c2);
+}
+.lab-chip i:nth-child(3) {
+  background: var(--c3);
+}
+.lab-note {
+  margin-top: 10px;
+  font-size: 12px;
+}
+.lab-url {
+  margin-top: 6px;
+  font: 11px/1.3 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+  color: #555;
+}
+.lab-panel-open {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10;
+  background: #111;
+  color: #fff;
+  padding: 8px 12px;
+  font: 600 13px/1.2 system-ui, sans-serif;
+  text-decoration: none;
+  border: 2px solid #fff;
+}
+
+/* ---- wordmark and favicon block ---- */
+.lab-mk {
+  display: block;
+  overflow: visible;
+  width: auto;
+}
+.lab-mk .p {
+  fill: var(--fg);
+}
+.lab-mk .a {
+  fill: var(--accent);
+}
+.lab-mk .b {
+  fill: var(--bg);
+}
+.lab-mk .as {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: butt;
+}
+.lab-w-l {
+  height: 40px;
+}
+.lab-w-m {
+  height: 28px;
+}
+.lab-w-s {
+  height: 20px;
+}
+.lab-sizes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 24px 40px;
+  margin: 14px 0;
+}
+.lab-favs {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.lab-fav {
+  outline: 1px solid var(--line);
+  height: auto;
+}
+.lab-fav-16 {
+  width: 16px;
+  height: 16px;
+}
+.lab-fav-32 {
+  width: 32px;
+  height: 32px;
+}
+.lab-fav-180 {
+  width: 180px;
+  height: 180px;
+}
+.lab-compare {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.lab-compare a {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  color: var(--fg);
+  text-decoration: none;
+  border: 1px solid transparent;
+}
+.lab-compare a[aria-current='true'] {
+  border-color: var(--accent);
+}
+.lab-compare-n,
+.lab-compare-name {
+  font: 12px/1.3 system-ui, sans-serif;
+  color: var(--muted);
+}
+
+/* ---- the specimen frame: a container, so desktop and phone are the same markup at two widths ---- */
+.lab-frame {
+  container: lab-frame / inline-size;
+  width: min(100%, 1280px);
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+.lab-frame[data-w='phone'] {
+  width: min(100%, 390px);
+}
+.sp {
+  --pad: clamp(1.25rem, 6cqw, 5rem);
+  --gap: clamp(3rem, 9cqw, 7rem);
+  --hero-size: clamp(1.7rem, calc(var(--hero-k) * 1cqw), var(--hero-max));
+  --h2-size: clamp(1.7rem, calc(var(--hero-k) * 0.42cqw), calc(var(--hero-max) * 0.42));
+  --body-size: clamp(1rem, 0.95rem + 0.35cqw, 1.2rem);
+  font-size: var(--body-size);
+  padding-bottom: 2rem;
+}
+.sp a {
+  color: inherit;
+}
+.sp a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* header */
+.sp-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem 2rem;
+  padding: 1.1rem var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.sp-brand {
+  display: block;
+  text-decoration: none;
+}
+.sp-brand .lab-mk {
+  height: clamp(1.15rem, 2.4cqw, 1.9rem);
+}
+.sp-nav {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1.6rem;
+  font-size: 0.95rem;
+}
+.sp-nav a {
+  text-decoration: none;
+  color: var(--muted);
+  padding: 0.2rem 0;
+  border-bottom: 1px solid transparent;
+}
+.sp-nav a[aria-current='page'] {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+.sp-nav a:hover {
+  color: var(--fg);
+}
+.sp-nav .sp-nav-end {
+  color: var(--fg);
+  border: 1px solid var(--line);
+  padding: 0.3rem 0.7rem;
+  font-size: 0.85rem;
+}
+@container lab-frame (max-width: 700px) {
+  .sp-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .sp-nav {
+    gap: 0.25rem 1.1rem;
+  }
+}
+
+/* hero */
+.sp-hero {
+  padding: clamp(3rem, 11cqw, 9rem) var(--pad) var(--gap);
+}
+.sp-kicker,
+.sp-label,
+.sp-cap {
+  font-family: var(--f-num);
+  font-weight: 400;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sp-h1 {
+  margin: 0.55em 0 0.45em;
+  font-family: var(--f-display);
+  font-weight: var(--d-weight);
+  font-stretch: var(--d-stretch);
+  font-size: var(--hero-size);
+  line-height: var(--d-lh);
+  letter-spacing: var(--d-track);
+  text-transform: var(--d-case);
+  font-kerning: normal;
+}
+.sp-line {
+  display: block;
+  white-space: nowrap;
+}
+.sp-ac {
+  color: var(--accent);
+  font-family: var(--a-family);
+  font-style: var(--a-style);
+  font-weight: var(--a-weight);
+  font-stretch: var(--a-stretch);
+  font-size: calc(1em * var(--a-size));
+  letter-spacing: var(--a-track);
+  line-height: 1;
+}
+.sp-sub {
+  max-width: 34ch;
+  font-size: clamp(1.1rem, 0.8rem + 1.5cqw, 1.7rem);
+  line-height: 1.35;
+}
+.sp-num {
+  font-family: var(--f-num);
+  font-weight: 400;
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.sp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 2rem;
+  margin-top: 2.2rem;
+}
+.sp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9em;
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: 1em 1.5em;
+  font-family: var(--f-body);
+  font-weight: 700;
+  font-size: 1rem;
+  text-decoration: none;
+  border: 0;
+  border-radius: 0;
+}
+.sp .sp-btn {
+  color: var(--on-accent);
+}
+.sp-btn::after {
+  content: '';
+  width: 0.5em;
+  height: 0.5em;
+  background: currentColor;
+}
+.sp-link {
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
+}
+.sp-link:hover {
+  text-decoration-color: var(--accent);
+}
+.sp-ledgers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(4px, 0.7cqw, 9px);
+  margin-top: clamp(2.5rem, 7cqw, 5rem);
+}
+.sp-ledgers i {
+  display: block;
+  width: clamp(10px, 2.2cqw, 24px);
+  aspect-ratio: 1;
+  border: 1px solid var(--muted);
+  opacity: 0.55;
+}
+.sp-ledgers i.on {
+  background: var(--fg);
+  border-color: var(--fg);
+  opacity: 1;
+}
+.sp-ledgers i.hit {
+  background: var(--accent);
+  border-color: var(--accent);
+  opacity: 1;
+}
+.sp-cap {
+  margin-top: 0.9rem;
+}
+
+/* sections */
+.sp-sec {
+  padding: var(--gap) var(--pad) 0;
+}
+.sp-label {
+  display: flex;
+  gap: 0.7em;
+}
+.sp-label span:last-child {
+  color: var(--fg);
+}
+.sp-h2 {
+  margin: 0.6em 0 0.5em;
+  max-width: 18ch;
+  font-family: var(--f-display);
+  font-weight: var(--d-weight);
+  font-stretch: var(--d-stretch);
+  font-size: var(--h2-size);
+  line-height: 1.02;
+  letter-spacing: var(--d-track);
+  text-transform: var(--d-case);
+}
+.sp-h3 {
+  margin: 0.5em 0 0.6em;
+  font-family: var(--f-display);
+  font-weight: var(--d-weight);
+  font-stretch: var(--d-stretch);
+  font-size: calc(var(--h2-size) * 0.7);
+  line-height: 1.1;
+  letter-spacing: var(--d-track);
+  text-transform: var(--d-case);
+}
+.sp-p {
+  max-width: 58ch;
+  line-height: 1.6;
+}
+
+/* board lines in four states */
+.sp-board {
+  margin-top: 1.6rem;
+}
+.sp-board li,
+.sp-back {
+  display: grid;
+  grid-template-columns: 1.1rem minmax(0, 1fr) auto;
+  gap: 0.2rem 1rem;
+  align-items: baseline;
+  padding: 1.05rem 0;
+  border-top: 1px solid var(--line);
+}
+.sp-back {
+  grid-template-columns: 1.1rem minmax(0, 1fr);
+  margin-top: 1.6rem;
+  border-bottom: 1px solid var(--line);
+}
+.sp-what {
+  display: block;
+}
+.sp-detail {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.sp-state {
+  font-family: var(--f-num);
+  font-weight: 400;
+  font-size: 0.78rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.sp-back .sp-state {
+  display: block;
+}
+.sp-sq {
+  display: block;
+  width: 0.8rem;
+  height: 0.8rem;
+  border: 1.5px solid currentColor;
+  align-self: center;
+}
+[data-state='quiet'] .sp-sq,
+[data-state='quiet'] .sp-state {
+  color: var(--st-quiet);
+}
+[data-state='alarm'] .sp-sq,
+[data-state='alarm'] .sp-state {
+  color: var(--st-alarm);
+}
+[data-state='alarm'] .sp-sq {
+  background: var(--st-alarm);
+}
+[data-state='unread'] .sp-sq,
+[data-state='unread'] .sp-state {
+  color: var(--st-unread);
+}
+[data-state='unread'] .sp-sq {
+  border-style: dashed;
+}
+[data-state='back'] .sp-sq,
+[data-state='back'] .sp-state {
+  color: var(--st-back);
+}
+[data-state='back'] .sp-sq {
+  background: var(--st-back);
+  box-shadow: inset 0 0 0 2.5px var(--bg);
+}
+
+/* the replay row */
+.sp-table {
+  margin-top: 1.6rem;
+}
+.sp-table th {
+  text-align: left;
+  font-family: var(--f-num);
+  font-weight: 400;
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 1rem 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.sp-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.95rem 1rem 0.95rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.sp-nowrap {
+  white-space: nowrap;
+  font-family: var(--f-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9em;
+}
+.sp-hash {
+  font-family: var(--f-num);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+@container lab-frame (max-width: 640px) {
+  .sp-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sp-table,
+  .sp-table tbody,
+  .sp-table tr,
+  .sp-table td {
+    display: block;
+  }
+  .sp-table td {
+    padding: 0.55rem 0;
+    border-bottom: 0;
+  }
+  .sp-table tr {
+    border-bottom: 1px solid var(--line);
+    padding: 0.4rem 0;
+  }
+  .sp-table td::before {
+    content: attr(data-l);
+    display: block;
+    font-family: var(--f-num);
+    font-size: 0.68rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+}
+
+/* docs reading */
+.sp-docs p:not(.sp-label) {
+  max-width: 64ch;
+  line-height: 1.68;
+  margin-bottom: 1.1em;
+}
+.sp-docs a {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+}
+.sp-docs code {
+  font-family: var(--f-num);
+  font-size: 0.86em;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 0.08em 0.4em;
+}
+.sp-docs em {
+  font-style: italic;
+}
+.sp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 2rem;
+  margin: var(--gap) var(--pad) 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  font-family: var(--f-num);
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .lab-panel {
+    right: 6px;
+    left: 6px;
+    bottom: 6px;
+    width: auto;
+    max-height: 55vh;
+  }
+  .lab-stage {
+    padding-inline: 8px;
+  }
+}

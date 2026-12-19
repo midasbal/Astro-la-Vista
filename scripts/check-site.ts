@@ -68,7 +68,7 @@ export function scriptUrls(body: string, base: string): string[] {
  * Requests, and what each must show: the three pages (the gate twice, to see a fresh nonce), a page that does not exist, and a prefetch
  * request, which once slipped past the proxy. Every one must carry the full set of headers.
  */
-const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true }> = [
+const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; noindex?: true }> = [
   { path: '/', status: 200 },
   { path: '/gate', status: 200 },
   { path: '/gate', status: 200 },
@@ -86,7 +86,18 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
   // the board's read: a plain GET that answers 200 with JSON (it reads the chain on our side; a failed reading is said inside the answer, not by a status)
   { path: '/api/board', status: 200, json: true },
   { path: '/no-such-page', status: 404 },
+  // the design lab: temporary, kept out of search indexes, with its switches in the address. These two requests leave with the lab.
+  { path: '/lab', status: 200, noindex: true },
+  { path: '/lab?palette=e&type=d&mark=4&mode=light&view=both', status: 200, noindex: true },
 ];
+
+/** The design lab must tell search engines to stay away, in a header and in the page. Leaves with the lab. */
+export function noindexProblems(headers: Headers, body: string): string[] {
+  const problems: string[] = [];
+  if (!/noindex/i.test(headers.get('x-robots-tag') ?? '')) problems.push('X-Robots-Tag: noindex is missing');
+  if (!/<meta\s+name="robots"\s+content="[^"]*noindex[^"]*"/i.test(body)) problems.push('the robots meta tag with noindex is missing');
+  return problems;
+}
 
 /** Problems with a JSON answer of the board: the content type, and a body that is an object with the board's lists. */
 export function jsonProblems(contentType: string | null, body: string): string[] {
@@ -112,6 +123,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
     const body = await response.text();
     if (response.status !== request.status) problems.push(`status ${response.status}, expected ${request.status}`);
     if (request.json === true) problems.push(...jsonProblems(response.headers.get('content-type'), body));
+    if (request.noindex === true) problems.push(...noindexProblems(response.headers, body));
     const nonce = nonceOf(response.headers.get('content-security-policy') ?? '');
     if (nonce !== undefined) {
       if (nonces.has(nonce)) problems.push('the nonce was used before: it must be fresh for every request');

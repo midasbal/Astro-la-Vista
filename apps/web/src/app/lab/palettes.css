@@ -1,0 +1,213 @@
+/* Generated: the lab's palettes. Dark sets are chosen, light sets are derived. bg is the ground, fg the text, line a hairline. */
+
+.lab-root[data-palette='a'][data-mode='dark'] {
+  --bg: #0D0E11;
+  --surface: #16181D;
+  --line: #2B2E35;
+  --fg: #EDE9E1;
+  --muted: #A29E95;
+  --accent: #FF6B2C;
+  --on-accent: #0D0E11;
+  --st-quiet: #8FB0C6;
+  --st-alarm: #FF6B2C;
+  --st-unread: #A29E95;
+  --st-back: #6FD39A;
+  color-scheme: dark;
+}
+
+.lab-root[data-palette='a'][data-mode='light'] {
+  --bg: #EDE9E1;
+  --surface: #F7F5F2;
+  --line: #C7C4BE;
+  --fg: #0D0E11;
+  --muted: #666563;
+  --accent: #A8471D;
+  --on-accent: #FFFFFF;
+  --st-quiet: #536673;
+  --st-alarm: #A8471D;
+  --st-unread: #67645F;
+  --st-back: #3A6E50;
+  color-scheme: light;
+}
+
+.lab-root[data-palette='b'][data-mode='dark'] {
+  --bg: #0A100E;
+  --surface: #121B17;
+  --line: #25312C;
+  --fg: #E8ECE6;
+  --muted: #94A09A;
+  --accent: #2FD27A;
+  --on-accent: #06120C;
+  --st-quiet: #9DB8A8;
+  --st-alarm: #FF9A3D;
+  --st-unread: #A8A18F;
+  --st-back: #2FD27A;
+  color-scheme: dark;
+}
+
+.lab-root[data-palette='b'][data-mode='light'] {
+  --bg: #E8ECE6;
+  --surface: #F5F6F4;
+  --line: #C2C7C1;
+  --fg: #0A100E;
+  --muted: #626764;
+  --accent: #1A7343;
+  --on-accent: #FFFFFF;
+  --st-quiet: #596960;
+  --st-alarm: #915823;
+  --st-unread: #68655A;
+  --st-back: #1A7343;
+  color-scheme: light;
+}
+
+.lab-root[data-palette='c'][data-mode='dark'] {
+  --bg: #090B14;
+  --surface: #12151F;
+  --line: #262A38;
+  --fg: #ECE8DD;
+  --muted: #9A97A6;
+  --accent: #E8C547;
+  --on-accent: #090B14;
+  --st-quiet: #8FB2C9;
+  --st-alarm: #E8C547;
+  --st-unread: #9A97A6;
+  --st-back: #7CD8A0;
+  color-scheme: dark;
+}
+
+.lab-root[data-palette='c'][data-mode='light'] {
+  --bg: #ECE8DD;
+  --surface: #F6F5F0;
+  --line: #C5C2BB;
+  --fg: #090B14;
+  --muted: #646464;
+  --accent: #746223;
+  --on-accent: #FFFFFF;
+  --st-quiet: #536775;
+  --st-alarm: #746223;
+  --st-unread: #64636F;
+  --st-back: #3F6E52;
+  color-scheme: light;
+}
+
+.lab-root[data-palette='d'][data-mode='dark'] {
+  --bg: #0F100E;
+  --surface: #181A16;
+  --line: #2D2F29;
+  --fg: #F0EEE6;
+  --muted: #A3A39A;
+  --accent: #C8F135;
+  --on-accent: #0F100E;
+  --st-quiet: #9DB6A8;
+  --st-alarm: #FF7A45;
+  --st-unread: #A3A39A;
+  --st-back: #C8F135;
+  color-scheme: dark;
+}
+
+.lab-root[data-palette='d'][data-mode='light'] {
+  --bg: #F0EEE6;
+  --surface: #F8F7F4;
+  --line: #CAC8C1;
+  --fg: #0F100E;
+  --muted: #696864;
+  --accent: #5C6F18;
+  --on-accent: #FFFFFF;
+  --st-quiet: #5D6B63;
+  --st-alarm: #A34E2C;
+  --st-unread: #676762;
+  --st-back: #5C6F18;
+  color-scheme: light;
+}
+
+.lab-root[data-palette='e'][data-mode='dark'] {
+  --bg: #0A1116;
+  --surface: #111B22;
+  --line: #22313A;
+  --fg: #E7EEF0;
+  --muted: #8FA2AB;
+  --accent: #8EDCF0;
+  --on-accent: #0A1116;
+  --st-quiet: #9CCBB4;
+  --st-alarm: #FF8A5C;
+  --st-unread: #8FA2AB;
+  --st-back: #8EDCF0;
+  color-scheme: dark;
+}
+
+.lab-root[data-palette='e'][data-mode='light'] {
+  --bg: #E7EEF0;
+  --surface: #F4F7F8;
+  --line: #C1C8CB;
+  --fg: #0A1116;
+  --muted: #61676B;
+  --accent: #466C76;
+  --on-accent: #FFFFFF;
+  --st-quiet: #536C5F;
+  --st-alarm: #995337;
+  --st-unread: #5B696F;
+  --st-back: #466C76;
+  color-scheme: light;
+}
+
+.lab-root[data-palette='f'][data-mode='dark'] {
+  --bg: #0F0C0C;
+  --surface: #1A1515;
+  --line: #332B2B;
+  --fg: #EDE6DD;
+  --muted: #A39A92;
+  --accent: #F0505F;
+  --on-accent: #0F0C0C;
+  --st-quiet: #9AB3A8;
+  --st-alarm: #F0505F;
+  --st-unread: #A39A92;
+  --st-back: #7FD39B;
+  color-scheme: dark;
+}
+
+.lab-root[data-palette='f'][data-mode='light'] {
+  --bg: #EDE6DD;
+  --surface: #F7F4F0;
+  --line: #C7C1B9;
+  --fg: #0F0C0C;
+  --muted: #67635F;
+  --accent: #AF3A45;
+  --on-accent: #FFFFFF;
+  --st-quiet: #586660;
+  --st-alarm: #AF3A45;
+  --st-unread: #67625D;
+  --st-back: #416C4F;
+  color-scheme: light;
+}
+
+/* the swatches of the switch panel, always shown in the dark set */
+.lab-chip[data-p='a'] {
+  --c1: #0D0E11;
+  --c2: #EDE9E1;
+  --c3: #FF6B2C;
+}
+.lab-chip[data-p='b'] {
+  --c1: #0A100E;
+  --c2: #E8ECE6;
+  --c3: #2FD27A;
+}
+.lab-chip[data-p='c'] {
+  --c1: #090B14;
+  --c2: #ECE8DD;
+  --c3: #E8C547;
+}
+.lab-chip[data-p='d'] {
+  --c1: #0F100E;
+  --c2: #F0EEE6;
+  --c3: #C8F135;
+}
+.lab-chip[data-p='e'] {
+  --c1: #0A1116;
+  --c2: #E7EEF0;
+  --c3: #8EDCF0;
+}
+.lab-chip[data-p='f'] {
+  --c1: #0F0C0C;
+  --c2: #EDE6DD;
+  --c3: #F0505F;
+}
