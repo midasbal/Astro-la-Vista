@@ -2,11 +2,22 @@
 
 import { useEffect, useState } from 'react';
 import type { BoardReport } from '@astro/chain';
+import { boardLook } from '../landing/live.ts';
 import { txUrl } from '../lib/client.ts';
 
 // How a reading is drawn: calm, alarm, could not be read (dashed), or does not apply. Money pulled back into a wallet is drawn in its own green.
 const CONDITION_STATE = { quiet: 'quiet', on: 'alarm', unknown: 'unread', na: 'none' } as const;
 const BOT_STATE = { ok: 'quiet', bad: 'alarm', unknown: 'unread' } as const;
+
+/** The bot's line: what the record of the practice pool shows (a recent look, or none), never "the bot is fine". */
+function BotLine({ bot }: { bot: BoardReport['bot'] }) {
+  const look = boardLook(bot);
+  return (
+    <>
+      {look.text} ({look.word})
+    </>
+  );
+}
 
 /**
  * The live board: what the chain says about each stack's pool right now, from /api/board. Pool-wide conditions only; the two that depend on when
@@ -60,7 +71,7 @@ export function BoardPanel({ framing }: { framing?: string }) {
           <h3>The exit bot</h3>
           <ul>
             <li data-state={BOT_STATE[report.bot.state]}>
-              {report.bot.text} ({report.bot.state === 'ok' ? 'fine' : report.bot.state === 'bad' ? 'NOT fine' : 'could not be read'})
+              <BotLine bot={report.bot} />
             </li>
             {report.armed !== undefined && <li>{report.armed.text}</li>}
           </ul>

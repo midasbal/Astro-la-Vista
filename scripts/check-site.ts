@@ -9,6 +9,7 @@ import { isPublicReplay } from '@astro/chain/replay';
 import { HERO } from '../apps/web/src/landing/copy.ts';
 import { buildStory } from '../apps/web/src/landing/story.ts';
 import { HOW } from '../apps/web/src/landing/how.ts';
+import { FAQ, faqCount } from '../apps/web/src/landing/faq.ts';
 import { LIVE } from '../apps/web/src/landing/live.ts';
 import { buildTrust, CHECK_HREF, indexText } from '../apps/web/src/landing/trust.ts';
 import type { Trust } from '../apps/web/src/landing/trust.ts';
@@ -351,7 +352,7 @@ export function liveProblems(body: string): string[] {
   if (!/class="live-row" aria-hidden="true"/.test(html)) problems.push('the row of ledgers is not hidden from a screen reader');
   if (/class="live-sq"/.test(html)) problems.push('the server sent a square: no ledger may be drawn before the page has read one');
   const key = text(/<p class="live-key">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '');
-  for (const part of [LIVE.key.ledger, `Sage: ${LIVE.key.checkin}.`, `Crimson: ${LIVE.key.exit}.`]) if (!key.includes(part)) problems.push(`the key line lacks "${part}"`);
+  for (const part of [LIVE.key.ledger, `Sage: ${LIVE.key.look}.`, `Crimson: ${LIVE.key.exit}.`]) if (!key.includes(part)) problems.push(`the key line lacks "${part}"`);
   const facts = [...html.matchAll(/<div class="live-fact"[^>]*>([\s\S]*?)<\/div>/g)].map((m) => m[1] ?? '');
   const labels = [LIVE.facts.bot, LIVE.facts.pools, LIVE.facts.exit];
   if (facts.length !== 3) problems.push(`the live strip has ${facts.length} facts, expected 3`);
@@ -365,6 +366,60 @@ export function liveProblems(body: string): string[] {
   if (links.length !== 1 || links[0]?.[1] !== LIVE.link.href || text(links[0]?.[2] ?? '') !== LIVE.link.text) problems.push(`the live strip should have the one link "${LIVE.link.text}" to ${LIVE.link.href}`);
   if (/\sstyle=/.test(html)) problems.push('the live strip has a style attribute');
   if (/<script\b/.test(html)) problems.push('the live strip holds a script tag');
+  return problems;
+}
+
+/**
+ * The FAQ as the server sends it: the label with a count chip whose number is the number of questions, the heading with exactly one word on the colour block, the
+ * sentence, and every question as the summary of a native details element with its answer (and dry line) present in the markup, closed, in order, numbered 01, 02 and
+ * so on. No style attribute, no script tag, and never the word "audited".
+ */
+export function faqProblems(body: string): string[] {
+  const text = (html: string): string =>
+    html
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&#x27;|&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const start = body.indexOf('<section class="faq"');
+  const end = start < 0 ? -1 : body.indexOf('</section>', start);
+  if (start < 0 || end < 0) return ['the home page has no FAQ'];
+  const html = body.slice(start, end);
+  const problems: string[] = [];
+  if (!/<section class="faq" id="faq" aria-labelledby="faq-title"/.test(html)) problems.push('the FAQ is not named by its heading');
+  const label = /<p class="faq-label">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '';
+  const chip = text(/<span class="faq-chip"[^>]*>([\s\S]*?)<\/span>/.exec(label)?.[1] ?? '');
+  if (text(label.replace(/<span class="faq-chip"[\s\S]*?<\/span>/, '')) !== FAQ.label) problems.push(`the FAQ label is not "${FAQ.label}"`);
+  const items = [...html.matchAll(/<details class="faq-item"([^>]*)>([\s\S]*?)<\/details>/g)];
+  if (chip !== String(items.length) || chip !== String(faqCount())) problems.push(`the chip says "${chip}" but the page has ${items.length} questions (the words have ${faqCount()})`);
+  const heading = /<h2\b[^>]*id="faq-title"[^>]*>([\s\S]*?)<\/h2>/.exec(html);
+  if (text(heading?.[1] ?? '').replace(/ ([.,;:!?])/g, '$1') !== FAQ.headingParts.text) problems.push(`the FAQ heading is "${text(heading?.[1] ?? '')}", expected "${FAQ.headingParts.text}"`);
+  if (((heading?.[1] ?? '').match(/data-trust-mark/g) ?? []).length !== 1) problems.push('the FAQ heading should have exactly one word on the colour block');
+  if (!text(html).includes(FAQ.intro)) problems.push('the FAQ lacks its sentence');
+  if (items.length !== FAQ.items.length) problems.push(`the FAQ has ${items.length} items, expected ${FAQ.items.length}`);
+  FAQ.items.forEach((item, i) => {
+    const found = items[i];
+    if (found === undefined) return;
+    const attrs = found[1] ?? '';
+    const inner = found[2] ?? '';
+    if (!new RegExp(`id="faq-${item.id}"`).test(attrs)) problems.push(`item ${i + 1} has no id faq-${item.id}`);
+    if (/\sopen(=|\s|$)/.test(attrs)) problems.push(`item ${i + 1} is served open`);
+    const summary = /<summary\b[^>]*>([\s\S]*?)<\/summary>/.exec(inner)?.[1] ?? '';
+    if (text(/<span class="faq-q">([\s\S]*?)<\/span>/.exec(summary)?.[1] ?? '') !== item.question) problems.push(`item ${i + 1}: the summary is not "${item.question}"`);
+    if (text(/<span class="faq-index"[^>]*>([\s\S]*?)<\/span>/.exec(summary)?.[1] ?? '') !== String(i + 1).padStart(2, '0')) problems.push(`item ${i + 1}: the index is wrong`);
+    const answer = text(/<p class="faq-a">([\s\S]*?)<\/p>/.exec(inner)?.[1] ?? '');
+    if (answer !== item.answer) problems.push(`item ${i + 1}: the answer in the markup is not the one in the words`);
+    const wry = /<p class="faq-wry">([\s\S]*?)<\/p>/.exec(inner)?.[1];
+    if ((wry === undefined ? undefined : text(wry)) !== item.wry) problems.push(`item ${i + 1}: the dry line in the markup is not the one in the words`);
+  });
+  if (/\sstyle=/.test(html)) problems.push('the FAQ has a style attribute');
+  if (/<script\b/.test(html)) problems.push('the FAQ holds a script tag');
+  if (/audited/i.test(text(html))) problems.push('the FAQ says "audited"');
   return problems;
 }
 
@@ -456,6 +511,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
         problems.push(...trustProblems(body, trustOfRecord()));
         problems.push(...howProblems(body));
         problems.push(...liveProblems(body));
+        problems.push(...faqProblems(body));
       }
       if (response.status === 200 && request.headers === undefined) for (const url of scriptUrls(body, base)) chunkUrls.add(url);
     }

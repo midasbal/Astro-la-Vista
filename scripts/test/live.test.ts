@@ -1,5 +1,5 @@
 // The landing's live strip, the network's heartbeat: its words, the pure logic that builds the row of ledgers (window from the newest ledger, new reads, jumps, failure and
-// resume, check-ins and exits at their ledgers), the facts, how the page asks (only while on screen and shown, the node every 5 seconds, the board every 20, backing off),
+// resume, looks and exits at their ledgers), the facts, how the page asks (only while on screen and shown, the node every 5 seconds, the board every 20, backing off),
 // its stylesheet (fits from 320, tokens only, only opacity and transform move) and the check the live page is held to.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,15 +14,17 @@ import {
   LEDGER_SECONDS,
   LIVE,
   MARGIN,
-  MAX_CHECKINS,
+  MAX_LOOKS,
   RPC_MS,
   RPC_TIMEOUT_MS,
   WAITING,
   applyLedger,
   applyRead,
   beatCaption,
+  boardLook,
   botFact,
-  checkinOf,
+  healthLook,
+  lookOf,
   isGoodRead,
   ledgerText,
   ledgersAgo,
@@ -43,7 +45,8 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 const css = read('../../apps/web/src/app/landing.css');
 const feed = read('../../apps/web/src/components/LiveFeed.tsx');
 const section = read('../../apps/web/src/components/Live.tsx');
-const liveCss = css.slice(css.lastIndexOf('/*', css.indexOf('The live strip: is the system running')));
+const liveStart = css.lastIndexOf('/*', css.indexOf('The live strip: is the system running'));
+const liveCss = css.slice(liveStart, css.indexOf('The FAQ: a count chip', liveStart));
 const stripComments = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, '');
 function declarationsOf(source: string, selector: string): string[] {
   const out: string[] = [];
@@ -77,17 +80,51 @@ test('the words hold no dash and (but the key line) no digit; the heading has on
   assert.match(read('../../apps/web/src/app/BoardPanel.tsx'), /<section id="live-board">/, 'the link lands on the board');
   assert.equal(LIVE.intro.split('. ').length, 1, 'one sentence');
   assert.match(LIVE.key.ledger, /Stellar test network, about 5 seconds/);
-  assert.match(LIVE.key.checkin, /check-in, recorded on chain about every 5 minutes/);
+  assert.equal(LIVE.key.look, 'a recorded look at the pool. The bot makes one about every 5 minutes');
+  assert.equal(`Sage: ${LIVE.key.look}.`, 'Sage: a recorded look at the pool. The bot makes one about every 5 minutes.');
 });
 
-test('"check-in" is what the bot does: it observes one reserve of the practice pool every BOT_LIVENESS_SEC (300) seconds and records that on chain, a sign of life that the keeper and anyone can write too', () => {
+test('the sage marker is a recorded look at the pool, not a bot check-in: the bot writes it about every 5 minutes (300 seconds), but the observer lets anyone write it, and the keeper and a visitor\'s arming do', () => {
   const liveness = read('../../packages/sender/src/liveness.ts');
   assert.match(liveness, /every few minutes it observes one reserve of the practice pool/);
   assert.match(liveness, /`observe` is\s*\/\/ open to anyone \(and the hourly keeper writes it too\)/);
   assert.match(read('../../packages/sender/src/config.ts'), /livenessSec: whole\(env\.BOT_LIVENESS_SEC, 'BOT_LIVENESS_SEC', 300, 30, 3600\)/);
   assert.match(read('../../packages/chain/src/health.ts'), /The bot's sign of life: when the observer last recorded the practice pool's XLM reserve/);
+  // the contract: observe asks for no signature, so any account can write the record
+  const observer = read('../../contracts/observer/src/lib.rs');
+  const body = observer.slice(observer.indexOf('pub fn observe('), observer.indexOf('pub fn observe(') + 3000);
+  assert.ok(!/require_auth/.test(body.slice(0, body.indexOf('\n    }\n'))), 'observe asks for no signature');
+  // a visitor's arming writes it in its own transaction before the wallet's, paid by the fee source
+  const pool = read('../../packages/wallet/src/pool.ts');
+  assert.match(pool, /Has the observer record each reserve as its own transaction/);
+  assert.match(pool, /const observed = options\.observe === false \? \[\] : await observeReserves\(env, plan\.guarded, progress\)/);
   assert.equal(LEDGER_SECONDS, 5);
   assert.equal(RPC_MS, 5000);
+});
+
+test('no place on the landing calls the marker a bot check-in or says the bot "is running" or "is fine" from it; the lines name what the record shows', () => {
+  const sources = ['../../apps/web/src/landing/live.ts', '../../apps/web/src/components/LiveFeed.tsx', '../../apps/web/src/components/Live.tsx', '../../apps/web/src/app/BoardPanel.tsx', '../../apps/web/src/app/HealthPanel.tsx'];
+  for (const s of sources) {
+    const code = read(s).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    assert.ok(!/check-in|checkin/i.test(code), `${s} still says check-in`);
+    // the health panel keeps "fine" for its other lines (keeper, market, deployer); its bot line goes through healthLook
+    if (!s.endsWith('HealthPanel.tsx')) assert.ok(!/It is running|is fine|\bfine\b/.test(code), `${s} still says the bot runs or is fine`);
+    else assert.match(code, /item\.name === 'bot' \? healthLook\(item\)/);
+  }
+  for (const w of [LIVE.intro, LIVE.facts.bot, LIVE.key.look]) assert.ok(!/check-in|proof of|is running/i.test(w));
+  assert.match(LIVE.intro, /recorded looks at the pool and exits/);
+  assert.equal(LIVE.facts.bot, 'The last recorded look');
+  // the board and the health lines further down the page
+  const ok = boardLook(report(1, 9).bot);
+  assert.equal(ok.word, 'recent');
+  assert.match(ok.text, /^Last recorded look at the practice pool: 9 ledgers ago\. .*a sign of life, not proof\.$/);
+  assert.equal(boardLook({ state: 'bad', text: 'Exit bot: the bot\'s last observation of the practice reserve is 412 ledgers old (more than 120): the bot is not running.' }).text, 'Last recorded look at the practice pool: 412 ledgers ago, older than the bot leaves between looks. The bot may not be running.');
+  assert.equal(boardLook({ state: 'bad', text: 'Exit bot: the observer has no record of the practice reserve: the bot has never observed it.' }).text, 'No look is recorded at the practice pool. The bot may not be running.');
+  assert.deepEqual(boardLook({ state: 'unknown', text: 'Exit bot: could not be read, x.' }), { text: 'Exit bot: could not be read, x.', word: 'could not be read' });
+  assert.deepEqual(healthLook({ status: 'ok', text: 'Exit bot: last seen 4 ledgers ago', ledgersAgo: 4 }), { text: 'Last recorded look at the practice pool: 4 ledgers ago. The bot makes one about every 5 minutes, and the keeper and visitors who arm can too, so it is a sign of life, not proof.', word: 'recent' });
+  assert.equal(healthLook({ status: 'bad', text: 'Exit bot: never seen' }).text, 'No look is recorded at the practice pool. The bot may not be running.');
+  assert.equal(healthLook({ status: 'bad', text: 'x', ledgersAgo: 300 }).word, 'no recent look');
+  assert.deepEqual(healthLook({ status: 'unknown', text: 'unknown: x' }), { text: 'unknown: x', word: 'could not be read' });
 });
 
 test('the node answers the newest ledger as a whole positive number; anything else is no read', () => {
@@ -211,17 +248,17 @@ test('squares fade with age by their place in the row, the first fill sweeps in 
   assert.ok(row.squares.filter((q) => q.ledger > 2000).every((q) => q.sweep === 0));
 });
 
-test('check-ins and exits are marked at their own ledgers, only when that ledger is on the row, an exit over a check-in on the same ledger', () => {
+test('looks and exits are marked at their own ledgers, only when that ledger is on the row, an exit over a look on the same ledger', () => {
   const s = step(step(BEAT_WAITING, 3000), 3010);
   const row = rowOf(s, COUNT_WIDE, [2960, 3005, 1000, 3011], [exit(2950, 2), exit(3005, 3), exit(2000)]);
   assert.ok(row !== undefined);
   const kinds = new Map(row.squares.filter((q) => q.kind !== undefined).map((q) => [q.ledger, q.kind]));
-  assert.equal(kinds.get(2960), 'checkin');
+  assert.equal(kinds.get(2960), 'look');
   assert.equal(kinds.get(2950), 'exit');
-  assert.equal(kinds.get(3005), 'exit', 'an exit wins where a check-in falls on the same ledger');
+  assert.equal(kinds.get(3005), 'exit', 'an exit wins where a look falls on the same ledger');
   assert.ok(!kinds.has(1000) && !kinds.has(2000), 'a ledger off the row is not drawn');
-  assert.ok(!kinds.has(3011), 'a check-in after the newest ledger read is not drawn: nothing is shown that this page has not read');
-  assert.deepEqual(row.pins.map((p) => [p.ledger, p.kind, p.label]), [[2950, 'exit', 'exit, alarm 2'], [2960, 'checkin', 'check-in'], [3005, 'exit', 'exit, alarm 3']]);
+  assert.ok(!kinds.has(3011), 'a look after the newest ledger read is not drawn: nothing is shown that this page has not read');
+  assert.deepEqual(row.pins.map((p) => [p.ledger, p.kind, p.label]), [[2950, 'exit', 'exit, alarm 2'], [2960, 'look', 'look'], [3005, 'exit', 'exit, alarm 3']]);
   for (const p of row.pins) {
     assert.equal(p.i, row.squares.find((q) => q.ledger === p.ledger)?.i);
     assert.ok(Math.abs(p.x - (p.ledger - row.from) / (COUNT_WIDE - 1)) < 1e-12);
@@ -235,40 +272,41 @@ test('check-ins and exits are marked at their own ledgers, only when that ledger
   assert.equal(later?.pins.find((p) => p.ledger === 2960)?.i, row.pins.find((p) => p.ledger === 2960)?.i);
 });
 
-test('a check-in is read from the board\'s own sentence as an exact ledger, and only from a bot that is running', () => {
-  assert.equal(checkinOf(report(9000, 14)), 8986);
-  assert.equal(checkinOf(report(9000, 0)), 9000);
-  assert.equal(checkinOf({ ...report(9000), bot: { state: 'bad', text: 'Exit bot: it last looked 412 ledgers ago, so it is not running.' } }), undefined);
-  assert.equal(checkinOf({ ...report(9000), bot: { state: 'unknown', text: 'x' } }), undefined);
-  assert.equal(checkinOf({ ...report(9000), bot: { state: 'ok', text: 'Exit bot: fine.' } }), undefined);
-  assert.equal(checkinOf(report(100, 500)), undefined, 'a look before the first ledger is no look');
+test('a look is read from the board\'s own sentence as an exact ledger, and only from a board that reads it as recent', () => {
+  assert.equal(lookOf(report(9000, 14)), 8986);
+  assert.equal(lookOf(report(9000, 0)), 9000);
+  assert.equal(lookOf({ ...report(9000), bot: { state: 'bad', text: 'Exit bot: it last looked 412 ledgers ago, so it is not running.' } }), undefined);
+  assert.equal(lookOf({ ...report(9000), bot: { state: 'unknown', text: 'x' } }), undefined);
+  assert.equal(lookOf({ ...report(9000), bot: { state: 'ok', text: 'Exit bot: fine.' } }), undefined);
+  assert.equal(lookOf(report(100, 500)), undefined, 'a look before the first ledger is no look');
 });
 
-test('every check-in the page has seen is kept, once, in order; an older cached board answer changes nothing; a failed one keeps the last good', () => {
+test('every look the page has seen is kept, once, in order; an older cached board answer changes nothing; a failed one keeps the last good', () => {
   let s = applyRead(WAITING, report(9000, 14));
-  s = applyRead(s, report(9020, 34)); // the same check-in again, seen later
-  assert.deepEqual(s.checkins, [8986]);
+  s = applyRead(s, report(9020, 34)); // the same look again, seen later
+  assert.deepEqual(s.looks, [8986]);
   s = applyRead(s, report(9100, 5));
-  assert.deepEqual(s.checkins, [8986, 9095]);
+  assert.deepEqual(s.looks, [8986, 9095]);
   const older = applyRead(s, report(9050, 3));
-  assert.deepEqual(older.checkins, s.checkins);
+  assert.deepEqual(older.looks, s.looks);
   assert.equal(older.report?.ledger, 9100);
   const failed = applyRead(applyRead(s, 'failed'), { stacks: [], bot: { state: 'unknown', text: 'x' }, problems: [] });
   assert.equal(failed.status, 'failed');
   assert.equal(failed.failures, 2);
   assert.equal(failed.report?.ledger, 9100);
-  assert.deepEqual(failed.checkins, s.checkins);
+  assert.deepEqual(failed.looks, s.looks);
   assert.equal(applyRead(failed, report(9120, 7)).status, 'ok');
   let many = WAITING;
-  for (let k = 0; k < MAX_CHECKINS + 10; k++) many = applyRead(many, report(10000 + k * 100, 0));
-  assert.equal(many.checkins.length, MAX_CHECKINS);
+  for (let k = 0; k < MAX_LOOKS + 10; k++) many = applyRead(many, report(10000 + k * 100, 0));
+  assert.equal(many.looks.length, MAX_LOOKS);
   assert.ok(isGoodRead(report(1)) && !isGoodRead({ ...report(1), ledger: undefined }) && !isGoodRead('failed') && !isGoodRead({ ...report(1), stacks: [] }));
 });
 
 test('the bot fact reads the board\'s own sentence, and that sentence is still the one the board writes', () => {
-  assert.deepEqual(botFact(report(1).bot), { state: 'quiet', text: 'Last looked 7 ledgers ago. It is running.' });
-  assert.equal(botFact({ state: 'ok', text: 'Exit bot: it last looked 1 ledger ago (x).' }).text, 'Last looked 1 ledger ago. It is running.');
-  assert.deepEqual(botFact({ state: 'bad', text: 'Exit bot: it last looked 412 ledgers ago, so it is not running.' }), { state: 'alarm', text: 'It last looked 412 ledgers ago, so it is not running.' });
+  assert.deepEqual(botFact(report(1).bot), { state: 'quiet', text: 'Recorded 7 ledgers ago, by whoever looked last: the bot, the keeper or a visitor.' });
+  assert.equal(botFact({ state: 'ok', text: 'Exit bot: it last looked 1 ledger ago (x).' }).text, 'Recorded 1 ledger ago, by whoever looked last: the bot, the keeper or a visitor.');
+  assert.deepEqual(botFact({ state: 'bad', text: "Exit bot: the bot's last observation of the practice reserve is 412 ledgers old (more than 120): the bot is not running." }), { state: 'alarm', text: 'The last look was 412 ledgers ago, longer than the bot leaves between looks. It may not be running.' });
+  assert.equal(botFact({ state: 'bad', text: 'Exit bot: the observer has no record.' }).text, 'No look is recorded for a long while. The bot may not be running.');
   assert.equal(botFact({ state: 'unknown', text: 'Exit bot: could not be read, x.' }).state, 'unread');
   assert.equal(botFact({ state: 'ok', text: 'Exit bot: fine.' }).state, 'unread');
   const board = read('../../packages/chain/src/board.ts');
@@ -378,9 +416,9 @@ test('the stylesheet: one column from 320, three from 48rem; the row clips and t
 const served =
   '<main><section class="live" id="live" aria-labelledby="live-title"><div class="live-inner"><p class="live-label">Live</p><div class="live-head"><h2 id="live-title">Is the bot <span class="mark" data-trust-mark=""><span class="mark-word">watching</span><span class="mark-stop">?</span></span></h2>' +
   `<p class="live-intro">${LIVE.intro.replace(/'/g, '&#x27;')}</p></div><div class="live-panel"><div class="live-top"><p class="live-wait">Not read yet.</p></div><div class="live-row" aria-hidden="true"><div class="live-track"></div></div>` +
-  `<p class="live-ends" aria-hidden="true"><span>10 minutes ago</span><span>now</span></p><p class="live-key"><span class="live-key-item">${LIVE.key.ledger}</span> <span class="live-key-item"><i class="live-swatch" data-kind="checkin" aria-hidden="true"></i> Sage: <!-- -->${LIVE.key.checkin}<!-- -->.</span> <span class="live-key-item"><i class="live-swatch" data-kind="exit" aria-hidden="true"></i> Crimson: ${LIVE.key.exit}.</span></p>` +
+  `<p class="live-ends" aria-hidden="true"><span>10 minutes ago</span><span>now</span></p><p class="live-key"><span class="live-key-item">${LIVE.key.ledger}</span> <span class="live-key-item"><i class="live-swatch" data-kind="look" aria-hidden="true"></i> Sage: <!-- -->${LIVE.key.look}<!-- -->.</span> <span class="live-key-item"><i class="live-swatch" data-kind="exit" aria-hidden="true"></i> Crimson: ${LIVE.key.exit}.</span></p>` +
   `<noscript><p class="live-noscript">${LIVE.noScript.replace(/'/g, '&#x27;')}</p></noscript></div>` +
-  '<dl class="live-facts"><div class="live-fact" data-live-part=""><dt>The bot&#x27;s last look</dt><dd><i class="live-state" data-state="unread" aria-hidden="true"></i><span>Not read yet.</span></dd></div>' +
+  '<dl class="live-facts"><div class="live-fact" data-live-part=""><dt>The last recorded look</dt><dd><i class="live-state" data-state="unread" aria-hidden="true"></i><span>Not read yet.</span></dd></div>' +
   '<div class="live-fact" data-live-part=""><dt>The pools, now</dt><dd><ul class="live-list"><li><span>Not read yet.</span></li></ul></dd></div>' +
   '<div class="live-fact" data-live-part=""><dt>The newest exit</dt><dd><span>Not read yet.</span></dd></div></dl>' +
   '<p class="live-actions" data-live-part=""><a class="quiet-link" href="#live-board">Read the whole live board</a></p></div></section></main>';

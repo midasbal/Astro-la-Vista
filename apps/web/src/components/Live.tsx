@@ -4,7 +4,7 @@ import { LiveFeed } from './LiveFeed.tsx';
 import { Marked } from './Trust.tsx';
 
 /**
- * The live strip: whether the system is running while the visitor watches. The heading and the sentence are plain text in the page; the strip itself (the row
+ * The live strip: the test network's own ledgers while the visitor watches, with the recorded looks at the pool and the exits marked where they fall. The heading and the sentence are plain text in the page; the strip itself (the row
  * of ledgers and the three facts) is read from /api/board by LiveFeed in the browser, and without a script it says so. The controller only moves the section in as
  * it is scrolled into view.
  */

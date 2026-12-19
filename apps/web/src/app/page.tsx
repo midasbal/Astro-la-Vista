@@ -3,6 +3,7 @@ import { HealthPanel } from './HealthPanel.tsx';
 import { HostPanel } from './HostPanel.tsx';
 import { isPublicReplay } from '@astro/chain/replay';
 import { replayFraming } from '@astro/chain/replay-check';
+import { Faq } from '../components/Faq.tsx';
 import { How } from '../components/How.tsx';
 import { Landing } from '../components/Landing.tsx';
 import { Live } from '../components/Live.tsx';
@@ -31,6 +32,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       {trust !== undefined && <Trust trust={trust} />}
       <How />
       <Live />
+      <Faq />
       <div className="home-rest">
         <div className="home-rest-inner">
           <HostPanel />

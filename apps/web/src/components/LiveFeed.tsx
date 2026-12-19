@@ -189,7 +189,7 @@ export function LiveFeed() {
     };
   }, []);
 
-  const row = rowOf(beat, count, board.checkins, board.report?.exits?.items);
+  const row = rowOf(beat, count, board.looks, board.report?.exits?.items);
   const top = beatCaption(beat);
   const report = board.report;
   const boardStale = board.status === 'failed' && report !== undefined;
@@ -228,7 +228,7 @@ export function LiveFeed() {
         <p className="live-key">
           <span className="live-key-item">{LIVE.key.ledger}</span>{' '}
           <span className="live-key-item">
-            <i className="live-swatch" data-kind="checkin" aria-hidden="true" /> Sage: {LIVE.key.checkin}.
+            <i className="live-swatch" data-kind="look" aria-hidden="true" /> Sage: {LIVE.key.look}.
           </span>{' '}
           <span className="live-key-item">
             <i className="live-swatch" data-kind="exit" aria-hidden="true" /> Crimson: {LIVE.key.exit}.

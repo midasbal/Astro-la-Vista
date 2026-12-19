@@ -1594,8 +1594,8 @@
   background: var(--text);
   opacity: 1;
 }
-.live-sq[data-kind='checkin'],
-.live-swatch[data-kind='checkin'] {
+.live-sq[data-kind='look'],
+.live-swatch[data-kind='look'] {
   background: var(--sage);
   opacity: 1;
 }
@@ -1632,7 +1632,7 @@
   background: var(--accent);
   opacity: 0.6;
 }
-.live-pin[data-kind='checkin']::before {
+.live-pin[data-kind='look']::before {
   top: calc(var(--y) + var(--sq));
   height: 1rem;
   background: var(--sage);
@@ -1650,7 +1650,7 @@
 .live-pin[data-kind='exit'] .live-pin-label {
   top: 0.2rem;
 }
-.live-pin[data-kind='checkin'] .live-pin-label {
+.live-pin[data-kind='look'] .live-pin-label {
   top: calc(var(--y) + var(--sq) + 1.2rem);
 }
 .live-pin[data-end] .live-pin-label {
@@ -1798,5 +1798,219 @@
   }
   .live-digit-out {
     display: none;
+  }
+}
+
+/*
+ * The FAQ: a count chip beside the label, the heading with its one key word on the block, a sentence, and the questions as an accordion. Each question is a native
+ * details element, so everything here is whole without a script (every answer open to read when it is opened, closed ones hidden by the browser); the script marks the
+ * section data-enhanced and drives each item's data-state, and then the answer's height (a grid row from 0fr to 1fr) and opacity move smoothly and the plus turns into
+ * a minus. Oxblood for an open item, crimson for the index numbers and the chip, hairlines between items; no gradient, glow, blur or shadow.
+ */
+.faq {
+  padding-top: var(--section-gap);
+}
+.faq-inner {
+  width: min(100%, var(--wide-width));
+  margin-inline: auto;
+  padding-inline: var(--wide-pad);
+}
+.faq-label {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.faq-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.7rem;
+  height: 1.3rem;
+  padding: 0 0.4rem;
+  background: var(--crimson-block);
+  color: var(--text);
+  border-radius: 0.2rem;
+  font-size: var(--step--2);
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.faq h2 {
+  max-width: none;
+  margin: 0.9rem 0 0;
+  font-size: clamp(2.1rem, 1.2rem + 3.4vw, 4rem);
+  line-height: 1.16; /* room for the heading block: the face's ink is 1.047em tall, so the block (0.085em past it) needs a line pitch of 1.13em or more not to touch the neighbouring lines */
+  text-wrap: balance;
+}
+.faq-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  margin-top: clamp(1.25rem, 3svh, 2rem);
+}
+.faq-head {
+  min-width: 0;
+}
+.faq-intro {
+  margin: var(--space-4) 0 0;
+  max-width: 26rem;
+  font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.25rem);
+  line-height: 1.5;
+  color: var(--read);
+}
+.faq-list {
+  min-width: 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.faq-item {
+  margin: 0;
+  border-top: 1px solid var(--hairline);
+  transition: background-color 0.4s ease;
+}
+.faq-summary {
+  display: grid;
+  grid-template-columns: 2.4rem minmax(0, 1fr) 1.25rem;
+  align-items: center;
+  column-gap: var(--space-3);
+  padding: 1.3rem var(--space-3);
+  cursor: pointer;
+  list-style: none;
+  font-weight: 400;
+}
+.faq-summary::-webkit-details-marker {
+  display: none;
+}
+.faq-summary:focus-visible {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: -2px;
+}
+.faq-index {
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.faq-q {
+  font-size: clamp(1.0625rem, 0.95rem + 0.55vw, 1.375rem);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+/* the plus: a hairline across and one up; opened, the one up lies down on the other (a minus) while the whole turns half a circle */
+.faq-icon {
+  position: relative;
+  width: 1rem;
+  height: 1rem;
+  justify-self: end;
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.faq-icon::before,
+.faq-icon::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: calc(50% - 0.5px);
+  width: 100%;
+  height: 1px;
+  background: var(--text);
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1), background-color 0.3s ease;
+}
+.faq-icon::after {
+  transform: rotate(90deg);
+}
+.faq-summary:hover .faq-icon::before,
+.faq-summary:hover .faq-icon::after {
+  background: var(--accent);
+}
+.faq-body {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+.faq-body-in {
+  min-height: 0;
+  overflow: hidden;
+  padding-inline: calc(var(--space-3) + 2.4rem + var(--space-3)) var(--space-3); /* the answer starts under the question, not under the number */
+}
+.faq-body-in > :last-child {
+  margin-bottom: 1.5rem;
+}
+.faq-a,
+.faq-wry {
+  max-width: 40rem;
+  margin: 0;
+}
+.faq-a {
+  font-size: var(--step-0);
+  line-height: 1.6;
+  color: var(--read);
+}
+.faq-wry {
+  margin-top: var(--space-3);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--accent);
+  font-size: var(--step--1);
+  line-height: 1.55;
+  color: var(--text);
+}
+/* open: no script, the browser's own open state; with the script, the item's data-state */
+.faq:not([data-enhanced]) .faq-item[open],
+.faq[data-enhanced] .faq-item[data-state='open'] {
+  background: var(--oxblood);
+  border-top-color: var(--oxblood-line);
+}
+.faq:not([data-enhanced]) .faq-item[open] .faq-icon,
+.faq[data-enhanced] .faq-item:is([data-state='open'], [data-state='opening']) .faq-icon {
+  transform: rotate(180deg);
+}
+.faq:not([data-enhanced]) .faq-item[open] .faq-icon::after,
+.faq[data-enhanced] .faq-item:is([data-state='open'], [data-state='opening']) .faq-icon::after {
+  transform: rotate(0deg);
+}
+.faq[data-enhanced] .faq-body {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.5s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.3s ease;
+}
+.faq[data-enhanced] .faq-item[data-state='open'] .faq-body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows 0.5s cubic-bezier(0.2, 0.7, 0.2, 1), opacity 0.4s ease 0.1s;
+}
+@media (min-width: 48rem) {
+  .faq-summary {
+    padding-block: 1.5rem;
+  }
+  .faq-body-in {
+    padding-inline-end: calc(var(--space-3) + 1.25rem + var(--space-3));
+  }
+}
+@media (min-width: 64rem) {
+  .faq-grid {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: var(--space-8);
+    align-items: start;
+  }
+  /* the heading stays in view beside a list that grows as questions are opened */
+  .faq-head {
+    position: sticky;
+    top: var(--space-6);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .faq-item,
+  .faq-icon,
+  .faq-icon::before,
+  .faq-icon::after,
+  .faq[data-enhanced] .faq-body,
+  .faq[data-enhanced] .faq-item[data-state='open'] .faq-body {
+    transition: none;
   }
 }

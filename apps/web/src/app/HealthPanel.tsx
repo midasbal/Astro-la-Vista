@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { HealthReport } from '@astro/chain';
+import { healthLook } from '../landing/live.ts';
 
 /** A few plain lines about our own services, read from the chain by /api/health. A failed read says "unknown", never "healthy". */
 export function HealthPanel() {
@@ -30,11 +31,15 @@ export function HealthPanel() {
       {report !== undefined && report !== 'failed' && (
         <ul>
           {report.ledger !== undefined && <li>Read at ledger {report.ledger}</li>}
-          {report.items.map((item) => (
-            <li key={item.name} data-state={STATE[item.status]}>
-              {item.text} ({word[item.status]})
-            </li>
-          ))}
+          {report.items.map((item) => {
+            // the bot's line says only what the record shows (a recorded look, written by the bot, the keeper or a visitor), not that the bot runs
+            const shown = item.name === 'bot' ? healthLook(item) : { text: item.text, word: word[item.status] };
+            return (
+              <li key={item.name} data-state={STATE[item.status]}>
+                {shown.text} ({shown.word})
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
