@@ -144,9 +144,10 @@ function storyOfRecord(): Story | undefined {
 }
 
 /**
- * The landing's replay section as the server sends it: six steps as an ordered list of real text, in order, each with the title and sentences the record
- * gives (landing/story.ts), the section in its plain state (the pinned scroll is switched on only by script), the drawing hidden from screen readers, no
- * style attribute inside it, and the two links at the end (our /replay page and a Horizon transaction on the test network).
+ * The recorded rescue as the server sends it, inside the landing scene after the second heading: six steps as an ordered list of real text, in order,
+ * each with the title and sentences the record gives (landing/story.ts); the scene in its plain state (the pinned scroll is switched on only by
+ * script); the picture hidden from screen readers and holding one drawing and one canvas; no style attribute anywhere in it; and, at the end, the
+ * scope line and the two links (our /replay page and its verify block).
  */
 export function storyProblems(body: string, story: Story | undefined): string[] {
   if (story === undefined) return ['the committed record gives no story, so there is nothing to check the page against'];
@@ -161,27 +162,30 @@ export function storyProblems(body: string, story: Story | undefined): string[] 
       .replace(/&amp;/g, '&')
       .replace(/\s+/g, ' ')
       .trim();
-  const section = /<section\b[^>]*class="story"[\s\S]*?<\/section>/.exec(body);
-  if (section === null) return ['the home page has no replay section'];
-  const html = section[0];
-  if (!/id="replay-scene"[^>]*data-replay="off"/.test(html)) problems.push('the replay section is not in its plain state (data-replay="off") in the served page');
+  const start = body.indexOf('class="story-label"');
+  const end = start < 0 ? -1 : body.indexOf('</section>', start);
+  if (start < 0 || end < 0) return ['the home page has no recorded rescue after the second heading'];
+  const html = body.slice(start, end);
+  if (!/id="landing-scene"[^>]*data-dissolve="off"/.test(body)) problems.push('the scene is not in its plain state (data-dissolve="off") in the served page');
+  if (!/id="landing-scene"[^>]*data-story/.test(body)) problems.push('the scene does not say that it holds a story (data-story)');
   const list = /<ol\b[^>]*class="story-steps"[^>]*>([\s\S]*?)<\/ol>/.exec(html);
   const items = list === null ? [] : [...(list[1] ?? '').matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)];
-  if (items.length !== story.steps.length) problems.push(`the replay section has ${items.length} steps, expected ${story.steps.length}`);
+  if (items.length !== story.steps.length) problems.push(`the recorded rescue has ${items.length} steps, expected ${story.steps.length}`);
   story.steps.forEach((step, i) => {
     const item = items[i]?.[1] ?? '';
     const title = /<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(item);
     if (text(title?.[1] ?? '') !== step.title) problems.push(`step ${i + 1} is titled "${text(title?.[1] ?? '')}", expected "${step.title}"`);
     if (!text(item).includes(step.text)) problems.push(`step ${i + 1} does not hold the sentences the record gives`);
   });
-  const visual = /<div\b[^>]*class="story-visual"[^>]*>/.exec(html);
-  if (visual === null || !/aria-hidden="true"/.test(visual[0])) problems.push('the replay drawing is not hidden from screen readers');
-  if ((html.match(/<svg\b/g) ?? []).length !== 1) problems.push('the replay section should hold exactly one drawing');
-  if (/\sstyle=/.test(html)) problems.push('the replay section has a style attribute');
+  if (html.indexOf('class="story-steps"') > html.indexOf('class="story-visual"')) problems.push('the picture comes before the steps in the page: the text must come first in reading order');
+  const visual = /<div\b[^>]*class="story-visual"[^>]*>[\s\S]*$/.exec(html);
+  if (visual === null || !/^<div\b[^>]*aria-hidden="true"/.test(visual[0])) problems.push('the picture is not hidden from screen readers');
+  if (((visual?.[0] ?? '').match(/<svg\b/g) ?? []).length !== 1 || ((visual?.[0] ?? '').match(/<canvas\b/g) ?? []).length !== 1) problems.push('the picture should hold exactly one drawing and one canvas');
+  if (/\sstyle=/.test(html)) problems.push('the recorded rescue has a style attribute');
   const hrefs = [...html.matchAll(/<a\b[^>]*href="([^"]*)"/g)].map((m) => m[1] ?? '');
-  if (!hrefs.includes(story.links.all.href)) problems.push(`the replay section does not link to ${story.links.all.href}`);
-  if (!hrefs.includes(story.links.check.href) || !/^https:\/\/horizon-testnet\.stellar\.org\/transactions\/[0-9a-f]{64}$/.test(story.links.check.href)) problems.push('the replay section does not link to a Horizon transaction on the test network');
-  if (!text(html).includes(story.scope)) problems.push('the replay section does not say that it is a staged replay on the test network');
+  if (!hrefs.includes(story.links.all.href)) problems.push(`the recorded rescue does not link to ${story.links.all.href}`);
+  if (!hrefs.includes(story.links.check.href) || story.links.check.href !== '/replay#verify') problems.push('the recorded rescue does not link to the verify block on /replay');
+  if (!text(html).includes(story.scope)) problems.push('the recorded rescue does not say that it is a staged replay on the test network');
   return problems;
 }
 

@@ -158,7 +158,6 @@ test('the hero copy holds no number (every figure on the page comes from the rec
   assert.equal(HERO.lineTwo, 'the borrow.');
   assert.equal(HERO.primary, 'Enter the app');
   assert.equal(HERO.quiet, 'Watch the recorded rescue');
-  assert.equal(HERO.revealLink, 'See it ledger by ledger');
 });
 
 test('every letter of both headings has an outline, so the dissolve can draw them', () => {

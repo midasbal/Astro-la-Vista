@@ -5,7 +5,6 @@
 import { ledgersText } from '@astro/chain';
 import type { PublicExit, PublicReplay, PublicStep, PublicWallet } from '@astro/chain/replay';
 import { percentText, unitsText } from '@astro/chain/replay-text';
-import { horizonTxUrl } from '@astro/chain/replay-check';
 import { countWord } from './facts.ts';
 import { KEPT_SQUARES } from './replay-math.ts';
 import type { Kept, Marker, Span, Timeline } from './replay-math.ts';
@@ -26,7 +25,9 @@ export interface Story {
   readonly scope: string;
   readonly links: { readonly all: { readonly text: string; readonly href: string }; readonly check: { readonly text: string; readonly href: string } };
   readonly timeline: Timeline;
-  /** every figure the text holds, as written (the test removes them and finds no digit left) */
+  /** the number of texts the scroll walks through: the introduction under the heading, then the steps */
+  readonly slots: number;
+  /** every figure the text and the picture hold, as written (the test removes them and finds no digit left) */
   readonly figures: readonly string[];
 }
 
@@ -35,15 +36,15 @@ export const STORY_WORDS = {
   label: 'The recorded rescue',
   allLink: 'Every ledger, every transaction',
   checkLink: 'Check it yourself',
+  checkHref: '/replay#verify',
   scopeLead: 'A staged replay on our own practice pool, on the test network.',
-  scopeTail: 'Every figure above is read from the recorded run.',
+  scopeTail: 'Every figure here is read from the recorded run.',
   markers: { armed: 'armed', pump: 'pump', alarm: 'alarm readable', exits: 'bot exits', accepted: 'price accepted', borrow: 'borrow' },
-  gapSpan: 'between the exits and the price',
 } as const;
 
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 /** An amount for a sentence: whole units to two decimals, the decimals dropped when they are zero. */
 export const amountText = (stroops: string): string => unitsText(stroops).replace(/\.00$/, '');
-const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 const upper = (id: string): string => id.toUpperCase();
 
 /** The wallets named in a sentence: "W", "W and W2", "W, W2 and W4". */
@@ -83,15 +84,13 @@ export function buildStory(replay: PublicReplay): Story | undefined {
   const alarmNumber = exits[0]?.alarm;
   const seen = exits.map((e) => e.alarmSeenLedger).filter((v): v is number => v !== undefined);
   const reads = exits.map((e) => e.deltaFromRead).filter((v): v is number => v !== undefined);
-  const horizon = horizonTxUrl(exits[0]?.tx ?? '');
-  if (alarmNumber === undefined || alarmNumber < 0 || horizon === undefined) return undefined;
+  if (alarmNumber === undefined || alarmNumber < 0 || exits[0]?.tx === undefined) return undefined;
   const borrowed = borrow.numbers.borrowed;
   const withdrawable = borrow.numbers.withdrawable;
   if (typeof borrowed !== 'string' || typeof withdrawable !== 'string') return undefined;
   const uSteps = replay.exits.filter((e) => e.wallet.toLowerCase() === unarmed.wallet.toLowerCase() && e.by === 'owner' && e.ledger !== undefined);
   const uFirst = uSteps.find((e) => e.ledger !== undefined && e.ledger > window.borrowLedger);
-  const uLast = uSteps.length > 1 ? uSteps[uSteps.length - 1] : undefined;
-  if (uFirst === undefined || uLast === undefined || uFirst === uLast) return undefined;
+  if (uFirst === undefined) return undefined;
 
   const figures: string[] = [];
   /** A figure in a sentence: remembered, so that the test can take every figure out of the text and look for a digit left over. */
@@ -113,94 +112,98 @@ export function buildStory(replay: PublicReplay): Story | undefined {
   const names = arming.map((a) => a.name);
   const gap = window.acceptedLedger - exitLedger;
   const sinceRead = reads.length > 0 && reads.every((r) => r === reads[0]) ? (reads[0] as number) : undefined;
-  const sinceReadText = sinceRead === undefined ? '' : `: ${led(sinceRead)} later, about ${f(sinceRead * SECONDS_PER_LEDGER)} seconds, and ${led(exitLedger - pump.ledger)} after the pump`;
   const utilisation = num(borrow.numbers.utilizationPercent);
   const count = countWord(window.ledgers);
   const armLedgers = arming.map((a) => a.step?.ledger as number);
+  const returnedByArmed = arming[0]?.wallet?.returned ?? '0';
+  const sameReturn = arming.every((a) => a.wallet?.returned === returnedByArmed);
 
+  const alarmText = `alarm ${f(alarmNumber)}, no usable price`;
   const steps: StoryStep[] = [
     {
       id: 'armed',
       title: `${capital(countWord(arming.length))} wallet${arming.length === 1 ? '' : 's'} armed. One did not.`,
-      text: `${listOf(names)} ${same ? `each put in ${money(supplied[0] as string)} and ` : ''}armed the exit rule: ${listOf(arming.map((a) => `${a.name} at ledger ${f(a.step?.ledger as number)}`))}. ${unarmed.wallet} put in ${money(unarmed.supplied)} too, at ledger ${f(baseU.ledger)}, and did not arm.`,
+      text: `${listOf(names)} ${same ? `each put in ${money(supplied[0] as string)} and ` : ''}armed the exit rule. ${unarmed.wallet} put in the same, ${money(unarmed.supplied)}, and did not arm.`,
     },
     {
       id: 'pump',
       title: 'A thin market is pumped.',
-      text: `At ledger ${f(pump.ledger)} the attacker pumped ${asset ?? 'the collateral'}${level === undefined ? '' : ` to ${f(level)}`} on a thin market of ours. The pool did not take that price until ledger ${f(window.acceptedLedger)}, ${led(window.acceptedLedger - pump.ledger)} later.`,
+      text: `The attacker pushed the price of ${asset ?? 'the collateral'}${level === undefined ? '' : ` to ${f(level)}`} on a thin market of ours. The pool did not take that price yet.`,
     },
     {
       id: 'bot',
       title: 'The alarm trips. The bot moves.',
-      text: `The exit alarm, alarm ${f(alarmNumber)} (no usable price), was first read at ledger ${f(Math.min(...(seen.length > 0 ? seen : [exitLedger])))}. The bot's exits for ${listOf(names)} landed at ledger ${f(exitLedger)}${sinceReadText === '' ? `, ${led(exitLedger - pump.ledger)} after the pump` : sinceReadText}.`,
+      text: `The exit alarm (${alarmText}) became readable, and the bot's exits for ${listOf(names)} landed ${sinceRead === undefined ? `${led(exitLedger - pump.ledger)} after the pump` : `${led(sinceRead)} later, about ${f(sinceRead * SECONDS_PER_LEDGER)} seconds, and ${led(exitLedger - pump.ledger)} after the pump`}.`,
     },
     {
       id: 'accepted',
       title: 'The pool accepts the price.',
-      text: `At ledger ${f(window.acceptedLedger)} the pool took the pumped price as its own: ${led(gap)} after the bot's exits, about ${f(gap * SECONDS_PER_LEDGER)} seconds. ${listOf(names)} ${names.length === 1 ? 'was' : 'were'} already out.`,
+      text: `${capital(led(gap))} after the bot's exits, about ${f(gap * SECONDS_PER_LEDGER)} seconds, the pool took the pumped price as its own. ${listOf(names)} ${names.length === 1 ? 'was' : 'were'} already out.`,
     },
     {
       id: 'borrow',
       title: `${capital(count)} ledger${window.ledgers === 1 ? '' : 's'} later, the borrow.`,
-      text: `At ledger ${f(borrow.ledger)} the attacker borrowed ${money(borrowed)}, as much as the pool allowed${utilisation === undefined ? '' : `, which left it ${f(percentText(utilisation))} percent lent out`}. From then on the most a withdrawal could take was ${money(withdrawable)}, armed or not.`,
+      text: `The attacker borrowed ${money(borrowed)}, as much as the pool allowed${utilisation === undefined ? '' : `, which left it ${f(percentText(utilisation))} percent lent out`}. From then on the most a withdrawal could take was ${money(withdrawable)}, armed or not.`,
     },
     {
       id: 'kept',
       title: 'What each wallet kept.',
-      text: `${listOf(names)} ${names.length === 1 ? 'took' : 'each took'} out ${money(arming[0]?.wallet?.returned ?? '0')} at ledger ${f(exitLedger)}, before the borrow. ${unarmed.wallet}, who had not armed, took out ${money(uFirst.returned)} at ledger ${f(uFirst.ledger as number)}, then the rest it could get at the end of the run: ${f(amountText(unarmed.returned))} of its ${f(amountText(unarmed.supplied))} in all, and ${f(amountText(unarmed.lost))} lost.`,
+      text: `${listOf(names)} ${sameReturn ? (names.length === 1 ? 'took' : 'each took') : 'took'} out ${money(returnedByArmed)} before the borrow. ${unarmed.wallet}, who had not armed, took out ${money(uFirst.returned)} right after it and got ${money(unarmed.returned)} of its ${f(amountText(unarmed.supplied))} back in the end. It lost ${money(unarmed.lost)}.`,
     },
   ];
 
-  // the timeline
-  const armedAt = arming.map((a, i) => ({ a, ledger: armLedgers[i] as number }));
+  // the timeline: one square per ledger, from three before the first arming to three after the borrow
   const first = Math.min(...armLedgers) - 3;
   const last = borrow.ledger + 3;
   const alarmLedger = seen.length > 0 ? Math.min(...seen) : undefined;
+  const w = window.acceptedLedger;
+  const emphasis: Readonly<Record<string, readonly number[]>> = {
+    armed: [1, 1, 0.35, 0.2, 0.15, 0.12, 0],
+    pump: [1, 0.6, 1, 0.7, 0.3, 0.2, 0],
+    alarm: [1, 0.5, 0.6, 1, 0.5, 0.3, 0],
+    exits: [1, 0.5, 0.6, 1, 0.9, 0.3, 0],
+    accepted: [1, 0.5, 0.4, 0.6, 1, 1, 0],
+    borrow: [1, 0.5, 0.4, 0.4, 0.7, 1, 0],
+  };
+  const marker = (id: string, key: string, ledger: number, name: string): Marker => ({ id, ledger, name, number: String(ledger), emphasis: emphasis[key] as readonly number[] });
   const markers: Marker[] = [
-    ...armedAt.map(({ a, ledger }, i): Marker => ({ id: `armed-${a.id}`, ledger, name: `${a.name} ${STORY_WORDS.markers.armed}`, number: String(ledger), tier: i % 2 === 0 ? 'up' : 'down', accent: false })),
-    { id: 'pump', ledger: pump.ledger, name: STORY_WORDS.markers.pump, number: String(pump.ledger), tier: 'up', accent: false },
-    ...(alarmLedger === undefined ? [] : [{ id: 'alarm', ledger: alarmLedger, name: STORY_WORDS.markers.alarm, number: String(alarmLedger), tier: 'down' as const, accent: true }]),
-    { id: 'exits', ledger: exitLedger, name: STORY_WORDS.markers.exits, number: String(exitLedger), tier: 'up', accent: false },
-    { id: 'accepted', ledger: window.acceptedLedger, name: STORY_WORDS.markers.accepted, number: String(window.acceptedLedger), tier: 'up', accent: false },
-    { id: 'borrow', ledger: borrow.ledger, name: STORY_WORDS.markers.borrow, number: String(borrow.ledger), tier: 'down', accent: false },
+    ...arming.map((a, i) => marker(`armed-${a.id}`, 'armed', armLedgers[i] as number, `${a.name} ${STORY_WORDS.markers.armed}`)),
+    marker('pump', 'pump', pump.ledger, STORY_WORDS.markers.pump),
+    ...(alarmLedger === undefined ? [] : [marker('alarm', 'alarm', alarmLedger, STORY_WORDS.markers.alarm)]),
+    marker('exits', 'exits', exitLedger, STORY_WORDS.markers.exits),
+    marker('accepted', 'accepted', w, STORY_WORDS.markers.accepted),
+    marker('borrow', 'borrow', borrow.ledger, STORY_WORDS.markers.borrow),
   ];
+  const secondsText = (n: number): string => `${f(n)} seconds`;
   const spans: Span[] = [
-    { id: 'gap', from: exitLedger, to: window.acceptedLedger, text: `${ledgersText(gap)}, about ${gap * SECONDS_PER_LEDGER} seconds` },
-    { id: 'window', from: window.acceptedLedger, to: window.borrowLedger, text: `${count} ledger${window.ledgers === 1 ? '' : 's'}, about ${window.seconds} seconds` },
+    { id: 'gap', from: exitLedger, to: w, text: `${led(gap)}, about ${secondsText(gap * SECONDS_PER_LEDGER)}`, shown: [0, 0, 0, 0, 1, 0, 0] },
+    { id: 'window', from: w, to: window.borrowLedger, text: `${count} ledger${window.ledgers === 1 ? '' : 's'}, about ${secondsText(window.seconds)}`, shown: [0, 0, 0, 0, 0, 1, 0] },
   ];
   const bars: Kept[] = [
-    ...arming.map((a): Kept => ({ name: a.name, filled: filledOf(a.wallet?.returned, a.wallet?.supplied) })),
-    { name: unarmed.wallet, filled: filledOf(unarmed.returned, unarmed.supplied) },
+    ...arming.map((a): Kept => ({ name: a.name, filled: filledOf(a.wallet?.returned, a.wallet?.supplied), amount: money(a.wallet?.returned as string) })),
+    { name: unarmed.wallet, filled: filledOf(unarmed.returned, unarmed.supplied), amount: money(unarmed.returned) },
   ];
-  const w = window.acceptedLedger;
-  const views: [number, number][] = [
-    [first, last + 1],
-    [pump.ledger - 4, borrow.ledger + 4],
-    [pump.ledger - 2, exitLedger + 4],
-    [exitLedger - 1, w + 2],
-    [w - 2, window.borrowLedger + 2],
-    [first, last + 1],
-  ];
+  const overview: [number, number] = [first, last + 1];
   const timeline: Timeline = {
     first,
     last,
     markers,
     spans,
     kept: bars,
-    views,
-    focus: [undefined, { from: pump.ledger, to: borrow.ledger }, { from: pump.ledger, to: exitLedger }, { from: exitLedger + 1, to: w - 1 }, { from: w, to: w }, undefined],
-    alarmLedger,
-    windowLedger: w,
+    views: [overview, overview, [pump.ledger - 4, borrow.ledger + 4], [pump.ledger - 2, exitLedger + 4], [exitLedger - 1, w + 2], [w - 2, window.borrowLedger + 2], overview],
+    lit: [undefined, undefined, { from: pump.ledger, to: borrow.ledger }, { from: pump.ledger, to: exitLedger }, { from: exitLedger + 1, to: w - 1 }, { from: w, to: w }, undefined],
+    alarm: alarmLedger === undefined ? undefined : { ledger: alarmLedger, slot: 3 },
+    window: { ledger: w, slot: 4 },
   };
-  const label = STORY_WORDS.label;
   return {
-    label,
-    sub: `Run ${replay.run} on our practice pool, test network`,
+    label: STORY_WORDS.label,
+    sub: `Run ${f(replay.run)}`,
     steps,
     scope: `${STORY_WORDS.scopeLead} ${STORY_WORDS.scopeTail}`,
-    links: { all: { text: STORY_WORDS.allLink, href: '/replay' }, check: { text: STORY_WORDS.checkLink, href: horizon } },
+    links: { all: { text: STORY_WORDS.allLink, href: '/replay' }, check: { text: STORY_WORDS.checkLink, href: STORY_WORDS.checkHref } },
     timeline,
-    figures: [...figures, String(replay.run)],
+    slots: steps.length + 1,
+    figures,
   };
 }
 

@@ -22,7 +22,7 @@ export function VerifyReplay({ replay, botSources }: { replay: PublicReplay; bot
     }
   };
   return (
-    <section>
+    <section id="verify">
       <h2>{VERIFY_TEXT.heading}</h2>
       <p>{VERIFY_TEXT.intro}</p>
       <p>{VERIFY_TEXT.checks}</p>

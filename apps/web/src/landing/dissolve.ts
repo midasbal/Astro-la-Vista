@@ -5,11 +5,12 @@
 // layout to the pinned one (data-dissolve="on") only when it can do the whole job, and switches it back ("off") when it cannot any more.
 // Styles are set only through the CSSOM (element.style.setProperty on a custom property, which the content security policy allows), never as markup.
 import { GLYPHS, GLYPH_UPM } from './glyph-data.ts';
-import { COLOUR_STEPS, fillFrame, makePlan, newFrame, progressOf, sampleCells, scrollAt, visibilityAt } from './dissolve-math.ts';
+import { COLOUR_STEPS, clamp01, fillFrame, makePlan, newFrame, sampleCells, scrollAt, visibilityAt } from './dissolve-math.ts';
 import type { Cell, Frame, Plan } from './dissolve-math.ts';
 import { advanceOf, directionOf, fitReason, needsFrame, pitchReport, placeAfterSwitch, stickyState } from './scene-logic.ts';
 import { formatDebug } from './scene-debug.ts';
-import { debugNotes } from './debug-bus.ts';
+import { createStoryDriver } from './story-scene.ts';
+import type { Timeline } from './replay-math.ts';
 import { viewWidth } from './viewport.ts';
 import type { LineReport, TraceRow } from './scene-debug.ts';
 
@@ -24,8 +25,9 @@ export const SETTINGS = {
   minWidthDebug: 320,
   /** the pixel ratio the canvas is drawn at is at most this */
   maxPixelRatio: 2,
-  /** how quickly the drawn progress follows the scroll position, in milliseconds, for a mouse or trackpad (a wheel that jumps by a hundred pixels still moves smoothly); a touch screen draws the scroll position itself, with no lag */
-  followMs: 70,
+  /** how quickly the drawn scroll position follows the real one, in milliseconds (a wheel that jumps by a hundred pixels still moves smoothly); a touch screen follows a little faster, so that a finger on the glass is not left behind */
+  followMs: 85,
+  followTouchMs: 55,
   /** a measured letter pitch may differ this much from the outlines' before the page decides the font is not the one drawn here */
   pitchTolerance: 0.03,
 } as const;
@@ -113,6 +115,8 @@ const hex = (value: string): [number, number, number] | undefined => {
 export interface DissolveOptions {
   /** the debug readout's element (present only for ?scene=debug); its text is rewritten as the scene changes */
   readonly debug?: HTMLElement | null;
+  /** the recorded rescue that follows the heading in the same pinned stage (the timeline it is drawn on, and the number of texts it walks through) */
+  readonly story?: { readonly timeline: Timeline; readonly slots: number };
 }
 
 const TRACE_LENGTH = 12;
@@ -121,9 +125,10 @@ const EVENT_LENGTH = 4;
 /**
  * Starts the dissolve on a scene. Returns a function that stops it and leaves the plain layout.
  *
- * What the visitor sees is a pure function of the progress: every frame writes all four custom properties, the phase and the whole canvas from
- * `visibilityAt(p)` and `fillFrame(plan, p)`, and nothing is skipped because the last frame wrote the same thing. The only state that survives from
- * frame to frame is `cur`, the drawn progress, and on a touch screen even that is the scroll position itself.
+ * What the visitor sees is a pure function of the scroll position: every frame writes all four custom properties, the phase, the whole canvas and the
+ * whole story from `visibilityAt(p)`, `fillFrame(plan, p)` and `sceneAt(timeline, p2)`, and nothing is skipped because the last frame wrote the same
+ * thing. The only state that survives from frame to frame is `curS`, the drawn scroll position, which follows the real one a little behind it. The
+ * pinned distance has two parts: the dissolve (progress p, over `d1` pixels) and then the recorded rescue (progress p2, over `d2` pixels) in the same stage.
  */
 export function startDissolve(scene: HTMLElement, options: DissolveOptions = {}): () => void {
   const stage = scene.querySelector<HTMLElement>('.scene-stage');
@@ -132,6 +137,7 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   const target = scene.querySelector<HTMLElement>('[data-dissolve-role="target"]');
   const hero = scene.querySelector<HTMLElement>('.hero');
   const reveal = scene.querySelector<HTMLElement>('.reveal');
+  const story = options.story === undefined ? undefined : createStoryDriver(scene, options.story.timeline, options.story.slots);
   const ctx = canvas?.getContext('2d') ?? null;
   const debugRoot = options.debug ?? null;
   const debugBody = debugRoot?.querySelector<HTMLElement>('.scene-debug-body') ?? null;
@@ -142,8 +148,8 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   }
 
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  // a touch screen draws the scroll position itself; a mouse or trackpad gets a short follow
-  const follow = window.matchMedia('(pointer: coarse)').matches ? 0 : SETTINGS.followMs;
+  // the drawn scroll position follows the real one a little behind it, on every device (a finger gets a slightly quicker follow than a wheel)
+  const follow = window.matchMedia('(pointer: coarse)').matches ? SETTINGS.followTouchMs : SETTINGS.followMs;
   const minWidth = debugRoot !== null ? SETTINGS.minWidthDebug : SETTINGS.minWidth;
   let on = false;
   let building = false;
@@ -154,8 +160,10 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   let width = 0;
   let height = 0;
   let ratio = 1;
-  let cur = 0;
-  let target01 = 0;
+  let curS = 0;
+  let targetS = 0;
+  let d1 = 1;
+  let d2 = 0;
   let raf = 0;
   let lastTime = 0;
   let lastScrollAt = -1e9;
@@ -195,15 +203,25 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   };
 
   const faceName = (): string => getComputedStyle(source).fontFamily.split(',')[0]?.replace(/["']/g, '').trim() ?? '';
-  const progress = (): number => {
-    const rect = scene.getBoundingClientRect();
-    return progressOf(rect.top, rect.height, stage.offsetHeight);
+  /** How far into the scene the page is scrolled, in pixels (0 until the stage is pinned). */
+  const scrolled = (): number => Math.max(0, -scene.getBoundingClientRect().top);
+  /** The dissolve's progress and the story's, for a scroll distance into the scene. */
+  const p1Of = (s: number): number => clamp01(s / d1);
+  const p2Of = (s: number): number => (d2 > 0 ? clamp01((s - d1) / d2) : 0);
+  const progress = (): number => p1Of(scrolled());
+  /** Reads where the dissolve ends and the story ends, from two markers the stylesheet places at those distances. */
+  const measureDistances = (): void => {
+    const a = scene.querySelector<HTMLElement>('[data-pin="dissolve"]')?.offsetTop;
+    const b = scene.querySelector<HTMLElement>('[data-pin="story"]')?.offsetTop;
+    const whole = Math.max(1, scene.offsetHeight - stage.offsetHeight);
+    d1 = a !== undefined && a > 0 ? a : whole;
+    d2 = story !== undefined && b !== undefined && b > d1 ? b - d1 : 0;
   };
 
   const snapshot = () => {
     const rect = stage.getBoundingClientRect();
     const sceneRect = scene.getBoundingClientRect();
-    const p = progressOf(sceneRect.top, sceneRect.height, stage.offsetHeight);
+    const p = progress();
     const vv = window.visualViewport;
     return {
       state,
@@ -230,10 +248,10 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
       sceneHeight: sceneRect.height,
       scrollY: window.scrollY,
       p,
-      drawn: cur,
+      drawn: p1Of(curS),
       phase: scene.dataset.phase ?? '',
       visible: sceneRect.bottom > 0 && sceneRect.top < window.innerHeight,
-      sticky: stickyState(on, p, rect.top),
+      sticky: stickyState(on, clamp01(scrolled() / Math.max(1, d1 + d2)), rect.top),
       squares: plan?.count ?? 0,
       frames,
       lastFrameMs,
@@ -261,7 +279,7 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     if (debugBody === null) return;
     // the tab always says the verdict and the position; the body, when open, says everything
     const s = snapshot();
-    const notes = [...debugNotes.values()];
+    const notes = story === undefined ? [] : [story.debug()];
     if (debugTab !== null) debugTab.textContent = `debug: ${s.state === 'on' ? 'ON' : s.state === 'off' ? 'OFF' : 'WAITING'} ${s.direction.toUpperCase()} p${s.p.toFixed(2)} d${s.drawn.toFixed(2)}${s.sticky === 'NOT HOLDING' ? ' NOT STICKY' : ''}${notes.map((n) => ` | ${n.tab}`).join('')} (tap)`;
     if (readoutOpen()) debugBody.textContent = [formatDebug(s), ...notes.map((n) => n.body)].join('\n\n');
   };
@@ -334,6 +352,9 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     revealBottom = reveal.getBoundingClientRect().bottom - stageRect.top;
     const fit = fitReason(heroBottom, revealBottom, height);
     if (fit !== undefined) return fit;
+    measureDistances();
+    const storyProblem = story?.build(height);
+    if (storyProblem !== undefined) return storyProblem;
     const seen = inspect(stageRect);
     if (seen.problem !== undefined || seen.from === undefined || seen.to === undefined) return seen.problem ?? 'the headings could not be read';
     const { from, to } = seen;
@@ -370,13 +391,15 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   };
 
   /** Draws progress p: every visible thing, from the one pure function, every time. */
-  function paint(p: number): void {
+  function paint(s: number, rest: boolean): void {
+    const p = p1Of(s);
     const v = visibilityAt(p);
     scene.style.setProperty('--src-a', v.src.toFixed(3));
     scene.style.setProperty('--rest-a', v.rest.toFixed(3));
     scene.style.setProperty('--dst-a', v.dst.toFixed(3));
     scene.style.setProperty('--late-a', v.late.toFixed(3));
     if (scene.dataset.phase !== v.phase) scene.dataset.phase = v.phase;
+    story?.paint(p2Of(s), v.late, rest);
     if (plan === undefined || frame === undefined || ctx === null || canvas === null) return;
     const started = performance.now();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -436,9 +459,9 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   /** Draws the scroll position as it is now. */
   const repaint = (): void => {
     if (!on) return;
-    target01 = progress();
-    cur = target01;
-    paint(cur);
+    targetS = scrolled();
+    curS = targetS;
+    paint(curS, true);
   };
 
   function tick(now: number): void {
@@ -447,14 +470,15 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     ticks++;
     const dt = Math.min(64, lastTime === 0 ? 16 : now - lastTime);
     lastTime = now;
-    target01 = progress();
-    if (follow === 0) cur = target01;
-    else {
-      cur += (target01 - cur) * (1 - Math.exp(-dt / follow));
-      if (Math.abs(target01 - cur) < 0.0004) cur = target01;
-    }
-    paint(cur);
-    if (needsFrame(now, lastScrollAt, cur, target01)) schedule();
+    targetS = scrolled();
+    // the drawn position trails the real one, but never by more than part of a screen (a jump of thousands of pixels does not take a second to arrive)
+    const lag = 0.4 * window.innerHeight;
+    curS = Math.min(targetS + lag, Math.max(targetS - lag, curS));
+    curS += (targetS - curS) * (1 - Math.exp(-dt / follow));
+    if (Math.abs(targetS - curS) < 0.4) curS = targetS;
+    const resting = curS === targetS && now - lastScrollAt > 140;
+    paint(curS, resting);
+    if (needsFrame(now, lastScrollAt, curS, targetS)) schedule();
     else {
       lastTime = 0;
       // a scroll has come to rest: the squares must still lie on the letters (nothing moved under them while the page was moving)
@@ -549,6 +573,7 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     raf = 0;
     switchLayout('off');
     delete scene.dataset.phase;
+    story?.clear();
     clearVars();
     ctx?.clearRect(0, 0, canvas?.width ?? 0, canvas?.height ?? 0);
     state = 'off';
@@ -601,10 +626,10 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   const onFonts = (): void => attempt();
   // a keyboard user who tabs into a part that is faded out is taken to where that part shows
   const onFocusHero = (): void => {
-    if (on && cur > 0.06) window.scrollTo({ top: scrollAt(window.scrollY + scene.getBoundingClientRect().top, scene.offsetHeight, stage.offsetHeight, 0) });
+    if (on && p1Of(curS) > 0.06) window.scrollTo({ top: scrollAt(window.scrollY + scene.getBoundingClientRect().top, scene.offsetHeight, stage.offsetHeight, 0) });
   };
   const onFocusReveal = (): void => {
-    if (on && cur < 0.94) window.scrollTo({ top: scrollAt(window.scrollY + scene.getBoundingClientRect().top, scene.offsetHeight, stage.offsetHeight, 1) });
+    if (on && curS < d1 + d2 - 2) window.scrollTo({ top: scrollAt(window.scrollY + scene.getBoundingClientRect().top, scene.offsetHeight, stage.offsetHeight, 1) });
   };
   const resizer = new ResizeObserver(onStageResize);
   const onError = (e: ErrorEvent | PromiseRejectionEvent): void => {

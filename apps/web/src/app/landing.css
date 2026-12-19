@@ -8,12 +8,19 @@
 .scene {
   position: relative;
   --hero-size: min(calc(100cqw / 8.6), 20svh, 11rem); /* the first heading: its widest line, "the borrow.", is 8.4 em wide, so it fills the grid at any width */
-  --pin: 150svh; /* how far the visitor scrolls while the stage is pinned */
+  --pin: 150svh; /* how far the visitor scrolls while the stage is pinned for the dissolve */
+  --story-pin: 0px; /* and for the recorded rescue that follows it in the same stage, when the page has one */
+}
+.scene[data-story] {
+  --story-pin: 520svh; /* about 74 percent of a screen for each of the seven parts: the introduction and the six steps */
 }
 /* A thumb flings a page across more than a screen in a fraction of a second, so on a phone or any touch screen the pinned distance is long enough for the dissolve to be seen */
 @media (max-width: 40rem), (pointer: coarse) {
   .scene {
     --pin: 240svh;
+  }
+  .scene[data-story] {
+    --story-pin: 600svh;
   }
 }
 .hero-inner,
@@ -117,7 +124,22 @@
 
 /* the pinned layout */
 .scene[data-dissolve='on'] {
-  height: calc(100svh + var(--pin));
+  height: calc(100svh + var(--pin) + var(--story-pin));
+}
+/* two zero-size markers at the distances where the dissolve ends and the story ends, which the script reads */
+.scene-pin {
+  display: none;
+}
+.scene[data-dissolve='on'] .scene-pin {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: var(--pin);
+  width: 0;
+  height: 0;
+}
+.scene[data-dissolve='on'] .scene-pin[data-pin='story'] {
+  top: calc(var(--pin) + var(--story-pin));
 }
 .scene[data-dissolve='on'] .scene-stage {
   position: sticky;
@@ -132,7 +154,9 @@
 }
 .scene[data-dissolve='on'] .reveal {
   position: absolute;
-  inset: 44% 0 auto 0;
+  inset: 0;
+  display: flex;
+  align-items: center;
   padding-block: 0;
 }
 .scene-canvas {
@@ -156,7 +180,7 @@
   opacity: var(--dst-a, 0);
 }
 .scene[data-dissolve='on'] .reveal-late {
-  opacity: var(--late-a, 0);
+  opacity: var(--late-a, 0); /* with a story, the script writes this paragraph's opacity itself (an inline value wins) */
 }
 .scene[data-dissolve='on']:not([data-phase='hero']) [data-fade='rest'],
 .scene[data-dissolve='on']:not([data-phase='reveal']) .reveal-late {
@@ -211,61 +235,47 @@
 }
 
 /*
- * The replay section: six steps of the recorded rescue beside (or above) a timeline of the attack's ledgers drawn from squares. Two layouts of the same
- * markup, as for the hero: the plain one (data-replay="off", the default: what loads, what no script, reduced motion and a screen that cannot hold it
- * keep) is a list of the steps and the whole drawing once; the pinned one (data-replay="on", set by script) is a sticky stage in which the text of one
- * step shows at a time and the drawing moves and zooms with the scroll.
+ * The recorded rescue, in the same stage as the second heading: the introduction line, then six steps of text beside (or above) a timeline of the
+ * attack's ledgers drawn on a canvas. Plain layout first (the default: what loads, and what no script, reduced motion and a screen that cannot hold
+ * the stage keep): one column, the heading, the line, the whole timeline drawn once as an image, then the six steps as a list. The pinned layout
+ * (data-dissolve="on") puts the same parts on one grid whose two columns share their top and bottom edges, and the script moves what shows with the scroll.
  */
-.story {
-  padding-block: clamp(3rem, 9svh, 6rem);
-}
-.replay-scene {
-  position: relative;
-  --story-pin: 280svh; /* how far the visitor scrolls while the stage is pinned: about 47 percent of a screen for each of the six steps */
-}
-@media (max-width: 40rem), (pointer: coarse) {
-  .replay-scene {
-    --story-pin: 330svh; /* a thumb moves in bigger strokes: a little more room for each step */
-  }
-}
-.replay-grid {
+.reveal-inner {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
     'head'
+    'intro'
     'visual'
-    'steps';
-  gap: var(--space-5);
-  width: min(100%, var(--wide-width));
-  margin-inline: auto;
-  padding-inline: var(--wide-pad);
+    'label'
+    'text'
+    'foot';
 }
-.story-head {
+.reveal-inner > h2 {
   grid-area: head;
 }
+.reveal-inner > .reveal-line {
+  grid-area: intro;
+}
 .story-label {
-  margin: 0;
+  grid-area: label;
+  margin: var(--space-7) 0 var(--space-5);
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--hairline);
+  max-width: none;
   font-family: var(--font-mono);
   font-size: var(--step--2);
-  font-weight: 400;
-  font-stretch: 100%;
   letter-spacing: 0.12em;
   line-height: 1.5;
   text-transform: uppercase;
   color: var(--muted);
 }
-.story-sub {
-  max-width: none;
-  margin: 0.25rem 0 0;
-  font-family: var(--font-mono);
-  font-size: var(--step--2);
-  color: var(--muted);
-}
-.story-ticks {
-  display: none;
+.story-sub::before {
+  content: ' \00b7  ';
+  white-space: pre;
 }
 .story-steps {
-  grid-area: steps;
+  grid-area: text;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -277,9 +287,6 @@
   margin: 0 0 var(--space-6);
   max-width: 36rem;
 }
-.story-step + .story-step {
-  margin-top: 0;
-}
 .story-step h3 {
   margin: 0 0 var(--space-3);
   font-family: var(--font-display);
@@ -287,7 +294,7 @@
   font-stretch: var(--display-stretch);
   letter-spacing: var(--display-tracking);
   line-height: var(--display-leading);
-  font-size: clamp(1.375rem, 1.1rem + 1.6vw, 2.25rem);
+  font-size: clamp(1.5rem, 1.1rem + 1.4vw, 2.25rem);
   text-wrap: balance;
 }
 .story-step h3::before {
@@ -303,148 +310,206 @@
 }
 .story-step p {
   max-width: none;
-  margin: 0 0 var(--space-3);
+  margin: 0;
   font-size: clamp(1rem, 0.95rem + 0.3vw, 1.125rem);
   line-height: 1.55;
   color: var(--read);
 }
 .story-end {
-  margin-top: var(--space-4);
+  grid-area: foot;
+  max-width: 36rem;
 }
 .story-scope {
+  margin: 0 0 var(--space-3);
   font-size: var(--step--1);
   color: var(--muted);
 }
 .story-links {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3) var(--space-6);
+  gap: var(--space-2) var(--space-6);
+  margin: 0;
 }
 .story-links a {
   font-weight: 600;
 }
+.story-progress {
+  display: none;
+}
 .story-visual {
   grid-area: visual;
   width: 100%;
-  max-width: 36rem;
+  max-width: 26rem;
+  margin: var(--space-6) 0 0;
 }
-.timeline {
+.story-svg {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 420 / 240;
+  aspect-ratio: 360 / 470;
 }
-.tl-sq {
+.story-canvas {
+  display: none;
+}
+.tl-paper {
   fill: var(--text);
 }
-.tl-sq.is-alarm,
-.tl-sq.is-window {
+.tl-accent {
   fill: var(--accent);
 }
-.tl-leader {
-  stroke: var(--muted);
-  stroke-width: 1;
-}
-.tl-span {
-  stroke: var(--text);
-  stroke-width: 1;
-}
-.tl-name {
-  fill: var(--read);
-  font-family: var(--font-mono);
-  letter-spacing: 0.02em;
-}
-.tl-name.is-accent {
-  fill: var(--accent);
-}
-.tl-num {
-  fill: var(--muted);
-  font-family: var(--font-mono);
-}
-.kp-full {
-  fill: var(--text);
-}
-.kp-empty {
+.tl-outline {
   fill: none;
   stroke: var(--muted);
   stroke-width: 1;
 }
-
-/* the pinned layout */
-.replay-scene[data-replay='on'] {
-  height: calc(100svh + var(--story-pin));
+.tl-line {
+  stroke-width: 1;
 }
-.replay-scene[data-replay='on'] .replay-stage {
-  position: sticky;
-  top: 0;
+.tl-line.tl-muted {
+  stroke: var(--muted);
+}
+.tl-line.tl-read {
+  stroke: var(--read);
+}
+.tl-text {
+  font-family: var(--font-mono);
+}
+.tl-text.tl-read {
+  fill: var(--read);
+}
+.tl-text.tl-muted {
+  fill: var(--muted);
+}
+.tl-text.tl-accent {
+  fill: var(--accent);
+}
+
+/* the pinned layout: one grid, the text column and the picture sharing its top and bottom edges */
+.scene[data-dissolve='on'] .reveal-inner {
+  --body: clamp(18rem, 47svh, 29rem); /* the height of the picture, and of the label, the text and the foot together, on a wide screen */
+  --text-h: clamp(11.5rem, 29svh, 17rem);
+  grid-template-areas:
+    'head'
+    'visual'
+    'label'
+    'text'
+    'foot';
+  grid-template-rows: auto var(--visual-h, clamp(13rem, 37svh, 21rem)) auto var(--text-h) auto;
+  row-gap: var(--space-3);
+}
+.scene[data-dissolve='on'] .reveal-inner > .reveal-line {
+  grid-area: text;
+  align-self: start;
+  margin: 0;
+}
+.scene[data-dissolve='on'] .reveal-inner > h2 {
+  margin-bottom: var(--space-4);
+}
+.scene[data-dissolve='on'] .story-label {
+  margin: 0 0 var(--space-3);
+  border-top: 0;
+  padding-top: 0;
+}
+.scene[data-dissolve='on'] .story-steps {
+  display: grid;
+  align-self: start;
+}
+.scene[data-dissolve='on'] .story-step {
+  grid-area: 1 / 1;
+  align-self: start;
+  margin: 0;
+  opacity: 0; /* the script writes every text's opacity on every frame; until it has, nothing of the story shows */
+  pointer-events: none;
+}
+.scene[data-dissolve='on'] .reveal-line[data-story-intro] {
+  pointer-events: none;
+}
+.scene[data-dissolve='on'] .story-step h3 {
+  margin-bottom: var(--space-3);
+  font-size: clamp(1.375rem, 0.95rem + 1.35vw, 2rem);
+}
+.scene[data-dissolve='on'] .story-step h3::before {
+  display: none;
+}
+.scene[data-dissolve='on'] .story-step p,
+.scene[data-dissolve='on'] .reveal-line[data-story-intro] {
+  font-size: clamp(0.9375rem, 0.88rem + 0.36vw, 1.1875rem);
+  line-height: 1.5;
+}
+.scene[data-dissolve='on'] .story-step[data-on='1'],
+.scene[data-dissolve='on'] .story-end[data-on='1'] {
+  pointer-events: auto;
+}
+.scene[data-dissolve='on'] .story-progress {
+  grid-area: foot;
   display: flex;
   align-items: center;
-  height: 100svh;
-  overflow: hidden;
-}
-.replay-scene[data-replay='on'] .replay-grid {
-  grid-template-rows: auto clamp(10rem, 34svh, 20rem) auto;
-  gap: var(--space-3);
-}
-.replay-scene[data-replay='on'] .story-ticks {
-  display: flex;
-  gap: 0.35rem;
+  gap: 0.4rem;
+  align-self: end;
+  margin: 0;
   max-width: none;
-  margin: 0.6rem 0 0;
+  padding-bottom: 0.15rem;
+}
+.scene[data-dissolve='on'] .story-end {
+  grid-area: foot;
+  align-self: end;
+  opacity: 0;
+  pointer-events: none;
 }
 .story-tick {
   display: block;
   width: 0.5rem;
   height: 0.5rem;
   background: var(--text);
-  opacity: 0.25;
+  opacity: 0;
 }
-.replay-scene[data-replay='on'] .story-steps {
-  display: grid;
+.story-count {
+  margin-left: var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  opacity: 0;
 }
-.replay-scene[data-replay='on'] .story-step {
-  grid-area: 1 / 1;
-  align-self: start;
-  margin: 0;
-  opacity: 0; /* the script writes every step's opacity on every frame; until it has, only the first shows */
-  pointer-events: none;
-}
-.replay-scene[data-replay='on'] .story-step:first-child {
-  opacity: 1;
-}
-.replay-scene[data-replay='on'] .story-step[data-on='1'] {
-  pointer-events: auto;
-}
-.replay-scene[data-replay='on'] .story-step h3 {
-  font-size: clamp(1.25rem, 1rem + 1.2vw, 2rem);
-  margin-bottom: var(--space-2);
-}
-.replay-scene[data-replay='on'] .story-step p {
-  font-size: clamp(0.9375rem, 0.9rem + 0.25vw, 1.0625rem);
-  line-height: 1.5;
-  margin-bottom: var(--space-2);
-}
-.replay-scene[data-replay='on'] .story-visual {
-  height: 100%;
+.scene[data-dissolve='on'] .story-visual {
+  grid-area: visual;
+  position: relative;
   max-width: none;
+  margin: 0;
   min-height: 0;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
 }
-.replay-scene[data-replay='on'] .timeline {
+.scene[data-dissolve='on'] .story-svg {
+  display: none;
+}
+.scene[data-dissolve='on'] .story-canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
   height: 100%;
-  aspect-ratio: auto;
 }
-@media (min-width: 56rem) and (min-height: 32rem) {
-  .replay-scene[data-replay='on'] .replay-grid {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+@media (min-width: 56rem) and (min-height: 38rem) {
+  .scene[data-dissolve='on'] .reveal-inner {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     grid-template-areas:
-      'head visual'
-      'steps visual';
-    grid-template-rows: auto 1fr;
-    column-gap: var(--space-8);
-    align-items: start;
+      'head head'
+      'label visual'
+      'text visual'
+      'foot visual';
+    grid-template-rows: auto auto var(--text-h) auto;
+    column-gap: clamp(2rem, 4.5vw, 4.5rem);
+    row-gap: var(--space-3);
   }
-  .replay-scene[data-replay='on'] .story-visual {
-    align-self: center;
-    height: min(68svh, 36rem);
+  .scene[data-dissolve='on'] .reveal-inner > h2 {
+    margin-bottom: var(--space-5);
+  }
+  .scene[data-dissolve='on'] .story-label {
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--hairline);
+  }
+  .scene[data-dissolve='on'] .story-visual {
+    border-top: 1px solid var(--hairline);
   }
 }

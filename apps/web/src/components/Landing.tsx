@@ -1,6 +1,8 @@
 import { HERO } from '../landing/copy.ts';
 import type { RevealCopy } from '../landing/facts.ts';
+import type { Story } from '../landing/story.ts';
 import { SceneController } from './SceneController.tsx';
+import { StoryVisual } from './StoryVisual.tsx';
 
 /** What the debug readout says until the script has filled it (it is rendered only for ?scene=debug; see notes/61 for how to remove it). */
 const DEBUG_WAITING = 'scene debug (?scene=debug)\nthe script has not started: if the tab still says so, the page script did not run';
@@ -14,10 +16,12 @@ const Baseline = () => <i className="baseline" aria-hidden="true" />;
  * motion, or on a screen it does not fit, the scene is two plain sections one after the other. When the record has no window to speak of there is no
  * second section and nothing to dissolve into.
  */
-export function Landing({ reveal, debug = false }: { reveal: RevealCopy | undefined; debug?: boolean }) {
+export function Landing({ reveal, story, debug = false }: { reveal: RevealCopy | undefined; story?: Story | undefined; debug?: boolean }) {
   return (
     <>
-      <div className="scene" id="landing-scene" data-dissolve="off">
+      <div className="scene" id="landing-scene" data-dissolve="off" {...(story !== undefined ? { 'data-story': '' } : {})}>
+        <i className="scene-pin" data-pin="dissolve" aria-hidden="true" />
+        {story !== undefined && <i className="scene-pin" data-pin="story" aria-hidden="true" />}
         <div className="scene-stage">
           <section className="hero">
             <div className="hero-inner">
@@ -61,20 +65,50 @@ export function Landing({ reveal, debug = false }: { reveal: RevealCopy | undefi
                     <Baseline />
                   </span>
                 </h2>
-                <div className="reveal-late">
-                  <p className="reveal-line">{reveal.line}</p>
-                  <p>
-                    <a className="quiet-link" href="/replay">
-                      {HERO.revealLink}
-                    </a>
-                  </p>
-                </div>
+                <p className="reveal-line reveal-late" data-story-intro="">
+                  {reveal.line}
+                </p>
+                {story !== undefined && (
+                  <>
+                    <p className="story-label" data-story-label="">
+                      {story.label}
+                      <span className="story-sub">{story.sub}</span>
+                    </p>
+                    <ol className="story-steps">
+                      {story.steps.map((step) => (
+                        <li key={step.id} className="story-step" data-step="">
+                          <h3>{step.title}</h3>
+                          <p>{step.text}</p>
+                        </li>
+                      ))}
+                    </ol>
+                    <div className="story-end" data-story-end="">
+                      <p className="story-scope">{story.scope}</p>
+                      <p className="story-links">
+                        <a href={story.links.all.href}>{story.links.all.text}</a>
+                        <a href={story.links.check.href}>{story.links.check.text}</a>
+                      </p>
+                    </div>
+                    <p className="story-progress" aria-hidden="true">
+                      {story.steps.map((step) => (
+                        <i key={step.id} className="story-tick" data-tick="" />
+                      ))}
+                      <span className="story-count" data-count="">
+                        {`${String(1).padStart(2, '0')} / ${String(story.steps.length).padStart(2, '0')}`}
+                      </span>
+                    </p>
+                    <div className="story-visual" aria-hidden="true">
+                      <StoryVisual story={story} />
+                      <canvas className="story-canvas" data-story-canvas="" aria-hidden="true" />
+                    </div>
+                  </>
+                )}
               </div>
             </section>
           )}
           <canvas className="scene-canvas" aria-hidden="true" />
         </div>
-        {reveal !== undefined && <SceneController />}
+        {reveal !== undefined && <SceneController {...(story !== undefined ? { story: { timeline: story.timeline, slots: story.slots } } : {})} />}
       </div>
     {debug && (
       <div className="scene-debug" id="scene-debug">

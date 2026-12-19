@@ -8,5 +8,4 @@ export const HERO = {
   primary: 'Enter the app',
   quiet: 'Watch the recorded rescue',
   note: 'Test network and play money only. The rescue shown on this site is a staged replay, recorded on chain.',
-  revealLink: 'See it ledger by ledger',
 } as const;
