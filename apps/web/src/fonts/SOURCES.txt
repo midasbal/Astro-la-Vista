@@ -1,0 +1,13 @@
+Fonts of the site, self-hosted. All are under the SIL Open Font License, Version 1.1; the licence text of each is beside its files.
+
+The font files are the latin subset woff2 files published by the Fontsource project on the npm registry, unchanged.
+
+folder                      npm package                              version   used for
+anybody                     @fontsource-variable/anybody             5.3.1     display and accent words (800 weight, 125 percent width)
+schibsted-grotesk           @fontsource-variable/schibsted-grotesk   5.3.1     body text
+ibm-plex-mono               @fontsource/ibm-plex-mono                5.3.2     numbers, hashes, addresses, code (400)
+instrument-serif-outlines   @fontsource/instrument-serif             5.3.1     no font file: only its licence text, because the two italic letters
+                                                                               "la" of the wordmark (src/brand/wordmark-data.ts) are outlines traced from
+                                                                               its italic
+
+The other letters of the wordmark are outlines traced from the Anybody file above.

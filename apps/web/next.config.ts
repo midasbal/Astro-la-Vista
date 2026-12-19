@@ -9,8 +9,6 @@ const config: NextConfig = {
   async headers() {
     return [
       { source: '/:path*', headers: STATIC_HEADERS.map((h) => ({ key: h.key, value: h.value })) },
-      // the design lab is temporary and must stay out of search indexes (remove this entry with the lab)
-      { source: '/lab', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] },
     ];
   },
 };

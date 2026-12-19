@@ -1,0 +1,69 @@
+/*
+ * The design tokens of the site: one place for every colour, face, size, space, corner and focus mark. The site is dark only.
+ * The palette is Oxblood. The accent means the alarm: it marks alarm lines, the details of the wordmark and the hero's accent words,
+ * and it fills no button. Money back in a wallet has its own green. "Could not be read" is the muted neutral, drawn dashed.
+ * The faces (--face-display, --face-body, --face-mono) are set on <html> by next/font (see fonts.ts).
+ */
+:root {
+  color-scheme: dark;
+
+  /* ground and ink */
+  --ground: #0f0c0c;
+  --raised: #1a1515;
+  --hairline: #332b2b;
+  --text: #ede6dd;
+  --read: #c7c1b9; /* long reading text: softer than --text, so a page of paragraphs does not glare on the dark ground */
+  --muted: #a39a92;
+  --accent: #f0505f;
+  --paper: var(--text); /* the fill of a primary button */
+  --button-text: #0f0c0c; /* the label of a primary button: ink on paper */
+
+  /* the four states */
+  --state-quiet: #9ab3a8;
+  --state-alarm: #f0505f;
+  --state-unread: #a39a92;
+  --state-back: #7fd39b;
+
+  /* faces */
+  --font-display: var(--face-display), system-ui, sans-serif;
+  --font-body: var(--face-body), system-ui, sans-serif;
+  --font-mono: var(--face-mono), ui-monospace, monospace;
+  --display-weight: 800;
+  --display-stretch: 125%;
+  --display-tracking: -0.02em;
+  --display-leading: 0.98;
+
+  /* type scale (a ratio of about 1.2 from a 1.0625rem base; the display steps grow with the width of the screen) */
+  --step--2: 0.75rem;
+  --step--1: 0.875rem;
+  --step-0: 1.0625rem;
+  --step-1: 1.25rem;
+  --step-2: clamp(1.4rem, 1.2rem + 0.8vw, 1.7rem);
+  --step-3: clamp(1.7rem, 1.3rem + 1.6vw, 2.4rem);
+  --step-4: clamp(2.1rem, 1.5rem + 2.6vw, 3.4rem);
+  --leading-body: 1.6;
+  --leading-read: 1.75;
+  --measure: 64ch;
+  --measure-read: 60ch;
+
+  /* space (a base of 0.25rem) */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+  --space-8: 5rem;
+  --page-width: 45rem;
+  --page-pad: 1rem;
+
+  /* corners: square, as in the lab */
+  --radius: 0;
+  --radius-small: 2px;
+
+  /* the focus mark: the text colour, never the accent, so that focus never looks like an alarm */
+  --focus-width: 2px;
+  --focus-offset: 3px;
+  --focus-color: var(--text);
+}

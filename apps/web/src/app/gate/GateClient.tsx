@@ -148,14 +148,14 @@ export function GateClient() {
         <>
           <h2>1. Create a passkey</h2>
           <p>Passkey domain: {rpId}</p>
-          <button disabled={busy} onClick={create}>
+          <button className="primary" disabled={busy} onClick={create}>
             Create passkey
           </button>
           {created !== undefined && (
             <ul>
-              <li>Credential id: {toBase64Url(created.credentialId)}</li>
-              <li>Public key (65 bytes): {toHex(created.publicKey)}</li>
-              <li>Address it would derive to: {created.address}</li>
+              <li>Credential id: <code>{toBase64Url(created.credentialId)}</code></li>
+              <li>Public key (65 bytes): <code>{toHex(created.publicKey)}</code></li>
+              <li>Address it would derive to: <code>{created.address}</code></li>
             </ul>
           )}
           <h2>2. Sign a random challenge</h2>

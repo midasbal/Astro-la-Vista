@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STATIC_HEADERS, buildCsp } from '@astro/chain';
-import { checkSite, headerProblems, jsonProblems, liveBundleReport, markupProblems, noindexProblems, scriptUrls } from '../check-site.ts';
+import { assetProblems, checkSite, headerProblems, jsonProblems, liveBundleReport, markupProblems, scriptUrls } from '../check-site.ts';
 
 const good = (nonce: string): Headers => {
   const headers = new Headers(STATIC_HEADERS.map((h) => [h.key, h.value] as [string, string]));
@@ -108,26 +108,26 @@ test('the site check asks for /api/board and expects JSON from it', async () => 
   assert.ok(board !== undefined && board.problems.some((p) => p.includes('expected application/json')) && board.problems.some((p) => p.includes('not a board')));
 });
 
-// The design lab's tests leave with the lab (the lab is temporary).
-test('the lab must say noindex in a header and in the page: either one missing is a problem', () => {
-  const meta = '<meta name="robots" content="noindex, nofollow"/>';
-  assert.deepEqual(noindexProblems(new Headers({ 'x-robots-tag': 'noindex, nofollow' }), meta), []);
-  assert.equal(noindexProblems(new Headers(), meta).length, 1);
-  assert.equal(noindexProblems(new Headers({ 'x-robots-tag': 'noindex' }), '<meta name="robots" content="index, follow"/>').length, 1);
-  assert.equal(noindexProblems(new Headers(), '<html></html>').length, 2);
-});
-
-test('the site check asks for the lab, with and without a query, and reports a lab that is open to search engines', async () => {
-  const seen: string[] = [];
-  let n = 0;
-  const fake = (async (url: URL) => {
-    seen.push(url.pathname + url.search);
-    return new Response('<html></html>', { status: url.pathname === '/no-such-page' ? 404 : 200, headers: good(`bm9uY2UtMTIzNDU2Nzg5${n++}`) });
-  }) as unknown as typeof fetch;
-  const reports = await checkSite('http://x.test/', false, fake);
-  assert.ok(seen.includes('/lab'));
-  assert.ok(seen.some((s) => s.startsWith('/lab?palette=')));
-  const lab = reports.filter((r) => r.path.startsWith('/lab'));
-  assert.equal(lab.length, 3);
-  assert.ok(lab.every((r) => r.problems.some((p) => p.includes('noindex'))));
+test('assets: the page must name icons and fonts that are served as such, and no font may hide text while it loads', async () => {
+  const base = 'https://x.test/';
+  const page = '<link rel="stylesheet" href="/s/a.css"/><link rel="icon" href="/favicon.ico" sizes="48x48"/><link rel="apple-touch-icon" href="/apple-icon.png"/>';
+  const face = (display: string) => `@font-face{font-family:a;src:url(../m/a.woff2)format("woff2");font-display:${display}}`.repeat(3);
+  const files = (sheet: string, iconType = 'image/png', fontType = 'font/woff2'): typeof fetch =>
+    (async (input: string | URL | Request) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/s/a.css') return new Response(sheet, { status: 200, headers: { 'content-type': 'text/css' } });
+      if (path === '/m/a.woff2') return new Response('f', { status: 200, headers: { 'content-type': fontType } });
+      if (path === '/favicon.ico' || path === '/apple-icon.png') return new Response('i', { status: 200, headers: { 'content-type': iconType } });
+      return new Response('no', { status: 404 });
+    }) as typeof fetch;
+  assert.deepEqual(await assetProblems(page, base, files(face('swap'))), []);
+  assert.deepEqual(await assetProblems(page, base, files(face('optional'))), []);
+  assert.match((await assetProblems(page, base, files(face('block')))).join(), /font-display block/);
+  assert.match((await assetProblems(page, base, files(face('swap').replaceAll('font-display:swap', '')))).join(), /font-display unset/);
+  assert.match((await assetProblems(page, base, files(face('swap'), 'text/html'))).join(), /expected an image/);
+  assert.match((await assetProblems(page, base, files(face('swap'), 'image/png', 'text/html'))).join(), /expected font\/woff2/);
+  assert.match((await assetProblems(page, base, files(face('swap').slice(0, 80)))).join(), /declare 1 font/);
+  assert.match((await assetProblems('<html></html>', base, files(face('swap')))).join(), /no icon[\s\S]*no Apple touch icon/);
+  assert.match((await assetProblems(page.replace('/favicon.ico', '/missing.ico'), base, files(face('swap')))).join(), /missing\.ico: status 404/);
+  assert.match((await assetProblems(page.replace('/s/a.css', 'https://evil.example/a.css'), base, files(face('swap')))).join(), /not from this origin/);
 });

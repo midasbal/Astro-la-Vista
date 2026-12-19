@@ -239,7 +239,7 @@ export function WalletClient() {
       {allowed && session === undefined && (
         <>
           <h2>Start</h2>
-          <button disabled={busy !== ''} onClick={create}>
+          <button className="primary" disabled={busy !== ''} onClick={create}>
             Create wallet
           </button>
           <button disabled={busy !== ''} onClick={signInNow}>
@@ -273,7 +273,7 @@ export function WalletClient() {
           {snapshot === undefined && busy !== '' && <p role="status">Reading the wallet...</p>}
           <ul>
             <li>
-              Address: {session.address} (<a href={explorerUrl(session.address)} rel="noopener noreferrer" target="_blank">open in explorer</a>)
+              Address: <code>{session.address}</code> (<a href={explorerUrl(session.address)} rel="noopener noreferrer" target="_blank">open in explorer</a>)
             </li>
             {snapshot !== undefined && (
               <>

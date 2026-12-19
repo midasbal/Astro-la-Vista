@@ -23,7 +23,7 @@ export function StatusLookup() {
         Wallet address{' '}
         <input name="address" value={value} onChange={(event) => setValue(event.target.value)} size={60} autoComplete="off" spellCheck={false} />
       </label>{' '}
-      <button type="submit">Check this wallet</button>
+      <button type="submit" className="primary">Check this wallet</button>
       {problem !== '' && (
         <p role="alert" className="alert">
           {problem}

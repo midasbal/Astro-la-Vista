@@ -20,6 +20,7 @@ export function HealthPanel() {
       clearInterval(timer);
     };
   }, []);
+  const STATE = { ok: 'quiet', warn: 'alarm', bad: 'alarm', unknown: 'unread' } as const;
   const word = { ok: 'fine', warn: 'worth a look', bad: 'NOT fine', unknown: 'unknown' } as const;
   return (
     <section>
@@ -30,7 +31,7 @@ export function HealthPanel() {
         <ul>
           {report.ledger !== undefined && <li>Read at ledger {report.ledger}</li>}
           {report.items.map((item) => (
-            <li key={item.name}>
+            <li key={item.name} data-state={STATE[item.status]}>
               {item.text} ({word[item.status]})
             </li>
           ))}

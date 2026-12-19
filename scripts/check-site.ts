@@ -68,8 +68,9 @@ export function scriptUrls(body: string, base: string): string[] {
  * Requests, and what each must show: the three pages (the gate twice, to see a fresh nonce), a page that does not exist, and a prefetch
  * request, which once slipped past the proxy. Every one must carry the full set of headers.
  */
-const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; noindex?: true }> = [
-  { path: '/', status: 200 },
+const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; assets?: true }> = [
+  // the home page also has its icons and fonts fetched (see assetProblems)
+  { path: '/', status: 200, assets: true },
   { path: '/gate', status: 200 },
   { path: '/gate', status: 200 },
   { path: '/gate', status: 200, headers: { Purpose: 'prefetch' } },
@@ -86,17 +87,57 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
   // the board's read: a plain GET that answers 200 with JSON (it reads the chain on our side; a failed reading is said inside the answer, not by a status)
   { path: '/api/board', status: 200, json: true },
   { path: '/no-such-page', status: 404 },
-  // the design lab: temporary, kept out of search indexes, with its switches in the address. These requests leave with the lab.
-  { path: '/lab', status: 200, noindex: true },
-  { path: '/lab?palette=e&type=d&mark=4&mode=light&view=both', status: 200, noindex: true },
-  { path: '/lab?palette=f&type=f&mark=7&button=paper&read=std&view=both', status: 200, noindex: true },
 ];
 
-/** The design lab must tell search engines to stay away, in a header and in the page. Leaves with the lab. */
-export function noindexProblems(headers: Headers, body: string): string[] {
+/**
+ * The icons and fonts a page asks for must be there, from this origin, and be what they claim to be: the page names an icon and an Apple touch icon, each answers 200 with an
+ * image type; every stylesheet it loads declares its fonts with a font-display that never hides text (swap or optional), and each font file answers 200 as font/woff2.
+ */
+export async function assetProblems(body: string, base: string, fetcher: typeof fetch): Promise<string[]> {
   const problems: string[] = [];
-  if (!/noindex/i.test(headers.get('x-robots-tag') ?? '')) problems.push('X-Robots-Tag: noindex is missing');
-  if (!/<meta\s+name="robots"\s+content="[^"]*noindex[^"]*"/i.test(body)) problems.push('the robots meta tag with noindex is missing');
+  const origin = new URL(base).origin;
+  const attrOf = (tag: string, name: string): string | undefined => new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag)?.slice(1).find((v) => v !== undefined);
+  const links = [...body.matchAll(/<link\b[^>]*>/gi)].map(([tag]) => ({ rel: (attrOf(tag, 'rel') ?? '').toLowerCase(), href: attrOf(tag, 'href') }));
+  const fetchOne = async (href: string, from: string): Promise<{ url: URL; response: Response } | undefined> => {
+    const url = new URL(href, from);
+    if (url.origin !== origin) {
+      problems.push(`${href} is not from this origin`);
+      return undefined;
+    }
+    const response = await fetcher(url);
+    if (response.status !== 200) {
+      problems.push(`${url.pathname}: status ${response.status}, expected 200`);
+      return undefined;
+    }
+    return { url, response };
+  };
+  const icons = links.filter((l) => l.rel === 'icon' || l.rel === 'shortcut icon');
+  if (icons.length === 0) problems.push('the page names no icon');
+  if (!links.some((l) => l.rel === 'apple-touch-icon')) problems.push('the page names no Apple touch icon');
+  for (const link of links.filter((l) => l.href !== undefined && (l.rel.includes('icon')))) {
+    const got = await fetchOne(link.href as string, base);
+    const type = got?.response.headers.get('content-type') ?? '';
+    if (got !== undefined && !/^image\//i.test(type)) problems.push(`${got.url.pathname}: content type "${type}", expected an image`);
+  }
+  let faces = 0;
+  for (const link of links.filter((l) => l.rel === 'stylesheet' && l.href !== undefined)) {
+    const sheet = await fetchOne(link.href as string, base);
+    if (sheet === undefined) continue;
+    const css = await sheet.response.text();
+    for (const [rule] of css.matchAll(/@font-face\s*\{[^}]*\}/gi)) {
+      const sources = [...rule.matchAll(/url\(\s*["']?([^"')]+\.woff2[^"')]*)["']?\s*\)/gi)];
+      if (sources.length === 0) continue;
+      faces++;
+      const display = /font-display\s*:\s*([a-z]+)/i.exec(rule)?.[1]?.toLowerCase();
+      if (display !== 'swap' && display !== 'optional') problems.push(`a font is declared with font-display ${display ?? 'unset'}: text could be invisible while it loads`);
+      for (const [, href] of sources) {
+        const font = await fetchOne(href as string, sheet.url.href);
+        const type = font?.response.headers.get('content-type') ?? '';
+        if (font !== undefined && !/^font\/woff2/i.test(type)) problems.push(`${font.url.pathname}: content type "${type}", expected font/woff2`);
+      }
+    }
+  }
+  if (faces < 3) problems.push(`the page's stylesheets declare ${faces} font(s), expected the three of the site (display, body, numbers)`);
   return problems;
 }
 
@@ -124,12 +165,12 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
     const body = await response.text();
     if (response.status !== request.status) problems.push(`status ${response.status}, expected ${request.status}`);
     if (request.json === true) problems.push(...jsonProblems(response.headers.get('content-type'), body));
-    if (request.noindex === true) problems.push(...noindexProblems(response.headers, body));
     const nonce = nonceOf(response.headers.get('content-security-policy') ?? '');
     if (nonce !== undefined) {
       if (nonces.has(nonce)) problems.push('the nonce was used before: it must be fresh for every request');
       nonces.add(nonce);
       problems.push(...markupProblems(body, nonce, base));
+      if (request.assets === true && response.status === 200) problems.push(...(await assetProblems(body, base, fetcher)));
       if (response.status === 200 && request.headers === undefined) for (const url of scriptUrls(body, base)) chunkUrls.add(url);
     }
     reports.push({ path: label, status: response.status, problems });

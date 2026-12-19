@@ -1,0 +1,426 @@
+/*
+ * Base styles for every page: ground and text, the faces, links, headings, buttons, forms, tables, code, the four state colours, the focus mark
+ * and the wordmark. Everything is built from the tokens in tokens.css (no colour or face is written here), and nothing is styled inline.
+ * The layout of each page is its markup; these rules only dress it.
+ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  background: var(--ground);
+  color: var(--text);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: 0 var(--page-pad) var(--space-8);
+  background: var(--ground);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: var(--step-0);
+  line-height: var(--leading-body);
+  font-kerning: normal;
+}
+::selection {
+  background: var(--text);
+  color: var(--button-text);
+}
+
+/* the focus mark: one rule for everything that can take focus, in the text colour so it never looks like an alarm */
+:focus-visible {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: var(--focus-offset);
+}
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* header: the wordmark and the links */
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+  padding: var(--space-4) 0;
+  margin-bottom: var(--space-6);
+  border-bottom: 1px solid var(--hairline);
+}
+.site-header nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  font-size: var(--step--1);
+}
+.brand {
+  display: inline-block;
+  text-decoration: none;
+}
+.wordmark {
+  display: inline-block;
+  line-height: 0;
+}
+.wordmark-drawing {
+  display: block;
+  width: auto;
+  overflow: visible;
+}
+.wordmark-header .wordmark-drawing {
+  height: 1.5rem;
+}
+.wordmark-large .wordmark-drawing {
+  height: clamp(2.25rem, 1.2rem + 4.5vw, 4.5rem);
+}
+.wordmark-p {
+  fill: var(--text);
+}
+.wordmark-a {
+  fill: var(--accent);
+}
+.wordmark-as {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: butt;
+}
+
+/* headings: the display face for titles, the body face for the rest, the number face for small labels */
+h1,
+h2 {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--display-tracking);
+  line-height: var(--display-leading);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+h1 {
+  font-size: var(--step-3);
+  margin: var(--space-5) 0 var(--space-4);
+}
+h2 {
+  font-size: var(--step-2);
+  margin: var(--space-7) 0 var(--space-3);
+}
+h3,
+h4 {
+  font-family: var(--font-body);
+  font-weight: 700;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+h3 {
+  font-size: var(--step-1);
+  margin: var(--space-6) 0 var(--space-2);
+}
+h4 {
+  font-size: var(--step-0);
+  margin: var(--space-5) 0 var(--space-2);
+}
+p,
+ul,
+ol,
+dl {
+  margin: 0 0 var(--space-4);
+}
+main :is(p, ul, ol, dl) {
+  max-width: var(--measure);
+}
+ul,
+ol {
+  padding-inline-start: 1.4em;
+}
+li {
+  overflow-wrap: anywhere;
+}
+li + li {
+  margin-top: var(--space-1);
+}
+strong,
+b {
+  font-weight: 700;
+}
+hr {
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  margin: var(--space-6) 0;
+}
+
+/* links: the text colour with a thin muted underline; the underline takes the accent on hover */
+a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+a:hover {
+  text-decoration-color: var(--accent);
+}
+.site-header a:not(.brand) {
+  text-decoration: none;
+}
+.site-header a:not(.brand):hover {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+}
+
+/* numbers, hashes, addresses and code in the number face */
+code,
+kbd,
+samp,
+pre,
+.num {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+code {
+  background: var(--raised);
+  padding: 0.1em 0.35em;
+  overflow-wrap: anywhere;
+}
+pre {
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  padding: var(--space-3) var(--space-4);
+  overflow-x: auto;
+}
+pre code {
+  background: none;
+  padding: 0;
+}
+
+/* buttons: outlined by default (secondary); .primary is the paper fill with ink text and one small accent square, the accent kept for meaning */
+button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9em;
+  margin: var(--space-1) var(--space-2) var(--space-1) 0;
+  padding: 0.65em 1.1em;
+  font-family: var(--font-body);
+  font-size: var(--step-0);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+button:hover:not(:disabled) {
+  background: var(--raised);
+  border-color: var(--text);
+}
+button.primary {
+  color: var(--button-text);
+  background: var(--paper);
+  border-color: var(--paper);
+}
+button.primary::after {
+  content: '';
+  width: 0.5em;
+  height: 0.5em;
+  background: var(--accent);
+}
+button.primary:hover:not(:disabled) {
+  background: var(--read);
+  border-color: var(--read);
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* forms */
+input,
+select,
+textarea {
+  font-family: var(--font-body);
+  font-size: var(--step-0);
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--muted);
+  border-radius: var(--radius);
+  padding: 0.5em 0.65em;
+  max-width: 100%;
+}
+input[type='radio'],
+input[type='checkbox'] {
+  accent-color: var(--text);
+  padding: 0;
+}
+input[name='address'] {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+textarea {
+  width: 100%;
+}
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+fieldset {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+}
+legend {
+  padding: 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+label {
+  overflow-wrap: anywhere;
+}
+.choice {
+  display: block;
+}
+details {
+  margin: 0 0 var(--space-4);
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+/* tables: hairlines, a small label face for the column heads */
+table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0 0 var(--space-4);
+}
+th,
+td {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--hairline);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+th {
+  font-family: var(--font-mono);
+  font-weight: 400;
+  font-size: var(--step--2);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* messages: a problem is an alert (alarm edge, raised ground, text in the text colour); a finished step is calm */
+.alert {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  border-inline-start: 4px solid var(--state-alarm);
+}
+.ready {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  border-inline-start: 4px solid var(--state-quiet);
+  font-weight: 700;
+}
+.refreshing {
+  display: inline-block;
+  min-width: 5rem;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  color: var(--muted);
+}
+
+/*
+ * The four states. A line that marks a state carries data-state: quiet (calm tone), alarm (the accent), unread ("could not be read":
+ * the muted neutral, drawn dashed), back (money back in a wallet: green, a filled square with a ring), or none ("does not apply":
+ * the muted neutral, drawn solid). The state is always also said in words in the line; the square is the colour, not the message.
+ */
+[data-state] {
+  --marker: var(--muted);
+}
+[data-state='quiet'] {
+  --marker: var(--state-quiet);
+}
+[data-state='alarm'] {
+  --marker: var(--state-alarm);
+}
+[data-state='unread'] {
+  --marker: var(--state-unread);
+}
+[data-state='back'] {
+  --marker: var(--state-back);
+}
+li[data-state] {
+  position: relative;
+  list-style: none;
+  padding-inline-start: 1.5rem;
+}
+ul:has(> li[data-state]),
+ol:has(> li[data-state]) {
+  padding-inline-start: 0;
+}
+li[data-state]::before {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0.5em;
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 1.5px solid var(--marker);
+}
+li[data-state='alarm']::before {
+  background: var(--marker);
+}
+li[data-state='unread']::before {
+  border-style: dashed;
+}
+li[data-state='back']::before {
+  background: var(--marker);
+  box-shadow: inset 0 0 0 2.5px var(--ground);
+}
+.light.quiet {
+  color: var(--state-quiet);
+}
+.light.on {
+  color: var(--state-alarm);
+}
+
+/* long reading (the docs): softer text, a little larger, more air, a shorter line; links stay in the full text colour */
+.prose p,
+.prose ul,
+.prose ol {
+  color: var(--read);
+  font-size: clamp(1.0625rem, 1rem + 0.3vw, 1.2rem);
+  line-height: var(--leading-read);
+  letter-spacing: 0.004em;
+  max-width: var(--measure-read);
+}
+.prose p {
+  margin-bottom: 1.3em;
+}
+.prose a,
+.prose code {
+  color: var(--text);
+}

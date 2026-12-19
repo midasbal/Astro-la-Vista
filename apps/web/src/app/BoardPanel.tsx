@@ -4,6 +4,10 @@ import { useEffect, useState } from 'react';
 import type { BoardReport } from '@astro/chain';
 import { txUrl } from '../lib/client.ts';
 
+// How a reading is drawn: calm, alarm, could not be read (dashed), or does not apply. Money pulled back into a wallet is drawn in its own green.
+const CONDITION_STATE = { quiet: 'quiet', on: 'alarm', unknown: 'unread', na: 'none' } as const;
+const BOT_STATE = { ok: 'quiet', bad: 'alarm', unknown: 'unread' } as const;
+
 /**
  * The live board: what the chain says about each stack's pool right now, from /api/board. Pool-wide conditions only; the two that depend on when
  * a wallet armed are said to be on the wallet's own page. A reading that does not come back says so, and a record too old or missing says the condition is not judged. `framing` is the one sentence the recorded replay gives.
@@ -38,7 +42,7 @@ export function BoardPanel({ framing }: { framing?: string }) {
               <h3>{stack.label}</h3>
               <ul>
                 {stack.conditions.map((condition) => (
-                  <li key={condition.id}>
+                  <li key={condition.id} data-state={CONDITION_STATE[condition.state]}>
                     Alarm {condition.alarm}. {condition.text} ({condition.tag})
                   </li>
                 ))}
@@ -55,7 +59,7 @@ export function BoardPanel({ framing }: { framing?: string }) {
           </p>
           <h3>The exit bot</h3>
           <ul>
-            <li>
+            <li data-state={BOT_STATE[report.bot.state]}>
               {report.bot.text} ({report.bot.state === 'ok' ? 'fine' : report.bot.state === 'bad' ? 'NOT fine' : 'could not be read'})
             </li>
             {report.armed !== undefined && <li>{report.armed.text}</li>}
@@ -68,7 +72,7 @@ export function BoardPanel({ framing }: { framing?: string }) {
               {report.exits.items.length > 0 ? (
                 <ul>
                   {report.exits.items.map((exit) => (
-                    <li key={`${exit.stack}-${exit.ledger}-${exit.tx ?? ''}`}>
+                    <li key={`${exit.stack}-${exit.ledger}-${exit.tx ?? ''}`} data-state="back">
                       {exit.stack === 'stack1' ? 'Stack 1' : 'Stack 2'}: {exit.text}{' '}
                       {exit.tx !== undefined && (
                         <a href={txUrl(exit.tx)} rel="noopener noreferrer" target="_blank">

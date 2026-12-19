@@ -31,7 +31,7 @@ export function StrangerAsk({ address, stack, status, lastExit, reaction }: { ad
       <h4>{STRANGER_TEXT.heading}</h4>
       <p>{STRANGER_TEXT.about}</p>
       <p>
-        <button type="button" onClick={() => void ask()} disabled={asking}>
+        <button type="button" className="primary" onClick={() => void ask()} disabled={asking}>
           {asking ? STRANGER_TEXT.asking : STRANGER_TEXT.button}
         </button>
       </p>

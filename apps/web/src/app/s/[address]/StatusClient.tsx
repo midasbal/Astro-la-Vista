@@ -61,7 +61,7 @@ export function StatusClient({ address, initialStack, reaction }: { address: str
     <section>
       <StackSwitch ids={ids} value={stack} onChange={choose} disabled={reading && status === undefined} />
       <p>
-        Address: {address} (<a href={explorerUrl(address)} rel="noopener noreferrer" target="_blank">open in explorer</a>) <button disabled={reading && status === undefined} onClick={() => void load()}>Refresh</button>{' '}
+        Address: <code>{address}</code> (<a href={explorerUrl(address)} rel="noopener noreferrer" target="_blank">open in explorer</a>) <button disabled={reading && status === undefined} onClick={() => void load()}>Refresh</button>{' '}
         <span aria-hidden="true" className="refreshing">{reading && status !== undefined ? 'refreshing' : '\u00a0'}</span>
       </p>
       {reading && status === undefined && <p role="status">Reading from the chain...</p>}
@@ -141,12 +141,12 @@ export function StatusClient({ address, initialStack, reaction }: { address: str
                   {status.watched.map((line) => (
                     <tr key={line.symbol}>
                       <td>{line.symbol}</td>
-                      <td>{priceText(line.anchor, decimals)}</td>
-                      <td>{line.oracleFailed ? 'the oracle did not answer' : priceText(line.price, decimals)}</td>
-                      <td>
+                      <td className="num">{priceText(line.anchor, decimals)}</td>
+                      <td className="num">{line.oracleFailed ? 'the oracle did not answer' : priceText(line.price, decimals)}</td>
+                      <td className="num">
                         {priceText(line.lower, decimals)} to {priceText(line.upper, decimals)}
                       </td>
-                      <td>{line.priceAgeSeconds === undefined ? 'none' : `${line.priceAgeSeconds} seconds`}</td>
+                      <td className="num">{line.priceAgeSeconds === undefined ? 'none' : `${line.priceAgeSeconds} seconds`}</td>
                     </tr>
                   ))}
                 </tbody>
