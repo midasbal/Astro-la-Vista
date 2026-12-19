@@ -3,10 +3,13 @@ import { HealthPanel } from './HealthPanel.tsx';
 import { HostPanel } from './HostPanel.tsx';
 import { isPublicReplay } from '@astro/chain/replay';
 import { replayFraming } from '@astro/chain/replay-check';
+import { BackToTop } from '../components/BackToTop.tsx';
+import { Closing } from '../components/Closing.tsx';
 import { Faq } from '../components/Faq.tsx';
 import { How } from '../components/How.tsx';
 import { Landing } from '../components/Landing.tsx';
 import { Live } from '../components/Live.tsx';
+import { Magnetic } from '../components/Magnetic.tsx';
 import { Trust } from '../components/Trust.tsx';
 import { HERO } from '../landing/copy.ts';
 import { revealCopy, windowFacts } from '../landing/facts.ts';
@@ -27,25 +30,30 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   const story = replay !== undefined ? buildStory(replay) : undefined;
   const trust = replay !== undefined ? buildTrust(replay) : undefined;
   return (
-    <main className="landing">
-      <Landing reveal={facts !== undefined ? revealCopy(facts) : undefined} story={facts !== undefined ? story : undefined} debug={debug} />
-      {trust !== undefined && <Trust trust={trust} />}
-      <How />
-      <Live />
-      <Faq />
-      <div className="home-rest">
-        <div className="home-rest-inner">
-          <HostPanel />
-          <BoardPanel {...(framing !== undefined ? { framing } : {})} />
-          <HealthPanel />
-          <h2>Build</h2>
-          <ul>
-            <li>Commit: {appConfig.build.commit}</li>
-            <li>Built at: {appConfig.build.builtAt}</li>
-            <li>Network: {appConfig.network.name}</li>
-          </ul>
+    <>
+      <main className="landing">
+        <Landing reveal={facts !== undefined ? revealCopy(facts) : undefined} story={facts !== undefined ? story : undefined} debug={debug} />
+        {trust !== undefined && <Trust trust={trust} />}
+        <How />
+        <Live />
+        <Faq />
+        <Closing />
+        <div className="home-rest">
+          <div className="home-rest-inner">
+            <HostPanel />
+            <BoardPanel {...(framing !== undefined ? { framing } : {})} />
+            <HealthPanel />
+            <h2>Build</h2>
+            <ul>
+              <li>Commit: {appConfig.build.commit}</li>
+              <li>Built at: {appConfig.build.builtAt}</li>
+              <li>Network: {appConfig.network.name}</li>
+            </ul>
+          </div>
         </div>
-      </div>
-    </main>
+      </main>
+      <Magnetic />
+      <BackToTop />
+    </>
   );
 }

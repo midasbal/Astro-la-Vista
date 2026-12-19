@@ -131,7 +131,7 @@ test('the heading block encloses the whole word: ink of the tallest ascender to 
   assert.match(mark, /padding:\s*0 var\(--mark-pad-r\) 0 var\(--mark-pad-l\)/);
   assert.match(mark, /margin:\s*0 calc\(-1 \* var\(--mark-pad-r\)\) 0 calc\(-1 \* var\(--mark-pad-l\)\)/, 'the word keeps its place: the margin takes back the padding');
   // a heading that carries a block needs a line pitch of at least ink + padding for the block not to touch a neighbouring line
-  for (const selector of ['.trust h2', '.how h2', '.live h2', '.faq h2']) {
+  for (const selector of ['.trust h2', '.how h2', '.live h2', '.faq h2', '.closing h2']) {
     const lh = Number(/line-height:\s*([0-9.]+)/.exec(declarationsOf(landing, selector).join(' '))?.[1]);
     assert.ok(lh >= 0.03 + 1 + 0.017 + pad, `${selector} has a line height of ${lh}`);
   }

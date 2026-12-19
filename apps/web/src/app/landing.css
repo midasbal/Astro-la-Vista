@@ -2014,3 +2014,233 @@
     transition: none;
   }
 }
+
+/*
+ * The closing section: on an oxblood band, a heading with its key word on the block, one sentence, the watcher (our bot, drawn in squares) above the main button, a quiet
+ * link, and a ring of ledger squares in orbit round all of it. The orbit is an empty box until the script fills it (so without a script the section is the heading, the
+ * sentence, the button and the link); its squares are placed and faded by script and never cross the content. The band clips what the ring does not need, so nothing
+ * ever makes the page wider. No gradient, glow, blur or shadow.
+ */
+.closing {
+  position: relative;
+  margin-top: var(--section-gap);
+  padding-block: clamp(7rem, 19svh, 11rem);
+  background: var(--oxblood);
+  border-block: 1px solid var(--oxblood-line);
+  overflow: clip;
+  text-align: center;
+}
+.closing-orbit {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.closing-sq {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px; /* the script scales each square to its place on the ring (its side is size over 8) */
+  background: var(--muted);
+  opacity: 0;
+}
+.closing-sq[data-hot] {
+  background: var(--accent);
+}
+.closing-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 44rem);
+  margin-inline: auto;
+  padding-inline: var(--wide-pad);
+}
+.closing-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.closing-label::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--accent);
+}
+.closing h2 {
+  max-width: none;
+  margin: 1rem 0 0;
+  font-size: clamp(2.4rem, 1.2rem + 5.2vw, 5rem);
+  line-height: 1.16; /* room for the heading block: the face's ink is 1.047em tall, so the block (0.085em past it) needs a line pitch of 1.13em or more not to touch the neighbouring lines */
+  text-wrap: balance;
+}
+.closing-sentence {
+  max-width: 30rem;
+  margin: var(--space-4) 0 0;
+  font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.25rem);
+  line-height: 1.5;
+  color: var(--read);
+}
+/* the watcher: a square head with two square eyes (the pupils are moved by script), a crimson square on top, and a bar for shoulders */
+.closing-watcher {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  margin: var(--space-6) 0 var(--space-3);
+}
+.watcher-head {
+  position: relative;
+  width: 5rem;
+  height: 4.1rem;
+  background: var(--ground);
+  border: 1px solid var(--oxblood-line);
+}
+.watcher-window {
+  position: absolute;
+  top: -0.65rem;
+  right: 0.8rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--accent);
+}
+.watcher-eye {
+  position: absolute;
+  top: 50%;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-top: -0.6rem;
+  background: var(--oxblood-raised);
+}
+.watcher-eye:first-of-type {
+  left: 0.9rem;
+}
+.watcher-eye:nth-of-type(2) {
+  right: 0.9rem;
+}
+.watcher-pupil {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin: -0.25rem 0 0 -0.25rem;
+  background: var(--text);
+}
+.watcher-body {
+  width: 3.2rem;
+  height: 0.6rem;
+  background: var(--ground);
+  border: 1px solid var(--oxblood-line);
+}
+.closing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4) var(--space-5);
+  max-width: none;
+  margin: var(--space-3) 0 0;
+}
+.closing-actions .button {
+  margin: 0;
+  padding: 0.85em 1.6em;
+  font-size: 1.15rem;
+}
+.button-label {
+  display: inline-block;
+}
+main[tabindex='-1']:focus,
+h1[tabindex='-1']:focus,
+[data-top-focus][tabindex='-1']:focus {
+  outline: none;
+}
+
+/*
+ * The back-to-top button: fixed at the bottom right (inside the safe area), an oxblood square with a hairline, a crisp arrow and a square frame that fills with how far down
+ * the page the visitor is. Hidden (and out of the tab order) near the top; it fades and rises in. Hover steps the surface up and lifts the arrow; a press sinks it.
+ */
+button.to-top {
+  position: fixed;
+  right: max(var(--space-4), env(safe-area-inset-right));
+  bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0;
+  padding: 0;
+  color: var(--text);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+  border-radius: 0;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(0, 10px, 0);
+  transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), background-color 0.25s ease, border-color 0.25s ease, visibility 0s linear 0.35s;
+}
+button.to-top[data-visible='true'] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+button.to-top:hover:not(:disabled) {
+  background: var(--oxblood-raised);
+  border-color: var(--muted);
+}
+button.to-top[data-visible='true']:active {
+  transform: translate3d(0, 1px, 0) scale(0.94);
+  transition-duration: 0.08s;
+}
+.to-top-frame {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  pointer-events: none;
+}
+.to-top-frame rect {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - var(--p, 0));
+  transition: stroke-dashoffset 0.25s ease;
+}
+.to-top-arrow {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+button.to-top:hover .to-top-arrow {
+  transform: translate3d(0, -2px, 0);
+}
+@media (max-width: 47.99rem) {
+  button.to-top {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.to-top,
+  button.to-top[data-visible='true'],
+  .to-top-frame rect,
+  .to-top-arrow {
+    transition: none;
+  }
+}

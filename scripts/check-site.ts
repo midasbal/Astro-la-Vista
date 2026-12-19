@@ -9,6 +9,7 @@ import { isPublicReplay } from '@astro/chain/replay';
 import { HERO } from '../apps/web/src/landing/copy.ts';
 import { buildStory } from '../apps/web/src/landing/story.ts';
 import { HOW } from '../apps/web/src/landing/how.ts';
+import { CLOSING } from '../apps/web/src/landing/closing.ts';
 import { FAQ, faqCount } from '../apps/web/src/landing/faq.ts';
 import { LIVE } from '../apps/web/src/landing/live.ts';
 import { buildTrust, CHECK_HREF, indexText } from '../apps/web/src/landing/trust.ts';
@@ -374,6 +375,55 @@ export function liveProblems(body: string): string[] {
  * sentence, and every question as the summary of a native details element with its answer (and dry line) present in the markup, closed, in order, numbered 01, 02 and
  * so on. No style attribute, no script tag, and never the word "audited".
  */
+/** The landing's closing section: the heading with one marked word, the sentence, the decorative parts hidden from assistive technology and empty of script output, the main link and the one quiet link. */
+export function closingProblems(body: string): string[] {
+  const text = (html: string): string =>
+    html
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&#x27;|&#39;/g, "'")
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const start = body.indexOf('<section class="closing"');
+  const end = start < 0 ? -1 : body.indexOf('</section>', start);
+  if (start < 0 || end < 0) return ['the home page has no closing section'];
+  const html = body.slice(start, end);
+  const problems: string[] = [];
+  if (!/<section class="closing" id="closing" aria-labelledby="closing-title"/.test(html)) problems.push('the closing section is not named by its heading');
+  const heading = /<h2\b[^>]*id="closing-title"[^>]*>([\s\S]*?)<\/h2>/.exec(html);
+  if (text(heading?.[1] ?? '').replace(/ ([.,;:!?])/g, '$1') !== CLOSING.headingParts.text) problems.push(`the closing heading is "${text(heading?.[1] ?? '')}", expected "${CLOSING.headingParts.text}"`);
+  if (((heading?.[1] ?? '').match(/data-trust-mark/g) ?? []).length !== 1) problems.push('the closing heading should have exactly one word on the colour block');
+  if (!text(html).includes(CLOSING.sentence)) problems.push('the closing section lacks its sentence');
+  if (!text(html).includes(CLOSING.label)) problems.push('the closing section lacks its label');
+  const orbit = /<div class="closing-orbit" aria-hidden="true" data-closing-orbit=""><\/div>/.test(html);
+  if (!orbit) problems.push('the orbit is not an empty box hidden from assistive technology (the squares are made by script)');
+  if (!/<div class="closing-watcher" aria-hidden="true"/.test(html)) problems.push('the watcher is not hidden from assistive technology');
+  const primary = /<a class="button primary" href="([^"]*)" data-magnetic="">([\s\S]*?)<\/a>/.exec(html);
+  if (primary === null || primary[1] !== CLOSING.primary.href || text(primary[2] ?? '') !== CLOSING.primary.text) problems.push(`the closing main link is not "${CLOSING.primary.text}" to ${CLOSING.primary.href}`);
+  const quiet = [...html.matchAll(/<a class="quiet-link" href="([^"]*)">([\s\S]*?)<\/a>/g)];
+  if (quiet.length !== 1 || quiet[0]?.[1] !== CLOSING.quiet.href || text(quiet[0]?.[2] ?? '') !== CLOSING.quiet.text) problems.push('the closing section should have exactly one quiet link, the one in its words');
+  if (/\sstyle=/.test(html)) problems.push('the closing section is served with a style attribute');
+  if (/<script\b/.test(html)) problems.push('the closing section carries a script tag of its own');
+  if (/[\u2013\u2014]/.test(html)) problems.push('the closing section has a dash');
+  return problems;
+}
+
+/** The back-to-top button: a real button with its label, its icons hidden from assistive technology, served hidden (the script shows it), no style attribute. */
+export function topProblems(body: string): string[] {
+  const button = /<button\b[^>]*class="to-top"[^>]*>([\s\S]*?)<\/button>/.exec(body);
+  if (button === null) return ['the home page has no back-to-top button'];
+  const problems: string[] = [];
+  const tag = /<button\b[^>]*class="to-top"[^>]*>/.exec(body)?.[0] ?? '';
+  if (!/type="button"/.test(tag)) problems.push('the back-to-top button is not type=button');
+  if (!/aria-label="Back to top"/.test(tag)) problems.push('the back-to-top button has no label "Back to top"');
+  if (/data-visible="true"/.test(tag)) problems.push('the back-to-top button is served visible');
+  if (/\sstyle=/.test(tag)) problems.push('the back-to-top button is served with a style attribute');
+  const svgs = [...(button[1] ?? '').matchAll(/<svg\b[^>]*>/g)];
+  if (svgs.length === 0 || svgs.some((s) => !/aria-hidden="true"/.test(s[0]))) problems.push('the back-to-top icons are not hidden from assistive technology');
+  return problems;
+}
+
 export function faqProblems(body: string): string[] {
   const text = (html: string): string =>
     html
@@ -512,6 +562,8 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
         problems.push(...howProblems(body));
         problems.push(...liveProblems(body));
         problems.push(...faqProblems(body));
+        problems.push(...closingProblems(body));
+        problems.push(...topProblems(body));
       }
       if (response.status === 200 && request.headers === undefined) for (const url of scriptUrls(body, base)) chunkUrls.add(url);
     }

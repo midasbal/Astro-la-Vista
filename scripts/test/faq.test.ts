@@ -12,7 +12,7 @@ import { faqProblems } from '../check-site.ts';
 const root = new URL('../../', import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, root), 'utf8');
 const css = read('apps/web/src/app/landing.css');
-const faqCss = css.slice(css.lastIndexOf('/*', css.indexOf('The FAQ: a count chip')));
+const faqCss = css.slice(css.lastIndexOf('/*', css.indexOf('The FAQ: a count chip')), css.lastIndexOf('/*', css.indexOf('The closing section: on an oxblood band')));
 const stripComments = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, '');
 function declarationsOf(source: string, selector: string): string[] {
   const out: string[] = [];

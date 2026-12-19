@@ -41,8 +41,10 @@ export function Landing({ reveal, story, debug = false }: { reveal: RevealCopy |
               <div className="hero-rest" data-fade="rest">
                 <p className="hero-sentence">{HERO.sentence}</p>
                 <p className="hero-actions">
-                  <a className="button primary" href="/w">
-                    {HERO.primary}
+                  <a className="button primary" href="/w" data-magnetic="">
+                    <span className="button-label" data-magnetic-label="">
+                      {HERO.primary}
+                    </span>
                   </a>
                   <a className="quiet-link" href="/replay">
                     {HERO.quiet}
