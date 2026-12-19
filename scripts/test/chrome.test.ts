@@ -4,9 +4,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { FOOTER, HEADER_CTA, HEADER_LINKS, REPOSITORY_URL, chromeHrefs, isCurrent } from '../../apps/web/src/site/chrome.ts';
+import { FOOTER, HEADER_CTA, HEADER_LINKS, REPOSITORY_URL, chromeHrefs, commitOf, isCurrent } from '../../apps/web/src/site/chrome.ts';
+import { FOOTER_WAITING, FRESH_BOARD_MS, FRESH_LEDGER_MS, footerDelay, footerLine, isFresh } from '../../apps/web/src/site/footer-live.ts';
+import { LIVE, botFact, ledgerText } from '../../apps/web/src/landing/live.ts';
 import {
-  MORPH_REST_FULL, PILL_DWELL_MS, PILL_ENTER_Y, PILL_EXIT_Y, PILL_UP_TRAVEL, morphAtRest, morphStep, navOpacity, nextHeaderState, pillOpacity, trapTarget, travelAfter,
+  MORPH_REST_FULL, PILL_DWELL_MS, PILL_ENTER_Y, PILL_EXIT_Y, PILL_UP_TRAVEL, effectiveState, morphAtRest, morphStep, navOpacity, nextHeaderState, pillOpacity, trapTarget, travelAfter,
 } from '../../apps/web/src/site/header-math.ts';
 import type { Morph } from '../../apps/web/src/site/header-math.ts';
 import { CHROME_ANCHORS, anchorProblems, chromeProblems } from '../check-site.ts';
@@ -89,7 +91,7 @@ test('the menu: Tab wraps from the last control to the first and Shift+Tab the o
 
 test('the links: header and footer go only to pages and sections that exist; the current page is marked', () => {
   const pages = ['/', '/w', '/s', '/replay', '/gate'];
-  for (const href of chromeHrefs()) {
+  for (const href of chromeHrefs().filter((h) => !h.startsWith('https://'))) {
     const [path = '', hash = ''] = href.split('#');
     assert.ok(pages.includes(path), `${href} is a page of the site`);
     if (hash !== '') assert.ok((path === '/' && (CHROME_ANCHORS as readonly string[]).includes(hash)) || (path === '/replay' && hash === 'verify'), `${href} is a section that exists`);
@@ -101,7 +103,9 @@ test('the links: header and footer go only to pages and sections that exist; the
   assert.ok(isCurrent(home, '/') && !isCurrent(home, '/w'));
   assert.ok(isCurrent(wallet, '/s') && isCurrent(wallet, '/s/GABC') && isCurrent(wallet, '/s/'));
   assert.ok(!isCurrent(wallet, '/sx'));
-  assert.ok(REPOSITORY_URL === undefined || /^https:\/\//.test(REPOSITORY_URL));
+  assert.equal(REPOSITORY_URL, 'https://github.com/midasbal/Astro-la-Vista');
+  assert.ok(FOOTER.columns.some((c) => c.label === 'Build' && c.links.some((l) => l.href === REPOSITORY_URL && l.external === true && l.label === 'Repository on GitHub')));
+  assert.ok(!('cta' in FOOTER), 'the footer has no button of its own: the closing section and the header have one');
   for (const col of FOOTER.columns) for (const l of col.links) if (l.external === true) assert.ok(/^https:\/\//.test(l.href));
   const words = [FOOTER.statement, FOOTER.sentence, FOOTER.fine, ...FOOTER.columns.flatMap((c) => [c.label, ...c.links.map((l) => l.label), ...(c.plain ?? [])])];
   for (const w of words) {
@@ -188,7 +192,7 @@ test('the watcher: a centred signal light on a thin stem, dimmed in step with th
   assert.match(read('apps/web/src/components/Closing.tsx'), /watcher-antenna/);
 });
 
-const sampleBody = (over: { skip?: boolean; main?: boolean; copyright?: boolean; style?: boolean; href?: string } = {}): string =>
+const sampleBody = (over: { skip?: boolean; main?: boolean; copyright?: boolean; style?: boolean; href?: string; live?: boolean; liveText?: string; repo?: boolean; commit?: 'none' | 'bad' | 'unlinked' } = {}): string =>
   [
     '<html><body><div hidden=""></div>',
     over.skip === false ? '' : '<a class="skip-link" href="#main">Skip to main content</a>',
@@ -198,8 +202,13 @@ const sampleBody = (over: { skip?: boolean; main?: boolean; copyright?: boolean;
     '<div class="menu-sheet" id="menu-sheet" role="dialog" aria-modal="true" aria-label="Menu" tabindex="-1" hidden=""><nav aria-label="Menu"><ul></ul></nav><a class="button primary menu-cta" href="/w">Enter the app</a></div>',
     over.main === false ? '<main>' : '<main id="main">',
     '</main>',
-    `<footer class="site-footer"><p class="foot-statement">${FOOTER.statement}</p><nav class="foot-cols" aria-label="Footer">`,
-    `<a href="${over.href ?? '/w'}">x</a><a href="/#faq">Questions</a><a href="/replay#verify">v</a></nav>`,
+    `<footer class="site-footer"><p class="foot-statement">${FOOTER.statement}</p>`,
+    over.live === false ? '' : `<p class="foot-live" aria-live="polite" data-state="unread"><i class="foot-live-sq" aria-hidden="true"></i><span class="foot-live-ledger">${over.liveText ?? LIVE.waiting}</span></p>`,
+    '<nav class="foot-cols" aria-label="Footer">',
+    `<a href="${over.href ?? '/w'}">x</a><a href="/#faq">Questions</a><a href="/replay#verify">v</a>`,
+    over.repo === false ? '' : `<a href="${REPOSITORY_URL}" rel="noopener noreferrer" target="_blank">Repository on GitHub</a>`,
+    '</nav>',
+    over.commit === 'none' ? '<p class="foot-build">Test network</p>' : over.commit === 'bad' ? '<p class="foot-build"><a class="foot-commit" href="https://example.org/c/abc" rel="noopener noreferrer" target="_blank">build abcdef1</a></p>' : over.commit === 'unlinked' ? '<p class="foot-build">Test network build abcdef1</p>' : `<p class="foot-build"><a class="foot-commit" href="${REPOSITORY_URL}/commit/abcdef1234567890" rel="noopener noreferrer" target="_blank">build abcdef1</a></p>`,
     `<p class="foot-fine">${over.copyright === false ? 'nothing' : FOOTER.fine}</p><div class="foot-mark" aria-hidden="true"></div></footer></body></html>`,
   ].join('');
 
@@ -213,6 +222,12 @@ test('check-site: header, menu and footer pass when right and fail when not', ()
   assert.ok(chromeProblems(sampleBody({ href: '/nowhere' })).length > 0, 'a link to a page that does not exist');
   assert.ok(chromeProblems(sampleBody({ href: '/#missing' })).length > 0, 'a link to a section that does not exist');
   assert.ok(chromeProblems(sampleBody({ href: 'https://example.org/' })).length > 0, 'an outside link without rel');
+  assert.ok(chromeProblems(sampleBody({ live: false })).length > 0, 'no live line');
+  assert.ok(chromeProblems(sampleBody({ liveText: 'Ledger 6,338,885' })).length > 0, 'a number served in the placeholder');
+  assert.ok(chromeProblems(sampleBody({ repo: false })).length > 0, 'no repository link');
+  assert.deepEqual(chromeProblems(sampleBody({ commit: 'none' })), [], 'a build without a commit shows no hash and no link');
+  assert.ok(chromeProblems(sampleBody({ commit: 'bad' })).length > 0, 'a build link that is not a commit page of the repository');
+  assert.ok(chromeProblems(sampleBody({ commit: 'unlinked' })).length > 0, 'a hash with no link');
   assert.ok(chromeProblems('<html><body></body></html>').length > 0);
   assert.deepEqual(anchorProblems(CHROME_ANCHORS.map((id) => `<section id="${id}">`).join('')), []);
   assert.equal(anchorProblems('<section id="how">').length, 3);
@@ -220,7 +235,7 @@ test('check-site: header, menu and footer pass when right and fail when not', ()
 
 test('the layout guard from 320 up: the bar never wider than the screen less a margin, the columns shrink, the wordmark scales to the width, long strings break', () => {
   const css = stripComments(chromeCss);
-  assert.match(css, /min\(var\(--hdr-pill-w\), 100% - 2rem\)/, 'the pill leaves a margin on a narrow screen');
+  assert.match(css, /min\(var\(--hdr-pill-w\), 100% - 1\.5rem\)/, 'the pill leaves a margin on a narrow screen');
   assert.match(css, /\.foot-cols\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/, 'two shrinking columns on a phone');
   assert.match(css, /repeat\(4, minmax\(0, 1fr\)\)/);
   assert.match(css, /\.foot-inner\s*\{[^}]*width:\s*min\(100%, var\(--wide-width\)\)/);
@@ -232,4 +247,83 @@ test('the layout guard from 320 up: the bar never wider than the screen less a m
     assert.ok(px <= 320, `a fixed width of ${m[1]}${m[2]}`);
   }
   assert.match(css, /\.site-footer\s*\{[^}]*overflow:\s*clip/, 'the footer clips what the wordmark bleeds');
+});
+
+test('the keyboard: focus in the header shows the full header, and the scroll\'s own state comes back when it leaves', () => {
+  assert.equal(effectiveState('pill', true), 'full');
+  assert.equal(effectiveState('pill', false), 'pill');
+  assert.equal(effectiveState('full', true), 'full');
+  assert.equal(effectiveState('full', false), 'full');
+  const scene = read('apps/web/src/site/header-scene.ts');
+  assert.match(scene, /:focus-visible/, 'only keyboard focus opens it: a mouse click does not');
+  assert.match(scene, /addEventListener\('focusin'/);
+  assert.match(scene, /addEventListener\('focusout'/);
+  assert.match(scene, /header\.contains\(to\)/, 'moving from one control of the header to another is not leaving it');
+  assert.match(scene, /state === 'pill' && p >= 0\.5/, 'the links are in the tab order again the moment the header starts to open');
+});
+
+test('the wordmark in the pill is the one in the full header, scaled by a transform', () => {
+  const header = read('apps/web/src/components/SiteHeader.tsx');
+  const css = stripComments(chromeCss);
+  assert.equal((header.match(/<Wordmark size="header" \/>/g) ?? []).length, 2, 'the header and the menu sheet; no second drawing for the pill');
+  assert.ok(!/OrbitMark|hdr-brand-pill|hdr-brand-full/.test(header + chromeCss));
+  assert.match(css, /\.hdr-brand \.wordmark\s*\{[^}]*transform:\s*scale\(calc\(1 - var\(--hp\) \* \(1 - var\(--wm-k\)\)\)\)/);
+  assert.match(css, /\.hdr-brand\s*\{[^}]*width:\s*var\(--wm-w\)/);
+  assert.match(css, /\.hdr-brand\s*\{[^}]*flex:\s*none/, 'the button cannot squeeze it');
+  // the scale is the pill's width over the full wordmark's (1.5rem tall, 12.83rem wide)
+  for (const m of css.matchAll(/--wm-w:\s*([0-9.]+)rem;\s*--wm-k:\s*([0-9.]+)/g)) assert.ok(Math.abs(Number(m[1]) / 12.83 - Number(m[2])) < 0.01, `--wm-k ${m[2]} for ${m[1]}rem`);
+});
+
+test('the footer live line: the strip\'s own words, no number before a read, a ledger that was not read is said not read', () => {
+  assert.deepEqual(footerLine(FOOTER_WAITING), { state: 'unread', ledger: LIVE.waiting, look: '' });
+  const report = { ledger: 6_338_885, stacks: [{}], bot: { state: 'ok', text: 'Exit bot: it last looked 14 ledgers ago (it records a look about every 5 minutes).' } } as never;
+  const ok = footerLine({ status: 'ok', ledger: 6_338_885, ledgerOk: true, bot: report });
+  assert.equal(ok.ledger, `Ledger ${ledgerText(6_338_885)}`);
+  assert.equal(ok.look, botFact((report as { bot: never }).bot).text, 'the look is the strip\'s own sentence, not a new one');
+  assert.equal(ok.state, 'quiet');
+  const never = footerLine({ status: 'failed' });
+  assert.equal(never.look, LIVE.neverRead);
+  assert.equal(never.ledger, 'Ledger could not be read.');
+  assert.equal(footerLine({ status: 'failed', bot: report, ledgerOk: false }).ledger, 'Ledger could not be read.');
+  assert.match(footerLine({ status: 'failed', ledger: 6_338_800, ledgerOk: false, bot: report }).ledger, /^Last good ledger 6,338,800$/);
+  assert.match(footerLine({ status: 'failed', ledger: 1, ledgerOk: true, bot: report }).look, /As of ledger 6,338,885\.$/);
+  assert.equal(footerLine({ status: 'failed', ledger: 1 }).look, LIVE.neverRead);
+  const bad = footerLine({ status: 'ok', ledger: 5, ledgerOk: true, bot: { ledger: 5, stacks: [{}], bot: { state: 'bad', text: 'x' } } as never });
+  assert.equal(bad.state, 'alarm');
+  assert.equal(footerLine({ status: 'ok', ledger: 5, ledgerOk: true, bot: { ledger: 5, stacks: [{}], bot: { state: 'unknown', text: 'x' } } as never }).state, 'unread');
+  for (const l of [ok, bad, never]) assert.ok(!/[\u2013\u2014]/.test(`${l.ledger}${l.look}`));
+});
+
+test('the footer reads: shared reads are used while fresh, the wait is the strip\'s own rule, and the sources keep to the promises', () => {
+  assert.ok(isFresh(1000, 1000 + FRESH_LEDGER_MS - 1, FRESH_LEDGER_MS) && !isFresh(1000, 1000 + FRESH_LEDGER_MS, FRESH_LEDGER_MS));
+  assert.ok(!isFresh(undefined, 5, 100) && !isFresh(10, 5, 100), 'nothing from the future, nothing never read');
+  assert.ok(FRESH_BOARD_MS < 20_000, 'less than the wait between reads, so the footer\'s own last read is never mistaken for the strip\'s');
+  assert.equal(footerDelay(0, 0), 20_000);
+  assert.equal(footerDelay(0, 6_000), 14_000);
+  assert.equal(footerDelay(0, 99_000), 0);
+  assert.equal(footerDelay(1, 0), 40_000);
+  assert.equal(footerDelay(9, 0), 60_000);
+  const live = read('apps/web/src/components/FooterLive.tsx');
+  assert.match(live, /IntersectionObserver/);
+  assert.match(live, /document\.hidden/);
+  assert.match(live, /visibilitychange/);
+  assert.match(live, /clearTimeout\(timer\)/);
+  assert.match(live, /setRead\(held\)/);
+  assert.equal((live.match(/setRead\(/g) ?? []).length, 1, 'one update per read, in one place');
+  assert.match(live, /aria-live="polite"/);
+  assert.ok(!/setInterval/.test(live));
+  const feed = read('apps/web/src/components/LiveFeed.tsx');
+  assert.match(feed, /shareLedger\(ledger\)/);
+  assert.match(feed, /shareBoard\(body\)/);
+  const reads = read('apps/web/src/site/live-reads.ts');
+  assert.match(reads, /method: 'POST'[\s\S]*getLatestLedger/, 'the node is asked for the latest ledger only');
+  assert.ok(!/localStorage|sessionStorage|document\.cookie/.test(reads), 'nothing is kept');
+});
+
+test('the commit link: a commit page of the repository when the build has a commit, nothing at all when it has not', () => {
+  assert.deepEqual(commitOf('4181434516b7'), { short: '4181434', url: `${REPOSITORY_URL}/commit/4181434516b7` });
+  assert.equal(commitOf('local build (no commit id)'), undefined);
+  assert.equal(commitOf('unknown'), undefined);
+  assert.equal(commitOf(''), undefined);
+  assert.ok(!/[0-9a-f]{12}/.test(read('apps/web/src/site/chrome.ts').replace(/\/\/.*|\*.*/g, '')), 'no commit typed into the code');
 });

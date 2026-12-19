@@ -36,16 +36,20 @@ export interface FooterColumn {
   readonly plain?: readonly string[];
 }
 
+/** The public repository of the project (private until the submission, public after it). */
+export const REPOSITORY_URL = 'https://github.com/midasbal/Astro-la-Vista';
+
 /**
- * The public repository of the project. Left out of the footer until it is set: the address is not recorded anywhere in the project's files and a link that
- * leads nowhere would be worse than none.
+ * The link for a build: the repository's page for the commit the site was built from. The commit comes from the build (the checkout's own commit, else Vercel's or Railway's
+ * variable: see scripts/make-app-config.ts), never from this file; a build with no commit ("local build (no commit id)") has no link and no hash.
  */
-export const REPOSITORY_URL: string | undefined = undefined;
+export function commitOf(build: string): { short: string; url: string } | undefined {
+  return /^[0-9a-f]{7,40}$/i.test(build) ? { short: build.slice(0, 7), url: `${REPOSITORY_URL}/commit/${build}` } : undefined;
+}
 
 export const FOOTER = {
   statement: 'Your exit is waiting.',
-  sentence: 'A passkey wallet that pulls your savings out of a lending pool by itself, on the test network and with play money.',
-  cta: { label: 'Enter the app', href: '/w' },
+  sentence: 'A passkey wallet whose exit rule lets anyone pull your savings out of a lending pool when an alarm trips, on the test network with play money.',
   columns: [
     {
       label: 'Product',
@@ -69,7 +73,7 @@ export const FOOTER = {
       label: 'Build',
       links: [
         { label: 'Verify the replay', href: '/replay#verify' },
-        ...(REPOSITORY_URL === undefined ? [] : [{ label: 'Repository on GitHub', href: REPOSITORY_URL, external: true }]),
+        { label: 'Repository on GitHub', href: REPOSITORY_URL, external: true },
       ],
     },
     {
@@ -83,5 +87,5 @@ export const FOOTER = {
 
 /** Every internal href the header, the menu and the footer use. */
 export function chromeHrefs(): string[] {
-  return [...HEADER_LINKS.map((l) => l.href), HEADER_CTA.href, FOOTER.cta.href, ...FOOTER.columns.flatMap((c) => c.links.map((l) => l.href))];
+  return [...HEADER_LINKS.map((l) => l.href), HEADER_CTA.href, ...FOOTER.columns.flatMap((c) => c.links.map((l) => l.href))];
 }

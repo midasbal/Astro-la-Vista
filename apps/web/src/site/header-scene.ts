@@ -1,7 +1,7 @@
 // The header in the browser: the morph from the full header to the floating pill and back, and the phone menu. On a screen narrower than 64rem the pill is the header all
 // the time (the stylesheet says so by itself) and only the menu runs. With reduced motion the morph is instant. The scroll is read once per frame; the morph is one number
 // (--hp, 0 the full header, 1 the pill) written to the header, and the stylesheet derives width, height, corner, padding and the parts' opacity from it.
-import { MORPH_REST_FULL, morphAtRest, morphStep, nextHeaderState, pillOpacity, travelAfter, trapTarget } from './header-math.ts';
+import { MORPH_REST_FULL, effectiveState, morphAtRest, morphStep, nextHeaderState, travelAfter, trapTarget } from './header-math.ts';
 import type { HeaderState, Morph } from './header-math.ts';
 
 const WIDE = '(min-width: 64rem)';
@@ -17,11 +17,14 @@ export function startHeader(header: HTMLElement): () => void {
   const cleanups: Array<() => void> = [];
 
   // ---- the morph
+  let scrollState: HeaderState = 'full';
+  let focusInside = false;
   let state: HeaderState = 'full';
   let morph: Morph = MORPH_REST_FULL;
   let lastY = window.scrollY;
   let travel = 0;
   let changedAt = -1e9;
+  let scrollChangedAt = -1e9;
   let frame = 0;
   let lastNow = 0;
   let written = '';
@@ -32,8 +35,8 @@ export function startHeader(header: HTMLElement): () => void {
     if (key === written) return;
     written = key;
     header.style.setProperty('--hp', String(p));
-    header.dataset.pill = p >= 0.5 ? 'true' : 'false';
-    header.dataset.parts = pillOpacity(p) > 0 ? 'pill' : 'full';
+    // the links are hidden from Tab only once the header has become a pill, and are back the moment it starts to open
+    header.dataset.pill = state === 'pill' && p >= 0.5 ? 'true' : 'false';
   };
   const tick = (now: number): void => {
     frame = 0;
@@ -52,11 +55,20 @@ export function startHeader(header: HTMLElement): () => void {
     const y = window.scrollY;
     travel = travelAfter(travel, y - lastY);
     lastY = y;
-    const next = nextHeaderState(state, y, travel, now - changedAt);
+    const next = nextHeaderState(scrollState, y, travel, now - scrollChangedAt);
+    if (next !== scrollState) {
+      scrollState = next;
+      scrollChangedAt = now;
+      travel = 0;
+    }
+    show(now);
+  };
+  /** Shows the state the scroll asks for, or the full one while keyboard focus is in the header; a change is refused inside the dwell, like the scroll's own. */
+  const show = (now: number): void => {
+    const next = effectiveState(scrollState, focusInside);
     if (next === state) return;
     state = next;
     changedAt = now;
-    travel = 0;
     if (reduce.matches) {
       morph = { p: target(), v: 0 };
       paint();
@@ -75,28 +87,49 @@ export function startHeader(header: HTMLElement): () => void {
       // the pill is the header: the stylesheet sets it; nothing is written
       header.style.removeProperty('--hp');
       header.removeAttribute('data-pill');
-      header.removeAttribute('data-parts');
       written = '';
       return;
     }
-    state = window.scrollY > 96 ? 'pill' : 'full';
+    scrollState = window.scrollY > 96 ? 'pill' : 'full';
+    state = effectiveState(scrollState, focusInside);
     morph = { p: target(), v: 0 };
     travel = 0;
     lastY = window.scrollY;
     written = '';
     paint();
   };
+  // keyboard focus in the header opens it (a mouse click does not: only focus that :focus-visible calls the keyboard's)
+  const onFocusIn = (e: FocusEvent): void => {
+    if (!wide.matches || focusInside) return;
+    const target = e.target as HTMLElement;
+    if (!target.matches(':focus-visible')) return;
+    focusInside = true;
+    show(performance.now());
+  };
+  const onFocusOut = (e: FocusEvent): void => {
+    if (!focusInside) return;
+    const to = e.relatedTarget as Node | null;
+    if (to !== null && header.contains(to)) return;
+    focusInside = false;
+    // the way back is judged like any other change: not before the dwell is over
+    const wait = Math.max(0, 320 - (performance.now() - changedAt));
+    if (wait === 0) show(performance.now());
+    else window.setTimeout(() => { if (!focusInside) show(performance.now()); }, wait);
+  };
   applyMode();
   wide.addEventListener('change', applyMode);
+  header.addEventListener('focusin', onFocusIn);
+  header.addEventListener('focusout', onFocusOut);
   window.addEventListener('scroll', onScroll, { passive: true });
   cleanups.push(() => {
     wide.removeEventListener('change', applyMode);
+    header.removeEventListener('focusin', onFocusIn);
+    header.removeEventListener('focusout', onFocusOut);
     window.removeEventListener('scroll', onScroll);
     if (frame !== 0) cancelAnimationFrame(frame);
     if (scrollFrame !== 0) cancelAnimationFrame(scrollFrame);
     header.style.removeProperty('--hp');
     header.removeAttribute('data-pill');
-    header.removeAttribute('data-parts');
   });
 
   // ---- the menu

@@ -11,6 +11,9 @@
   --hdr-pill-top: 0.75rem;
   --hdr-pill-w: 25rem;
   --hdr-pill-r: 1.625rem;
+  /* the wordmark in the pill: its width, and that width over the full header's wordmark (12.83rem, 1.5rem tall) */
+  --wm-w: 9.5rem;
+  --wm-k: 0.74;
 }
 
 .skip-link {
@@ -50,7 +53,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  width: calc(100% - var(--hp) * (100% - min(var(--hdr-pill-w), 100% - 2rem)));
+  width: calc(100% - var(--hp) * (100% - min(var(--hdr-pill-w), 100% - 1.5rem)));
   height: calc(var(--hdr-h) + var(--hp) * (var(--hdr-pill-h) - var(--hdr-h)));
   padding-inline: calc((1 - var(--hp)) * var(--hdr-pad) + var(--hp) * 0.75rem) calc((1 - var(--hp)) * var(--hdr-pad) + var(--hp) * 0.5rem);
   background: color-mix(in srgb, var(--oxblood) calc(var(--hp) * 100%), var(--ground));
@@ -73,46 +76,18 @@
 
 .hdr-brand {
   position: relative;
+  flex: none;
   display: flex;
   align-items: center;
+  /* the link is as wide as the wordmark is in the pill; in the full header the wordmark is larger and runs on to the right over free space (the links are centred) */
+  width: var(--wm-w);
   color: var(--text);
   text-decoration: none;
 }
-/* the full wordmark lies over the pill's mark and name, out of the flow: the link is as wide as the pill's part, whatever the header looks like */
-.hdr-brand-full {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translate3d(0, -50%, 0);
-  opacity: calc(1 - var(--hp) * 2.4);
-}
-.site-header[data-pill='true'] .hdr-brand-full {
-  visibility: hidden;
-}
-.hdr-brand-pill {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-  opacity: calc((var(--hp) - 0.45) * 2.2);
-  pointer-events: none;
-}
-.hdr-name {
-  font-family: var(--font-display);
-  font-weight: var(--display-weight);
-  font-stretch: var(--display-stretch);
-  letter-spacing: var(--display-tracking);
-  font-size: 0.95rem;
-  line-height: 1;
-  white-space: nowrap;
-}
-.orbit-mark {
-  display: block;
-  width: 2rem;
-  height: 2rem;
-  overflow: visible;
-}
-.hdr-brand-pill .orbit-mark {
-  margin-left: -0.1rem;
+/* one wordmark: it is drawn at its full size and scaled down by the morph (a transform only), from its left edge */
+.hdr-brand .wordmark {
+  transform-origin: 0 50%;
+  transform: scale(calc(1 - var(--hp) * (1 - var(--wm-k))));
 }
 
 .hdr-nav {
@@ -228,12 +203,16 @@
 @media (max-width: 63.99rem) {
   :root {
     --hdr-h: 4rem;
+    --wm-w: 9rem;
+    --wm-k: 0.7;
   }
   .site-header {
     --hp: 1;
   }
-  .hdr-brand-full {
-    display: none;
+  .hdr-cta.button {
+    padding: 0.5em 0.85em;
+    font-size: 0.8125rem;
+    gap: 0.6em;
   }
   .hdr-nav {
     display: none;
@@ -242,9 +221,23 @@
     display: grid;
   }
 }
-@media (max-width: 25rem) {
-  .hdr-name {
-    display: none;
+/* the smallest phones: the wordmark and the button share what the pill leaves; both stay whole */
+@media (max-width: 22.5rem) {
+  :root {
+    --wm-w: 6.75rem;
+    --wm-k: 0.526;
+  }
+  .hdr-bar {
+    gap: var(--space-2);
+  }
+  .hdr-cta.button {
+    padding: 0.5em 0.7em;
+    font-size: 0.75rem;
+    gap: 0.5em;
+  }
+  .hdr-menu-btn {
+    width: 2.25rem;
+    height: 2.25rem;
   }
 }
 
@@ -296,10 +289,9 @@ html.menu-open {
   min-height: var(--hdr-pill-h);
 }
 .menu-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
+  display: block;
   padding-left: 0.25rem;
+  text-decoration: none;
 }
 .menu-close {
   position: relative;
@@ -432,14 +424,51 @@ html.menu-open {
   text-wrap: balance;
 }
 .foot-sentence {
-  max-width: 26rem;
+  max-width: 28rem;
   margin: var(--space-4) 0 var(--space-5);
   font-size: var(--step-0);
   line-height: 1.5;
   color: var(--foot-sub);
 }
-.site-footer .button {
+.foot-live {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.15rem 0.7rem;
+  max-width: 28rem;
   margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+/* the state square: sage when the look is recent, dark with a paper outline when the bot may not be running, dashed when nothing could be read */
+.foot-live-sq {
+  grid-row: 1 / span 2;
+  align-self: start;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-top: 0.42rem;
+  background: var(--sage);
+  border: 1px solid var(--sage);
+}
+.foot-live[data-state='alarm'] .foot-live-sq {
+  background: var(--ground);
+  border-color: var(--text);
+}
+.foot-live[data-state='unread'] .foot-live-sq {
+  background: transparent;
+  border: 1px dashed var(--text);
+}
+.foot-live-ledger {
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+.foot-live-look {
+  grid-column: 2;
+}
+.foot-live-label {
+  font-weight: 700;
 }
 .foot-cols {
   display: grid;
@@ -522,6 +551,16 @@ html.menu-open {
 .foot-fine {
   flex: 1 1 24rem;
 }
+.foot-commit {
+  color: var(--foot-ink);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 0.25em;
+  transition: text-decoration-color 0.2s ease;
+}
+.foot-commit:hover {
+  text-decoration-color: currentColor;
+}
 .foot-sep {
   display: inline-block;
   width: 0.4em;
@@ -560,6 +599,7 @@ html.menu-open {
   .hdr-nav a::after,
   .menu-sheet,
   .menu-list li,
+  .foot-commit,
   .foot-col a {
     transition: none;
   }

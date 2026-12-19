@@ -7,7 +7,6 @@ import {
   COUNT_NARROW,
   COUNT_WIDE,
   LIVE,
-  RPC_TIMEOUT_MS,
   WAITING,
   applyLedger,
   applyRead,
@@ -17,14 +16,13 @@ import {
   newestExit,
   nextBoardDelay,
   nextDelay,
-  parseLatest,
   poolFacts,
   reframe,
   rowOf,
   spanText,
 } from '../landing/live.ts';
 import type { BeatState, Fact, LiveState } from '../landing/live.ts';
-import { appConfig } from '../lib/config.ts';
+import { readBoard, readLatestLedger, shareBoard, shareLedger } from '../site/live-reads.ts';
 import { txUrl } from '../lib/client.ts';
 
 /** A custom property set through the CSSOM (React writes style.setProperty): the only style this component gives an element. */
@@ -102,30 +100,13 @@ export function LiveFeed() {
     let rpcBusy = false;
     let boardBusy = false;
 
-    /** getLatestLedger from the test network's public node (read only, documented), the next node on a failure; undefined if none answered in time. */
-    const latest = async (): Promise<number | undefined> => {
-      const abort = new AbortController();
-      const cut = setTimeout(() => abort.abort(), RPC_TIMEOUT_MS);
-      try {
-        for (const url of appConfig.network.rpcs) {
-          try {
-            const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getLatestLedger' }), cache: 'no-store', signal: abort.signal });
-            const ledger = response.ok ? parseLatest((await response.json()) as unknown) : undefined;
-            if (ledger !== undefined) return ledger;
-          } catch {
-            if (abort.signal.aborted) return undefined;
-          }
-        }
-        return undefined;
-      } finally {
-        clearTimeout(cut);
-      }
-    };
+    const latest = readLatestLedger;
     const askRpc = async (): Promise<void> => {
       if (rpcBusy) return;
       rpcBusy = true;
       rpcAsked = Date.now();
       const ledger = await latest();
+      shareLedger(ledger);
       rpcBusy = false;
       rpcFailures = ledger === undefined ? rpcFailures + 1 : 0;
       if (alive) setBeat((s) => applyLedger(s, ledger, countRef.current));
@@ -134,16 +115,8 @@ export function LiveFeed() {
       if (boardBusy) return;
       boardBusy = true;
       boardAsked = Date.now();
-      const abort = new AbortController();
-      const cut = setTimeout(() => abort.abort(), 15_000);
-      let body: unknown = 'failed';
-      try {
-        const response = await fetch('/api/board', { cache: 'no-store', signal: abort.signal });
-        body = response.ok ? ((await response.json()) as unknown) : 'failed';
-      } catch {
-        body = 'failed';
-      }
-      clearTimeout(cut);
+      const body = await readBoard();
+      shareBoard(body);
       boardBusy = false;
       if (alive) {
         setBoard((s) => {

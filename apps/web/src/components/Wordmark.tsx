@@ -29,19 +29,3 @@ export function Wordmark({ size = 'header', className }: { size?: 'header' | 'la
     </span>
   );
 }
-
-/**
- * The orbit mark (the favicon's form): the o of the wordmark with its ring, cropped square. Decorative: the name is given by the text next to it.
- */
-export function OrbitMark({ className }: { className?: string }) {
-  const back = WORDMARK_SHAPES[0];
-  const front = WORDMARK_SHAPES[WORDMARK_SHAPES.length - 1];
-  const o = WORDMARK_SHAPES.find((s) => s.t === 'g' && s.g === 'o');
-  return (
-    <svg className={`orbit-mark${className === undefined ? '' : ` ${className}`}`} viewBox="3400 -900 1140 1140" aria-hidden="true" focusable="false">
-      {back?.t === 'd' && <path className="wordmark-as" d={back.d} strokeWidth={back.w * 1.4} />}
-      {o?.t === 'g' && <path className="wordmark-p" d={WORDMARK_GLYPHS[o.g] ?? ''} transform={`translate(${o.x} ${o.y})`} />}
-      {front?.t === 'd' && <path className="wordmark-as" d={front.d} strokeWidth={front.w * 1.4} />}
-    </svg>
-  );
-}

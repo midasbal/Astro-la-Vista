@@ -62,3 +62,9 @@ export function trapTarget(active: number, count: number, shift: boolean): numbe
   if (!shift && active === count - 1) return 0;
   return null;
 }
+
+/**
+ * The state the header shows: the one the scroll asks for, except that while keyboard focus is inside the header it is the full header, so that the links can be reached by Tab.
+ * When the focus leaves, the state the scroll asks for is shown again (it has been followed all along, with its own hysteresis).
+ */
+export const effectiveState = (fromScroll: HeaderState, keyboardFocusInside: boolean): HeaderState => (keyboardFocusInside ? 'full' : fromScroll);

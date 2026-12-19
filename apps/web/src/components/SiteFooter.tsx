@@ -1,14 +1,14 @@
-import { FOOTER } from '../site/chrome.ts';
+import { FOOTER, commitOf } from '../site/chrome.ts';
+import { FooterLive } from './FooterLive.tsx';
 import { appConfig } from '../lib/config.ts';
 import { Wordmark } from './Wordmark.tsx';
 
 /**
- * The site's footer, on every page: a closing statement with the main button, four columns of links (only to pages and sections that exist), a fine rule, one line of
- * small print with the build's short commit, and the wordmark across the bottom edge (decorative). One full-bleed colour field.
+ * The site's footer, on every page: a closing statement with a live line (the test network's newest ledger and the bot's last recorded look), four columns of links (only to pages and sections that exist), a fine rule, one line of
+ * small print with the build's short commit (a link to it, when the build has one), and the wordmark across the bottom edge (decorative). One full-bleed colour field.
  */
 export function SiteFooter() {
-  const commit = appConfig.build.commit;
-  const short = /^[0-9a-f]{7,40}$/i.test(commit) ? commit.slice(0, 7) : commit;
+  const commit = commitOf(appConfig.build.commit);
   return (
     <footer className="site-footer">
       <div className="foot-inner">
@@ -16,9 +16,7 @@ export function SiteFooter() {
           <div className="foot-lead">
             <p className="foot-statement">{FOOTER.statement}</p>
             <p className="foot-sentence">{FOOTER.sentence}</p>
-            <a className="button primary" href={FOOTER.cta.href}>
-              {FOOTER.cta.label}
-            </a>
+            <FooterLive />
           </div>
           <nav className="foot-cols" aria-label="Footer">
             {FOOTER.columns.map((col) => (
@@ -48,7 +46,15 @@ export function SiteFooter() {
         <div className="foot-base">
           <p className="foot-fine">{FOOTER.fine}</p>
           <p className="foot-build">
-            Test network <span className="foot-sep" aria-hidden="true" /> build <span className="foot-commit">{short}</span>
+            Test network
+            {commit !== undefined && (
+              <>
+                <span className="foot-sep" aria-hidden="true" />
+                <a className="foot-commit" href={commit.url} rel="noopener noreferrer" target="_blank">
+                  build {commit.short}
+                </a>
+              </>
+            )}
           </p>
         </div>
       </div>

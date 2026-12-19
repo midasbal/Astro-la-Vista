@@ -4,11 +4,11 @@ import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { HEADER_CTA, HEADER_LINKS, SKIP_LABEL, isCurrent } from '../site/chrome.ts';
 import { startHeader } from '../site/header-scene.ts';
-import { OrbitMark, Wordmark } from './Wordmark.tsx';
+import { Wordmark } from './Wordmark.tsx';
 
 /**
  * The site's header. At the top of a page it is the full header: the wordmark, the links and the main button. Scrolling down turns it, in one continuous morph, into a
- * small floating pill (the orbit mark and the name, the main button); scrolling back up brings the full header back. On a narrow screen the pill is the header all the
+ * small floating pill (the same wordmark, scaled down, and the main button); scrolling back up brings the full header back; keyboard focus in the header opens it too, so that Tab reaches the links. On a narrow screen the pill is the header all the
  * time, with a menu button that opens a full-screen sheet of the links. Without a script it is the full header (wide) or the pill (narrow), complete and still.
  */
 export function SiteHeader() {
@@ -23,13 +23,7 @@ export function SiteHeader() {
       <header className="site-header" ref={ref}>
         <div className="hdr-bar">
           <a className="hdr-brand" href="/" {...(isCurrent(HEADER_LINKS[0]!, pathname) ? { 'aria-current': 'page' as const } : {})}>
-            <span className="hdr-brand-full">
-              <Wordmark size="header" />
-            </span>
-            <span className="hdr-brand-pill" aria-hidden="true">
-              <OrbitMark />
-              <span className="hdr-name">Astro la Vista</span>
-            </span>
+            <Wordmark size="header" />
           </a>
           <nav className="hdr-nav" aria-label="Main">
             <ul>
@@ -54,10 +48,9 @@ export function SiteHeader() {
       </header>
       <div className="menu-sheet" id="menu-sheet" role="dialog" aria-modal="true" aria-label="Menu" tabIndex={-1} hidden>
         <div className="menu-top">
-          <span className="menu-brand" aria-hidden="true">
-            <OrbitMark />
-            <span className="hdr-name">Astro la Vista</span>
-          </span>
+          <a className="menu-brand" href="/">
+            <Wordmark size="header" />
+          </a>
           <button type="button" className="menu-close" aria-label="Close menu" data-menu-close="">
             <span className="menu-x" aria-hidden="true" />
           </button>

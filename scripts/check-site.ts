@@ -10,7 +10,7 @@ import { HERO } from '../apps/web/src/landing/copy.ts';
 import { buildStory } from '../apps/web/src/landing/story.ts';
 import { HOW } from '../apps/web/src/landing/how.ts';
 import { CLOSING } from '../apps/web/src/landing/closing.ts';
-import { FOOTER, HEADER_CTA, HEADER_LINKS, SKIP_LABEL } from '../apps/web/src/site/chrome.ts';
+import { FOOTER, HEADER_CTA, HEADER_LINKS, REPOSITORY_URL, SKIP_LABEL } from '../apps/web/src/site/chrome.ts';
 import { FAQ, faqCount } from '../apps/web/src/landing/faq.ts';
 import { LIVE } from '../apps/web/src/landing/live.ts';
 import { buildTrust, CHECK_HREF, indexText } from '../apps/web/src/landing/trust.ts';
@@ -447,7 +447,7 @@ export function chromeProblems(body: string): string[] {
   if (!/<main\b[^>]*\sid="main"/.test(body)) problems.push('the page has no main region with id "main" for the skip link');
   const header = /<header class="site-header"[\s\S]*?<\/header>/.exec(body)?.[0];
   const sheet = /<div class="menu-sheet"[\s\S]*?<\/nav><a class="button primary menu-cta"[^>]*>[\s\S]*?<\/a><\/div>/.exec(body)?.[0];
-  const footer = /<footer class="site-footer"[\s\S]*?<\/footer>/.exec(body)?.[0];
+  const footer = /<footer class="site-footer"[\s\S]*?<\/footer>/.exec(body)?.[0]?.replace(/<!--[\s\S]*?-->/g, '');
   if (header === undefined) problems.push('the page has no header');
   if (sheet === undefined) problems.push('the page has no menu sheet');
   if (footer === undefined) problems.push('the page has no footer');
@@ -463,6 +463,19 @@ export function chromeProblems(body: string): string[] {
   if (!text(footer).includes(FOOTER.fine)) problems.push('the footer lacks its copyright line');
   if (!text(footer).includes(FOOTER.statement)) problems.push('the footer lacks its statement');
   if (!/class="foot-mark" aria-hidden="true"/.test(footer)) problems.push('the footer wordmark is not hidden from assistive technology');
+  // the live line: served as the strip's own "Not read yet." (never a number), announced politely, and the footer's old button is gone
+  const live = /<p class="foot-live" aria-live="polite" data-state="unread">([\s\S]*?)<\/p>/.exec(footer)?.[1];
+  if (live === undefined) problems.push('the footer has no live line served in its waiting state');
+  else if (text(live) !== LIVE.waiting || /\d/.test(text(live))) problems.push(`the footer's live line is served as "${text(live)}", expected "${LIVE.waiting}" and no number`);
+  if (/class="button primary"/.test(footer)) problems.push('the footer has a button again (the closing section and the header already have one)');
+  if (!footer.includes(`<a href="${REPOSITORY_URL}" rel="noopener noreferrer" target="_blank">Repository on GitHub</a>`)) problems.push('the footer lacks its link to the repository');
+  const commit = /<a class="foot-commit" href="([^"]*)" rel="([^"]*)" target="_blank">build ([^<]*)<\/a>/.exec(footer);
+  if (commit !== null) {
+    const full = /^https:\/\/github\.com\/midasbal\/Astro-la-Vista\/commit\/([0-9a-f]{7,40})$/i.exec(commit[1] ?? '')?.[1];
+    if (full === undefined) problems.push(`the build link is "${commit[1]}", not a commit page of the repository`);
+    else if (commit[3] !== full.slice(0, 7)) problems.push('the build link shows a different short commit than its address');
+    if (commit[2] !== 'noopener noreferrer') problems.push('the build link lacks rel="noopener noreferrer"');
+  } else if (/foot-commit|build [0-9a-f]{7}/i.test(footer)) problems.push('the build is shown without its link');
   for (const part of [header, sheet ?? '', footer]) {
     if (/\sstyle=/.test(part)) problems.push('the header, menu or footer is served with a style attribute');
     if (/[\u2013\u2014]/.test(text(part))) problems.push('the header, menu or footer has a dash');

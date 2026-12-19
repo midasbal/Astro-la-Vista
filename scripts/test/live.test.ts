@@ -341,7 +341,10 @@ test('the newest exit is the one with the highest ledger, how many ledgers ago, 
 });
 
 test('the page asks only while the strip is on screen and the tab is shown, none before it is reached, the node every 5 seconds and the board every 20, backing off, one ask at a time', () => {
-  const code = feed.replace(/\/\/.*$/gm, '');
+  // the two reads live in site/live-reads.ts, shared with the footer's live line; the strip asks through them and shares what it has read
+  const code = `${feed}\n${read('../../apps/web/src/site/live-reads.ts')}`.replace(/\/\/.*$/gm, '');
+  assert.match(feed, /const latest = readLatestLedger;/);
+  assert.match(feed, /const body = await readBoard\(\);/);
   assert.match(code, /new IntersectionObserver\(\(entries\) => \{\s*for \(const entry of entries\) visible = entry\.isIntersecting;\s*update\(\);\s*\}\);/, 'no margin: nothing is asked before the section is in the window');
   assert.ok(!/rootMargin/.test(code));
   assert.match(code, /visible && !document\.hidden && alive/);
@@ -354,7 +357,7 @@ test('the page asks only while the strip is on screen and the tab is shown, none
   assert.match(code, /method: 'getLatestLedger'/, 'the one method asked of the node');
   assert.deepEqual([...code.matchAll(/method: '(\w+)'/g)].map((m) => m[1]), ['POST', 'getLatestLedger']);
   assert.match(code, /for \(const url of appConfig\.network\.rpcs\)/, 'the public node(s) of the configuration, the next on a failure');
-  assert.deepEqual([...code.matchAll(/fetch\(\s*([^,]+),/g)].map((m) => m[1]), ['url', "'/api/board'"], 'the node and the board, nothing else');
+  assert.deepEqual([...code.matchAll(/fetch\(\s*([^,]+),/g)].map((m) => m[1]), ['url', "'/api/board'"], 'the node and the board, nothing else (in the strip and in the shared reads)');
   assert.match(code, /applyLedger\(s, ledger, countRef\.current\)/);
   assert.match(code, /applyRead\(s, body\)/);
   assert.match(code, /RPC_TIMEOUT_MS/);
