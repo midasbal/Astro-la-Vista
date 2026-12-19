@@ -12,6 +12,7 @@
   --st-alarm: #FF6B2C;
   --st-unread: #A29E95;
   --st-back: #6FD39A;
+  --read: #C7C4BE;
   color-scheme: dark;
 }
 
@@ -27,6 +28,7 @@
   --st-alarm: #A8471D;
   --st-unread: #67645F;
   --st-back: #3A6E50;
+  --read: #0D0E11;
   color-scheme: light;
 }
 
@@ -42,6 +44,7 @@
   --st-alarm: #FF9A3D;
   --st-unread: #A8A18F;
   --st-back: #2FD27A;
+  --read: #C2C7C1;
   color-scheme: dark;
 }
 
@@ -57,6 +60,7 @@
   --st-alarm: #915823;
   --st-unread: #68655A;
   --st-back: #1A7343;
+  --read: #0A100E;
   color-scheme: light;
 }
 
@@ -72,6 +76,7 @@
   --st-alarm: #E8C547;
   --st-unread: #9A97A6;
   --st-back: #7CD8A0;
+  --read: #C5C2BB;
   color-scheme: dark;
 }
 
@@ -87,6 +92,7 @@
   --st-alarm: #746223;
   --st-unread: #64636F;
   --st-back: #3F6E52;
+  --read: #090B14;
   color-scheme: light;
 }
 
@@ -102,6 +108,7 @@
   --st-alarm: #FF7A45;
   --st-unread: #A3A39A;
   --st-back: #C8F135;
+  --read: #CAC8C1;
   color-scheme: dark;
 }
 
@@ -117,6 +124,7 @@
   --st-alarm: #A34E2C;
   --st-unread: #676762;
   --st-back: #5C6F18;
+  --read: #0F100E;
   color-scheme: light;
 }
 
@@ -132,6 +140,7 @@
   --st-alarm: #FF8A5C;
   --st-unread: #8FA2AB;
   --st-back: #8EDCF0;
+  --read: #C1C8CB;
   color-scheme: dark;
 }
 
@@ -147,6 +156,7 @@
   --st-alarm: #995337;
   --st-unread: #5B696F;
   --st-back: #466C76;
+  --read: #0A1116;
   color-scheme: light;
 }
 
@@ -162,6 +172,7 @@
   --st-alarm: #F0505F;
   --st-unread: #A39A92;
   --st-back: #7FD39B;
+  --read: #C7C1B9;
   color-scheme: dark;
 }
 
@@ -177,6 +188,7 @@
   --st-alarm: #AF3A45;
   --st-unread: #67625D;
   --st-back: #416C4F;
+  --read: #0F0C0C;
   color-scheme: light;
 }
 

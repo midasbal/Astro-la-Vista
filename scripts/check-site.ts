@@ -86,9 +86,10 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
   // the board's read: a plain GET that answers 200 with JSON (it reads the chain on our side; a failed reading is said inside the answer, not by a status)
   { path: '/api/board', status: 200, json: true },
   { path: '/no-such-page', status: 404 },
-  // the design lab: temporary, kept out of search indexes, with its switches in the address. These two requests leave with the lab.
+  // the design lab: temporary, kept out of search indexes, with its switches in the address. These requests leave with the lab.
   { path: '/lab', status: 200, noindex: true },
   { path: '/lab?palette=e&type=d&mark=4&mode=light&view=both', status: 200, noindex: true },
+  { path: '/lab?palette=f&type=f&mark=7&button=paper&read=std&view=both', status: 200, noindex: true },
 ];
 
 /** The design lab must tell search engines to stay away, in a header and in the page. Leaves with the lab. */

@@ -3,9 +3,9 @@
 import { useState, type MouseEvent } from 'react';
 import { Mark } from './Mark.tsx';
 import { Specimen } from './Specimen.tsx';
-import { MARKS, MODES, PALETTES, TYPES, VIEWS, find, labHref, toQuery, type LabState, type Option } from './options.ts';
+import { BUTTONS, MARKS, MODES, PALETTES, READS, TYPES, VIEWS, find, labHref, toQuery, type LabState, type Option } from './options.ts';
 
-type SwitchKey = 'palette' | 'type' | 'mark' | 'mode' | 'view';
+type SwitchKey = 'palette' | 'type' | 'mark' | 'mode' | 'view' | 'button' | 'read';
 
 /**
  * The design lab: a full-screen layer over the site's plain page, so that the lab can use the whole width without touching the site's layout.
@@ -34,6 +34,10 @@ export function LabClient({ initial }: { initial: LabState }) {
         return { mode: id };
       case 'view':
         return { view: id };
+      case 'button':
+        return { button: id };
+      case 'read':
+        return { read: id };
     }
   };
 
@@ -50,7 +54,7 @@ export function LabClient({ initial }: { initial: LabState }) {
                 <i />
               </span>
             ) : null}
-            {key === 'mode' || key === 'view' ? null : <b>{o.id.toUpperCase()}</b>} {o.name}
+            {key === 'palette' || key === 'type' || key === 'mark' ? <b>{o.id.toUpperCase()}</b> : null} {o.name}
           </a>
         ))}
       </div>
@@ -60,9 +64,11 @@ export function LabClient({ initial }: { initial: LabState }) {
   const palette = find(PALETTES, state.palette);
   const type = find(TYPES, state.type);
   const mark = find(MARKS, state.mark);
+  const button = find(BUTTONS, state.button);
+  const read = find(READS, state.read);
 
   return (
-    <main className="lab-root" data-palette={state.palette} data-type={state.type} data-mode={state.mode}>
+    <main className="lab-root" data-palette={state.palette} data-type={state.type} data-mode={state.mode} data-button={state.button} data-read={state.read}>
       <p className="lab-bar">
         Design lab. This page is not part of the site and will be removed. It shows specimen text, not live data.
       </p>
@@ -81,7 +87,26 @@ export function LabClient({ initial }: { initial: LabState }) {
             <Mark type={state.type} mark={state.mark} kind="icon" className="lab-fav lab-fav-16" />
             <Mark type={state.type} mark={state.mark} kind="icon" className="lab-fav lab-fav-32" />
             <Mark type={state.type} mark={state.mark} kind="icon" className="lab-fav lab-fav-180" />
-            <span className="lab-cap">Favicon at 16, 32 and 180 pixels</span>
+            <span className="lab-cap">Favicon at 16, 32 and 180 pixels (the ring is thicker at 16 and 32 only)</span>
+          </div>
+          <div className="lab-tabs" aria-label="Browser tab mock">
+            {(['dark', 'light'] as const).map((tone) => (
+              <div key={tone} className="lab-tabstrip" data-tone={tone}>
+                <span className="lab-tab lab-tab-on">
+                  <Mark type={state.type} mark={state.mark} kind="icon" className="lab-fav lab-fav-16" />
+                  <span className="lab-tab-title">Astro la Vista</span>
+                  <i className="lab-tab-x" aria-hidden="true" />
+                </span>
+                <span className="lab-tab">
+                  <i className="lab-tab-blank" aria-hidden="true" />
+                  <span className="lab-tab-title">Stellar Expert</span>
+                </span>
+                <span className="lab-tab">
+                  <i className="lab-tab-blank" aria-hidden="true" />
+                  <span className="lab-tab-title">Blend docs</span>
+                </span>
+              </div>
+            ))}
           </div>
           <ul className="lab-compare">
             {MARKS.map((o) => (
@@ -127,11 +152,13 @@ export function LabClient({ initial }: { initial: LabState }) {
           {group('Type', 'type', TYPES)}
           {group('Wordmark', 'mark', MARKS)}
           {group('View', 'view', VIEWS)}
+          {group('Primary button', 'button', BUTTONS)}
+          {group('Docs reading', 'read', READS)}
           <p className="lab-note">
             <b>
               Palette {palette.id.toUpperCase()}, type {type.id.toUpperCase()}, wordmark {mark.id}.
             </b>{' '}
-            {palette.note} {type.note}
+            {palette.note} {type.note} {button.note} {read.note}
           </p>
           <p className="lab-url">?{toQuery(state)}</p>
         </aside>

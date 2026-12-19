@@ -150,6 +150,55 @@ export function Specimen({ type, mark, width }: { type: string; mark: string; wi
           </p>
         </section>
 
+        <section className="sp-sec sp-docs sp-long">
+          <p className="sp-label">
+            <span>Docs, long read</span>
+            <span>/ 04</span>
+          </p>
+          <h3 className="sp-h3">How an exit is decided</h3>
+          <p>
+            The policy holds one question: is any alarm true right now? It asks the pool, not the bot, and it asks every time someone calls for an exit. If the answer is no, the
+            call is refused and nothing moves. If the answer is yes, the position is withdrawn and everything that comes back goes to the wallet owner, and to no one else.
+          </p>
+          <p>There are six alarms, numbered 2 to 7. Alarm 0 means quiet. In plain words they are:</p>
+          <ul className="sp-list">
+            <li>
+              <span className="sp-num">2</span> The pool's backstop is being withdrawn.
+            </li>
+            <li>
+              <span className="sp-num">3</span> No price can be read, which is treated as an alarm and never as quiet.
+            </li>
+            <li>
+              <span className="sp-num">4</span> The price is outside the band of the wallet's level.
+            </li>
+            <li>
+              <span className="sp-num">5</span> The price has drifted away from an independent feed.
+            </li>
+            <li>
+              <span className="sp-num">6</span> The pool carries bad debt.
+            </li>
+            <li>
+              <span className="sp-num">7</span> The wallet's share of the pool has lost value.
+            </li>
+          </ul>
+          <p>
+            The bot is a convenience, not a gate. It watches, and when an alarm turns true it sends the exit within a few ledgers. If it is down, anyone can send the same call,
+            including you, from the app. Whoever sends it pays the network fee and receives nothing from your money, which is why a stranger has no reason to hold it back.
+          </p>
+          <p>
+            Two things the policy cannot do: it cannot move your money anywhere but to you, and it cannot be changed by anyone after it is deployed. What it cannot promise is that the
+            alarms will be true in time. Read <Dead>what this does not cover</Dead> before you rely on it.
+          </p>
+        </section>
+
+        <section className="sp-sec sp-close">
+          <h3 className="sp-h3">Try it on the test network.</h3>
+          <p className="sp-actions">
+            <Dead className="sp-btn">Enter the app</Dead>
+            <Dead className="sp-link">Check a wallet</Dead>
+          </p>
+        </section>
+
         <footer className="sp-foot">
           <span>Specimen text, not live data.</span>
           <span>Squares stand for ledgers.</span>

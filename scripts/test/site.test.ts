@@ -128,6 +128,6 @@ test('the site check asks for the lab, with and without a query, and reports a l
   assert.ok(seen.includes('/lab'));
   assert.ok(seen.some((s) => s.startsWith('/lab?palette=')));
   const lab = reports.filter((r) => r.path.startsWith('/lab'));
-  assert.equal(lab.length, 2);
+  assert.equal(lab.length, 3);
   assert.ok(lab.every((r) => r.problems.some((p) => p.includes('noindex'))));
 });

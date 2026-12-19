@@ -794,3 +794,130 @@
     padding-inline: 8px;
   }
 }
+
+/* ---- Round 5.1: small-size favicon, tab mock, button fill, long reading ---- */
+
+/* the ring of a favicon is thicker at 16 and 32 pixels only (in the 100 unit drawing: 1.4 and 1.9 pixels) */
+.lab-fav-16 .as {
+  stroke-width: 9px;
+}
+.lab-fav-32 .as {
+  stroke-width: 6px;
+}
+.lab-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+  max-width: 560px;
+}
+.lab-tabstrip {
+  display: flex;
+  gap: 2px;
+  padding: 8px 8px 0;
+  border: 1px solid #555;
+}
+.lab-tabstrip[data-tone='dark'] {
+  background: #202124;
+  color: #e8eaed;
+}
+.lab-tabstrip[data-tone='light'] {
+  background: #dee1e6;
+  color: #202124;
+}
+.lab-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 180px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  font: 12px/1 system-ui, sans-serif;
+  white-space: nowrap;
+}
+.lab-tab-on {
+  background: #35363a;
+}
+.lab-tabstrip[data-tone='light'] .lab-tab-on {
+  background: #fff;
+}
+.lab-tab .lab-fav {
+  outline: 0;
+  flex: none;
+}
+.lab-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lab-tab-x::before {
+  content: '\00d7';
+  font-size: 15px;
+  font-style: normal;
+}
+.lab-tab-blank {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid currentColor;
+  opacity: 0.35;
+}
+
+/* the primary button: paper fill with ink text; the accent keeps only its meaning, so the small square is the one touch of it */
+.lab-root[data-button='paper'] .sp .sp-btn {
+  background: var(--fg);
+  color: var(--bg);
+}
+.lab-root[data-button='paper'] .sp-btn::after {
+  background: var(--accent);
+}
+
+/* the long reading case: the docs on a dark ground */
+.sp-list {
+  max-width: 64ch;
+  margin: 0 0 1.3em;
+}
+.sp-list li {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+  line-height: 1.5;
+}
+.sp-list li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.sp-list .sp-num {
+  color: var(--muted);
+}
+.sp-close {
+  padding-bottom: 0.5rem;
+}
+.sp-close .sp-h3 {
+  margin-top: 0;
+}
+.lab-root[data-read='soft'] .sp-docs p:not(.sp-label),
+.lab-root[data-read='soft'] .sp-docs .sp-list {
+  color: var(--read);
+  font-size: clamp(1.0625rem, 1rem + 0.3cqw, 1.2rem);
+  line-height: 1.75;
+  letter-spacing: 0.004em;
+  max-width: 60ch;
+}
+.lab-root[data-read='soft'] .sp-docs p:not(.sp-label) {
+  margin-bottom: 1.3em;
+}
+.lab-root[data-read='soft'] .sp-docs a {
+  color: var(--fg);
+  text-decoration-color: var(--muted);
+  text-decoration-thickness: 1px;
+}
+.lab-root[data-read='soft'] .sp-docs a:hover {
+  text-decoration-color: var(--accent);
+}
+.lab-root[data-read='soft'] .sp-docs code {
+  color: var(--fg);
+}
