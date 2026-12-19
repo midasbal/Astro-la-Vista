@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STATIC_HEADERS, buildCsp } from '@astro/chain';
-import { assetProblems, checkSite, headerProblems, jsonProblems, liveBundleReport, markupProblems, scriptUrls } from '../check-site.ts';
+import { assetProblems, checkSite, landingProblems, headerProblems, jsonProblems, liveBundleReport, markupProblems, scriptUrls } from '../check-site.ts';
 
 const good = (nonce: string): Headers => {
   const headers = new Headers(STATIC_HEADERS.map((h) => [h.key, h.value] as [string, string]));
@@ -130,4 +130,19 @@ test('assets: the page must name icons and fonts that are served as such, and no
   assert.match((await assetProblems('<html></html>', base, files(face('swap')))).join(), /no icon[\s\S]*no Apple touch icon/);
   assert.match((await assetProblems(page.replace('/favicon.ico', '/missing.ico'), base, files(face('swap')))).join(), /missing\.ico: status 404/);
   assert.match((await assetProblems(page.replace('/s/a.css', 'https://evil.example/a.css'), base, files(face('swap')))).join(), /not from this origin/);
+});
+
+test('landing: one h1 with both lines, the second heading, the plain scene, hidden canvases, a title and a description', () => {
+  const good = '<title>Astro la Vista</title><meta name="description" content="Your savings sit in a Blend lending pool and more words than forty characters"/>'
+    + '<div class="scene" id="landing-scene" data-dissolve="off"><h1 data-dissolve-role="source"><span class="line">Out before<i class="baseline"></i></span> <span class="line accent">the borrow.<i></i></span></h1>'
+    + '<h2 data-dissolve-role="target"><span class="line">The window was</span> <span class="line"><span class="accent">one</span> ledger.</span></h2><canvas class="scene-canvas" aria-hidden="true"></canvas></div>';
+  assert.deepEqual(landingProblems(good), []);
+  assert.match(landingProblems(good.replace('Out before', 'Out after')).join(), /expected "Out before the borrow."/);
+  assert.match(landingProblems(good + '<h1>again</h1>').join(), /2 h1 headings/);
+  assert.match(landingProblems(good.replace('data-dissolve="off"', 'data-dissolve="on"')).join(), /plain state/);
+  assert.match(landingProblems(good.replace('aria-hidden="true"', '')).join(), /canvas is not hidden/);
+  assert.match(landingProblems(good.replace(/<h2[\s\S]*<\/h2>/, '')).join(), /no heading/);
+  assert.match(landingProblems(good.replace('The window was', 'The door was')).join(), /second heading reads/);
+  assert.match(landingProblems(good.replace('<title>Astro la Vista</title>', '')).join(), /title/);
+  assert.match(landingProblems(good.replace(/<meta[^>]*>/, '')).join(), /description/);
 });

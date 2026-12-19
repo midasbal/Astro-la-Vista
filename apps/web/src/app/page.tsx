@@ -3,25 +3,36 @@ import { HealthPanel } from './HealthPanel.tsx';
 import { HostPanel } from './HostPanel.tsx';
 import { isPublicReplay } from '@astro/chain/replay';
 import { replayFraming } from '@astro/chain/replay-check';
+import { Landing } from '../components/Landing.tsx';
+import { HERO } from '../landing/copy.ts';
+import { revealCopy, windowFacts } from '../landing/facts.ts';
 import { appConfig } from '../lib/config.ts';
 import published from '../replay/published.json';
+import './landing.css';
+
+export const metadata = { title: 'Astro la Vista', description: HERO.sentence };
 
 export default function Home() {
   const data: unknown = published;
-  const framing = isPublicReplay(data) ? replayFraming(data) : undefined;
+  const replay = isPublicReplay(data) ? data : undefined;
+  const framing = replay !== undefined ? replayFraming(replay) : undefined;
+  const facts = replay !== undefined ? windowFacts(replay) : undefined;
   return (
-    <main>
-      <h1>Astro la Vista</h1>
-      <p>Testnet only, no real money: Astro la Vista is a passkey wallet on Stellar that supplies to a Blend lending pool and carries an exit rule, so that anyone, a public bot included, can pull your supplied money back into your wallet when the pool's alarm says it is in danger.</p>
-      <HostPanel />
-      <BoardPanel {...(framing !== undefined ? { framing } : {})} />
-      <HealthPanel />
-      <h2>Build</h2>
-      <ul>
-        <li>Commit: {appConfig.build.commit}</li>
-        <li>Built at: {appConfig.build.builtAt}</li>
-        <li>Network: {appConfig.network.name}</li>
-      </ul>
+    <main className="landing">
+      <Landing reveal={facts !== undefined ? revealCopy(facts) : undefined} />
+      <div className="home-rest">
+        <div className="home-rest-inner">
+          <HostPanel />
+          <BoardPanel {...(framing !== undefined ? { framing } : {})} />
+          <HealthPanel />
+          <h2>Build</h2>
+          <ul>
+            <li>Commit: {appConfig.build.commit}</li>
+            <li>Built at: {appConfig.build.builtAt}</li>
+            <li>Network: {appConfig.network.name}</li>
+          </ul>
+        </div>
+      </div>
     </main>
   );
 }

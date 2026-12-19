@@ -68,9 +68,9 @@ export function scriptUrls(body: string, base: string): string[] {
  * Requests, and what each must show: the three pages (the gate twice, to see a fresh nonce), a page that does not exist, and a prefetch
  * request, which once slipped past the proxy. Every one must carry the full set of headers.
  */
-const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; assets?: true }> = [
-  // the home page also has its icons and fonts fetched (see assetProblems)
-  { path: '/', status: 200, assets: true },
+const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; assets?: true; landing?: true }> = [
+  // the home page also has its icons and fonts fetched (see assetProblems) and its hero read (see landingProblems)
+  { path: '/', status: 200, assets: true, landing: true },
   { path: '/gate', status: 200 },
   { path: '/gate', status: 200 },
   { path: '/gate', status: 200, headers: { Purpose: 'prefetch' } },
@@ -88,6 +88,26 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
   { path: '/api/board', status: 200, json: true },
   { path: '/no-such-page', status: 404 },
 ];
+
+/**
+ * The landing hero as the server sends it, before any script runs: one h1 with both lines in order, the second section's h2, the scene in its plain
+ * state (the dissolve is switched on only by script), a canvas only if it is hidden from screen readers, the title and a description.
+ */
+export function landingProblems(body: string): string[] {
+  const problems: string[] = [];
+  const text = (html: string): string => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const h1s = [...body.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)];
+  if (h1s.length !== 1) problems.push(`the home page has ${h1s.length} h1 headings, expected 1`);
+  else if (!/^Out before\s+the borrow\.$/.test(text(h1s[0]?.[1] ?? ''))) problems.push(`the h1 reads "${text(h1s[0]?.[1] ?? '')}", expected "Out before the borrow."`);
+  const target = /<h2\b[^>]*data-dissolve-role="target"[^>]*>([\s\S]*?)<\/h2>/i.exec(body);
+  if (target === null) problems.push('the second section has no heading');
+  else if (!/^The window was\s+\S+\s+ledgers?\.$/.test(text(target[1] ?? ''))) problems.push(`the second heading reads "${text(target[1] ?? '')}"`);
+  if (!/id="landing-scene"[^>]*data-dissolve="off"/.test(body)) problems.push('the scene is not in its plain state (data-dissolve="off") in the served page');
+  for (const [tag] of body.matchAll(/<canvas\b[^>]*>/gi)) if (!/aria-hidden="true"/.test(tag)) problems.push(`a canvas is not hidden from screen readers: ${tag.slice(0, 80)}`);
+  if (!/<title>Astro la Vista<\/title>/.test(body)) problems.push('the title is not "Astro la Vista"');
+  if (!/<meta name="description" content="[^"]{40,}"/.test(body)) problems.push('the meta description is missing or short');
+  return problems;
+}
 
 /**
  * The icons and fonts a page asks for must be there, from this origin, and be what they claim to be: the page names an icon and an Apple touch icon, each answers 200 with an
@@ -171,6 +191,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
       nonces.add(nonce);
       problems.push(...markupProblems(body, nonce, base));
       if (request.assets === true && response.status === 200) problems.push(...(await assetProblems(body, base, fetcher)));
+      if (request.landing === true && response.status === 200) problems.push(...landingProblems(body));
       if (response.status === 200 && request.headers === undefined) for (const url of scriptUrls(body, base)) chunkUrls.add(url);
     }
     reports.push({ path: label, status: response.status, problems });

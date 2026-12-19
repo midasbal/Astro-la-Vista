@@ -1,0 +1,163 @@
+/*
+ * The landing page: the hero, and the second section's heading that the first dissolves into. Built from the tokens; no colour literal, no inline style.
+ * Two layouts of the same markup. The plain one (data-dissolve="off", the default) is two sections one after the other: it is what loads, what a
+ * visitor without script or with reduced motion keeps, and what a screen that is too small keeps. The pinned one (data-dissolve="on") is set by
+ * script after the fonts are ready: a tall section with a sticky stage in which the hero and the second heading share one screen, and a canvas
+ * over them draws the squares. The script sets four custom properties (--src-a, --rest-a, --dst-a, --late-a) for how much of each part shows.
+ */
+.scene {
+  position: relative;
+  --hero-size: min(calc(100cqw / 8.6), 20svh, 11rem); /* the first heading: its widest line, "the borrow.", is 8.4 em wide, so it fills the grid at any width */
+  --pin: 150svh; /* how far the visitor scrolls while the stage is pinned */
+}
+@media (max-width: 40rem) {
+  .scene {
+    --pin: 100svh;
+  }
+}
+.hero-inner,
+.reveal-inner {
+  container-type: inline-size;
+  width: min(100%, var(--wide-width));
+  margin-inline: auto;
+  padding-inline: var(--wide-pad);
+}
+
+/* the hero */
+.hero {
+  padding-top: clamp(2rem, 7svh, 4.5rem);
+  padding-bottom: clamp(3rem, 10svh, 6rem);
+}
+.hero-label {
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.hero h1,
+.reveal h2 {
+  max-width: none;
+  line-height: 0.98;
+  text-wrap: nowrap;
+  overflow-wrap: normal;
+}
+.hero h1 {
+  margin: 0.8rem 0 clamp(1.25rem, 3.5svh, 2.25rem);
+  font-size: var(--hero-size);
+}
+.line {
+  display: block;
+  white-space: nowrap;
+}
+.baseline {
+  display: inline-block;
+  width: 0;
+  height: 0;
+}
+.accent {
+  color: var(--accent);
+}
+.hero-sentence {
+  max-width: 36rem;
+  margin: 0 0 var(--space-5);
+  font-size: clamp(1.0625rem, 0.95rem + 0.6vw, 1.375rem);
+  line-height: 1.5;
+  color: var(--read);
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
+  max-width: none;
+  margin: 0 0 var(--space-5);
+}
+.hero-actions .button {
+  margin: 0;
+}
+.quiet-link {
+  font-weight: 600;
+}
+.hero-note {
+  max-width: 36rem;
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+
+/* the second section */
+.reveal {
+  padding-block: clamp(4rem, 14svh, 9rem);
+}
+.reveal h2 {
+  margin: 0 0 var(--space-5);
+  font-size: calc(var(--hero-size) * 0.62);
+}
+.reveal-line {
+  max-width: 34rem;
+  font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.25rem);
+  line-height: 1.55;
+  color: var(--read);
+}
+
+/* what is below the scene: the current home content, in the reading column, on the left of the grid */
+.home-rest {
+  width: min(100%, var(--wide-width));
+  margin-inline: auto;
+  padding-inline: var(--wide-pad);
+  padding-top: var(--space-7);
+}
+.home-rest-inner {
+  max-width: var(--page-width);
+}
+
+/* the pinned layout */
+.scene[data-dissolve='on'] {
+  height: calc(100svh + var(--pin));
+}
+.scene[data-dissolve='on'] .scene-stage {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: hidden;
+}
+.scene[data-dissolve='on'] .hero {
+  position: absolute;
+  inset: 0 0 auto 0;
+  padding-bottom: 0;
+}
+.scene[data-dissolve='on'] .reveal {
+  position: absolute;
+  inset: 44% 0 auto 0;
+  padding-block: 0;
+}
+.scene-canvas {
+  display: none;
+}
+.scene[data-dissolve='on'] .scene-canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.scene[data-dissolve='on'] [data-dissolve-role='source'] {
+  opacity: var(--src-a, 1);
+}
+.scene[data-dissolve='on'] [data-fade='rest'] {
+  opacity: var(--rest-a, 1);
+}
+.scene[data-dissolve='on'] [data-dissolve-role='target'] {
+  opacity: var(--dst-a, 0);
+}
+.scene[data-dissolve='on'] .reveal-late {
+  opacity: var(--late-a, 0);
+}
+.scene[data-dissolve='on']:not([data-phase='hero']) [data-fade='rest'],
+.scene[data-dissolve='on']:not([data-phase='reveal']) .reveal-late {
+  pointer-events: none;
+}

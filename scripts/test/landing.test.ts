@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { isPublicReplay } from '@astro/chain/replay';
+import type { PublicReplay } from '@astro/chain/replay';
+import { replayFraming } from '@astro/chain/replay-check';
+import { HERO } from '../../apps/web/src/landing/copy.ts';
+import { COLOUR_STEPS, PARAMS, canvasAlpha, fillFrame, makePlan, newFrame, progressOf, sampleCells, scrollAt, sourceAlpha, targetAlpha } from '../../apps/web/src/landing/dissolve-math.ts';
+import type { Cell } from '../../apps/web/src/landing/dissolve-math.ts';
+import { countWord, revealCopy, windowFacts } from '../../apps/web/src/landing/facts.ts';
+import { GLYPHS } from '../../apps/web/src/landing/glyph-data.ts';
+
+const record: unknown = JSON.parse(readFileSync(new URL('../../apps/web/src/replay/published.json', import.meta.url), 'utf8'));
+if (!isPublicReplay(record)) throw new Error('the committed replay record is not a public replay');
+const replay: PublicReplay = record;
+
+test('progress: 0 until the stage is pinned, 1 when it lets go, linear between, and the scroll position is its inverse', () => {
+  // a section 2250 tall holding a stage 900 tall: the pinned distance is 1350
+  assert.equal(progressOf(300, 2250, 900), 0);
+  assert.equal(progressOf(0, 2250, 900), 0);
+  assert.equal(progressOf(-675, 2250, 900), 0.5);
+  assert.equal(progressOf(-1350, 2250, 900), 1);
+  assert.equal(progressOf(-5000, 2250, 900), 1);
+  assert.equal(progressOf(-10, 900, 900), 0, 'no distance to travel means no dissolve');
+  assert.equal(scrollAt(1000, 2250, 900, 0.5), 1675);
+  assert.equal(progressOf(-(scrollAt(1000, 2250, 900, 0.3) - 1000), 2250, 900), 0.3);
+});
+
+test('sampling: a cell is taken when half of it is covered; the corners carry the offset of the raster', () => {
+  const w = 40;
+  const h = 20;
+  const alpha = new Uint8Array(w * h);
+  for (let y = 0; y < 10; y++) for (let x = 0; x < 20; x++) alpha[y * w + x] = 255; // a block of 20 by 10 in the top left
+  const cells = sampleCells(alpha, w, h, 5);
+  assert.equal(cells.length, 8, '4 by 2 cells of size 5');
+  assert.deepEqual(cells[0], { x: 0, y: 0 });
+  assert.ok(cells.every((c) => c.x < 20 && c.y < 10));
+  assert.equal(sampleCells(new Uint8Array(w * h), w, h, 5).length, 0);
+  assert.deepEqual(sampleCells(alpha, w, h, 5, 100, 200)[0], { x: 100, y: 200 });
+  // a cell that is one third covered is left out, one that is two thirds covered is taken
+  const strip = new Uint8Array(15 * 15);
+  for (let y = 0; y < 15; y++) for (let x = 0; x < 5; x++) strip[y * 15 + x] = 255;
+  assert.equal(sampleCells(strip, 15, 15, 15).length, 0);
+  const wide = new Uint8Array(15 * 15);
+  for (let y = 0; y < 15; y++) for (let x = 0; x < 10; x++) wide[y * 15 + x] = 255;
+  assert.equal(sampleCells(wide, 15, 15, 15).length, 1);
+});
+
+const grid = (cols: number, rows: number, size: number, x0: number, y0: number): Cell[] => {
+  const out: Cell[] = [];
+  for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) out.push({ x: x0 + c * size, y: y0 + r * size });
+  return out;
+};
+
+test('plan: every square of both headings is used, lines go to lines, left goes to left, and the same input gives the same plan', () => {
+  const src = [grid(3, 2, 10, 0, 0), grid(2, 2, 10, 0, 40)];
+  const dst = [grid(5, 2, 6, 0, 200), grid(4, 2, 6, 0, 230)];
+  const plan = makePlan(src, dst, 10, 6, [false, true], { x: 15, y: 235 });
+  assert.equal(plan.count, 10 + 8, 'the larger of each line pair');
+  const landed = new Set([...plan.dx].map((x, i) => `${x},${plan.dy[i]}`));
+  for (const line of dst) for (const c of line) assert.ok(landed.has(`${c.x},${c.y}`), 'every target square is covered');
+  const started = new Set([...plan.sx].map((x, i) => `${x},${plan.sy[i]}`));
+  for (const line of src) for (const c of line) assert.ok(started.has(`${c.x},${c.y}`), 'every source square is used');
+  // line 1 squares start above y 40 and land at y 200 to 212; line 2 start at 40 or more and land at 230 or more
+  for (let i = 0; i < plan.count; i++) assert.equal((plan.sy[i] as number) < 40, (plan.dy[i] as number) < 225);
+  assert.equal(plan.accent.reduce((n, v) => n + v, 0), 8, 'the squares that start in the accent line');
+  assert.ok(plan.windowIndex >= 0 && plan.accent[plan.windowIndex] === 1, 'the window starts in the accent');
+  // the window is the square that lands nearest the accent word
+  const near = Math.hypot((plan.dx[plan.windowIndex] as number) + 3 - 15, (plan.dy[plan.windowIndex] as number) + 3 - 235);
+  for (let i = 0; i < plan.count; i++) if (plan.accent[i] === 1) assert.ok(Math.hypot((plan.dx[i] as number) + 3 - 15, (plan.dy[i] as number) + 3 - 235) >= near - 1e-9);
+  const again = makePlan(src, dst, 10, 6, [false, true], { x: 15, y: 235 });
+  assert.deepEqual([...again.delay], [...plan.delay]);
+  assert.deepEqual([...again.jx], [...plan.jx]);
+  for (const d of plan.delay) assert.ok(d >= PARAMS.first && d <= PARAMS.first + PARAMS.spread);
+  // headings with a different number of lines are taken as one line each
+  assert.ok(makePlan([grid(2, 2, 10, 0, 0)], dst, 10, 6, [false], undefined).count > 0);
+});
+
+test('frames: at progress 0 the squares sit in the first heading, at 1 in the second, a frame depends only on p, and the window stays accent', () => {
+  const src = [grid(3, 2, 10, 0, 0), grid(3, 2, 10, 0, 40)];
+  const dst = [grid(4, 2, 6, 0, 200), grid(4, 2, 6, 0, 230)];
+  const plan = makePlan(src, dst, 10, 6, [false, true], { x: 15, y: 235 });
+  const a = newFrame(plan.count);
+  const b = newFrame(plan.count);
+  fillFrame(plan, 0, 1000, 800, a);
+  for (let i = 0; i < plan.count; i++) {
+    assert.equal(a.x[i], plan.sx[i]);
+    assert.equal(a.y[i], plan.sy[i]);
+    assert.equal(a.size[i], 10, 'tiling squares at rest: no gap');
+  }
+  fillFrame(plan, 1, 1000, 800, a);
+  for (let i = 0; i < plan.count; i++) {
+    assert.ok(Math.abs((a.x[i] as number) - (plan.dx[i] as number)) < 1e-4 && Math.abs((a.y[i] as number) - (plan.dy[i] as number)) < 1e-4);
+    assert.ok(Math.abs((a.size[i] as number) - 6) < 1e-4);
+    assert.equal(a.mix[i], i === plan.windowIndex ? 0 : COLOUR_STEPS, 'only the window is accent at the end');
+  }
+  // the same p gives the same frame, whatever came before (so scrolling back is the same picture)
+  fillFrame(plan, 0.37, 1000, 800, a);
+  fillFrame(plan, 0.9, 1000, 800, b);
+  fillFrame(plan, 0.37, 1000, 800, b);
+  assert.deepEqual([...a.x], [...b.x]);
+  assert.deepEqual([...a.size], [...b.size]);
+  // in flight the squares part (smaller than their cells) and stay inside the stage
+  fillFrame(plan, 0.5, 1000, 800, a);
+  assert.ok([...a.size].some((s) => s < 10 * (1 - PARAMS.gap / 2)));
+  for (let i = 0; i < plan.count; i++) assert.ok((a.x[i] as number) > -100 && (a.x[i] as number) < 1100 && (a.y[i] as number) > -100 && (a.y[i] as number) < 900);
+});
+
+test('cross fades: the real first heading gives way to the canvas near the start, the canvas to the real second heading near the end, never both missing', () => {
+  assert.equal(sourceAlpha(0), 1);
+  assert.equal(canvasAlpha(0), 0);
+  assert.equal(sourceAlpha(PARAMS.crossIn), 0);
+  assert.equal(canvasAlpha(PARAMS.crossIn), 1);
+  assert.equal(canvasAlpha(0.5), 1);
+  assert.equal(targetAlpha(0.5), 0);
+  assert.equal(targetAlpha(1), 1);
+  assert.equal(canvasAlpha(1), 0);
+  for (let p = 0; p <= 1.0001; p += 0.01) assert.ok(sourceAlpha(p) + canvasAlpha(p) + targetAlpha(p) >= 0.99, `something is shown at ${p}`);
+});
+
+test('the second section: the numbers come from the record, and the heading says "one" only when the window is one ledger', () => {
+  const facts = windowFacts(replay);
+  assert.ok(facts !== undefined);
+  const copy = revealCopy(facts);
+  assert.equal(copy.heading, `The window was ${countWord(replay.window?.ledgers ?? 0)} ${replay.window?.ledgers === 1 ? 'ledger' : 'ledgers'}.`);
+  assert.equal(facts.ledgers, replay.window?.ledgers);
+  assert.equal(facts.seconds, replay.window?.seconds);
+  // the same lead the board's framing sentence states
+  const framing = replayFraming(replay) ?? '';
+  assert.ok(facts.lead !== undefined && framing.includes(`out ${facts.lead.ledgers} ledgers before`), framing);
+  assert.ok(copy.line.startsWith(`About ${facts.seconds} seconds passed between the pool accepting a manipulated price and the attacker's borrow.`));
+  assert.ok(copy.line.includes(`The bot had both armed wallets out ${facts.lead?.ledgers} ledgers before the pool accepted that price.`));
+  assert.ok(framing.includes(`(about ${facts.seconds} seconds)`));
+  // other windows
+  const base = JSON.parse(JSON.stringify(replay)) as PublicReplay;
+  const wider = { ...base, window: { ...(base.window as NonNullable<PublicReplay['window']>), ledgers: 3, seconds: 15 } };
+  const text = revealCopy(windowFacts(wider) as NonNullable<ReturnType<typeof windowFacts>>);
+  assert.equal(text.heading, 'The window was three ledgers.');
+  assert.ok(!/\bone\b/.test(text.heading) && text.line.startsWith('About 15 seconds'));
+  const twelve = revealCopy({ ledgers: 12, seconds: 60 });
+  assert.equal(twelve.heading, 'The window was 12 ledgers.');
+  assert.equal(twelve.line, "About 60 seconds passed between the pool accepting a manipulated price and the attacker's borrow.", 'no lead, no second sentence');
+  assert.equal(revealCopy({ ledgers: 1, seconds: 5, lead: { ledgers: 1, wallets: 1 } }).line.endsWith('The bot had the armed wallet out 1 ledger before the pool accepted that price.'), true);
+  // no window in the record, or no bot exit: nothing is claimed
+  assert.equal(windowFacts({ ...base, window: undefined }), undefined);
+  const noBot = windowFacts({ ...base, exits: base.exits.map((e) => ({ ...e, by: 'owner' as const })) });
+  assert.ok(noBot !== undefined && noBot.lead === undefined);
+});
+
+test('the hero copy holds no number (every figure on the page comes from the record), no dash, and the words Midas asked for', () => {
+  for (const [key, text] of Object.entries(HERO)) {
+    assert.ok(!/\d/.test(text), `${key} has a digit`);
+    assert.ok(!/[\u2013\u2014]/.test(text), `${key} has a dash`);
+  }
+  assert.equal(HERO.lineOne, 'Out before');
+  assert.equal(HERO.lineTwo, 'the borrow.');
+  assert.equal(HERO.primary, 'Enter the app');
+  assert.equal(HERO.quiet, 'Watch the recorded rescue');
+  assert.equal(HERO.revealLink, 'See it ledger by ledger');
+});
+
+test('every letter of both headings has an outline, so the dissolve can draw them', () => {
+  const facts = windowFacts(replay);
+  assert.ok(facts !== undefined);
+  const copy = revealCopy(facts);
+  const letters = new Set([...HERO.lineOne, ...HERO.lineTwo, ...copy.lineOne, ...copy.accent, ...copy.lineTwo].filter((c) => c !== ' '));
+  for (const c of letters) assert.ok(GLYPHS[c] !== undefined && GLYPHS[c].a > 0 && GLYPHS[c].d.startsWith('M'), `no outline for ${c}`);
+  // a window of up to a hundred ledgers still has its digits
+  for (const c of '0123456789s') assert.ok(GLYPHS[c] !== undefined, c);
+});

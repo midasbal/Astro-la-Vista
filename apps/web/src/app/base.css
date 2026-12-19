@@ -15,9 +15,8 @@ html {
   text-size-adjust: 100%;
 }
 body {
-  max-width: var(--page-width);
-  margin: 0 auto;
-  padding: 0 var(--page-pad) var(--space-8);
+  margin: 0;
+  padding: 0 0 var(--space-8);
   background: var(--ground);
   color: var(--text);
   font-family: var(--font-body);
@@ -49,6 +48,24 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+/* the page column: the header and every page's main are one reading column wide, centred; the landing page uses the wide grid below */
+.site-header,
+main {
+  width: min(100%, var(--page-width));
+  margin-inline: auto;
+  padding-inline: var(--page-pad);
+}
+body:has(main.landing) .site-header {
+  width: min(100%, var(--wide-width));
+  padding-inline: var(--wide-pad);
+  margin-bottom: 0;
+}
+main.landing {
+  width: 100%;
+  max-width: none;
+  padding-inline: 0;
 }
 
 /* header: the wordmark and the links */
@@ -206,8 +223,9 @@ pre code {
   padding: 0;
 }
 
-/* buttons: outlined by default (secondary); .primary is the paper fill with ink text and one small accent square, the accent kept for meaning */
-button {
+/* buttons (a button element, or a link that does the work of one: .button): outlined by default (secondary); .primary is the paper fill with ink text and one small accent square, the accent kept for meaning */
+button,
+.button {
   display: inline-flex;
   align-items: center;
   gap: 0.9em;
@@ -223,22 +241,29 @@ button {
   border-radius: var(--radius);
   cursor: pointer;
 }
-button:hover:not(:disabled) {
+.button {
+  text-decoration: none;
+}
+button:hover:not(:disabled),
+.button:hover {
   background: var(--raised);
   border-color: var(--text);
 }
-button.primary {
+button.primary,
+.button.primary {
   color: var(--button-text);
   background: var(--paper);
   border-color: var(--paper);
 }
-button.primary::after {
+button.primary::after,
+.button.primary::after {
   content: '';
   width: 0.5em;
   height: 0.5em;
   background: var(--accent);
 }
-button.primary:hover:not(:disabled) {
+button.primary:hover:not(:disabled),
+.button.primary:hover {
   background: var(--read);
   border-color: var(--read);
 }

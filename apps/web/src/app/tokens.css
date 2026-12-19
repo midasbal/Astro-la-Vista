@@ -55,6 +55,8 @@
   --space-6: 2rem;
   --space-7: 3rem;
   --space-8: 5rem;
+  --wide-width: 90rem; /* the grid of the landing page: content up to this wide, with side space that grows with the screen */
+  --wide-pad: clamp(1.25rem, 5vw, 5rem);
   --page-width: 45rem;
   --page-pad: 1rem;
 
