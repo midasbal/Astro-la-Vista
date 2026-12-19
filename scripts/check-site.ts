@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { isPublicReplay } from '@astro/chain/replay';
 import { HERO } from '../apps/web/src/landing/copy.ts';
 import { buildStory } from '../apps/web/src/landing/story.ts';
-import { buildTrust, CHECK_HREF } from '../apps/web/src/landing/trust.ts';
+import { buildTrust, CHECK_HREF, indexText } from '../apps/web/src/landing/trust.ts';
 import type { Trust } from '../apps/web/src/landing/trust.ts';
 import type { Story } from '../apps/web/src/landing/story.ts';
 import { cspProblems, nonceOf, STATIC_HEADERS } from '@astro/chain';
@@ -220,8 +220,10 @@ export function trustProblems(body: string, trust: Trust | undefined): string[] 
   const problems: string[] = [];
   const words = text(html);
   if (!/<section class="trust" id="trust" aria-labelledby="trust-title"/.test(html)) problems.push('the trust section is not named by its heading');
+  const plain = (s: string): string => text(s).replace(/\s+([.,])/g, '$1');
   const heading = /<h2\b[^>]*id="trust-title"[^>]*>([\s\S]*?)<\/h2>/.exec(html);
-  if (text(heading?.[1] ?? '') !== trust.heading) problems.push(`the trust heading is "${text(heading?.[1] ?? '')}", expected "${trust.heading}"`);
+  if (plain(heading?.[1] ?? '') !== trust.heading) problems.push(`the trust heading is "${plain(heading?.[1] ?? '')}", expected "${trust.heading}"`);
+  if (((heading?.[1] ?? '').match(/data-trust-mark/g) ?? []).length !== 1) problems.push('the trust heading should have exactly one word on the colour block');
   if (!/class="trust-label"[^>]*>\s*Trust\s*</.test(html)) problems.push('the trust section has no "Trust" label');
   const cardWords = text(/<dl\b[^>]*data-trust-card[^>]*>([\s\S]*?)<\/dl>/.exec(html)?.[1] ?? '');
   const cardParts = [trust.card.walletLabel, trust.card.wallet, trust.card.suppliedLabel, trust.card.amount, trust.card.ruleLabel, trust.card.rule, trust.card.level, trust.card.alarmLabel, trust.card.alarm];
@@ -241,9 +243,25 @@ export function trustProblems(body: string, trust: Trust | undefined): string[] 
   const still = /<div class="trust-still"[^>]*>([\s\S]*?)<\/div><\/div>/.exec(html);
   if (still === null) problems.push('the trust section has no block of what is still trusted');
   else {
-    if (text(/<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(still[1] ?? '')?.[1] ?? '') !== trust.still.title) problems.push('the block of what is still trusted has the wrong title');
-    const items = [...(still[1] ?? '').matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => text(m[1] ?? ''));
-    if (items.length !== trust.still.items.length || trust.still.items.some((item, i) => items[i] !== item)) problems.push('the block of what is still trusted does not list the items in order');
+    const block = still[1] ?? '';
+    const stillHeading = /<h2\b[^>]*id="still-title"[^>]*>([\s\S]*?)<\/h2>/.exec(block);
+    if (plain(stillHeading?.[1] ?? '') !== trust.still.title) problems.push('the block of what is still trusted has the wrong title');
+    if (((stillHeading?.[1] ?? '').match(/data-trust-mark/g) ?? []).length !== 1) problems.push('the heading of what is still trusted should have exactly one word on the colour block');
+    if (!/aria-labelledby="still-title"/.test(html)) problems.push('the block of what is still trusted is not named by its heading');
+    if (!new RegExp(`class="trust-label"[^>]*>\\s*${trust.still.label}\\s*<`).test(block)) problems.push(`the block of what is still trusted has no "${trust.still.label}" label`);
+    if (!text(block).includes(trust.still.intro)) problems.push('the block of what is still trusted lacks its introductory sentence');
+    if (!text(block).includes(trust.still.lead)) problems.push('the block of what is still trusted lacks the sentence before its link');
+    const items = [...block.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => m[1] ?? '');
+    if (items.length !== trust.still.items.length) problems.push(`the block of what is still trusted has ${items.length} cards, expected ${trust.still.items.length}`);
+    trust.still.items.forEach((item, i) => {
+      const li = items[i] ?? '';
+      const title = text(/<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(li)?.[1] ?? '');
+      if (title !== item.title) problems.push(`card ${i + 1} is titled "${title}", expected "${item.title}"`);
+      if (!text(/<p\b[^>]*>([\s\S]*?)<\/p>/.exec(li)?.[1] ?? '').includes(item.text)) problems.push(`card ${i + 1} does not hold its sentences`);
+      if (!new RegExp(`class="trust-dep-index"[^>]*>${indexText(i)}<`).test(li)) problems.push(`card ${i + 1} has no index ${indexText(i)}`);
+      if (!/<svg\b[^>]*aria-hidden="true"/.test(li)) problems.push(`card ${i + 1} has no hidden mark`);
+    });
+    if (items.some((li) => /\sstyle=/.test(li))) problems.push('a dependency card has a style attribute');
   }
   const links = [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)];
   if (links.length !== 1 || links[0]?.[1] !== CHECK_HREF || text(links[0]?.[2] ?? '') !== trust.still.link.text) problems.push(`the trust section should have the one link "${trust.still.link.text}" to ${CHECK_HREF}`);

@@ -12,7 +12,7 @@
   --story-pin: 0px; /* and for the recorded rescue that follows it in the same stage, when the page has one */
 }
 .scene[data-story] {
-  --story-pin: 520svh; /* about 74 percent of a screen for each of the seven parts: the introduction and the six steps */
+  --story-pin: 495svh; /* about 74 percent of a screen for each of the seven parts: the introduction and the six steps, less the rest the last one is cut by */
 }
 /* A thumb flings a page across more than a screen in a fraction of a second, so on a phone or any touch screen the pinned distance is long enough for the dissolve to be seen */
 @media (max-width: 40rem), (pointer: coarse) {
@@ -20,7 +20,7 @@
     --pin: 240svh;
   }
   .scene[data-story] {
-    --story-pin: 600svh;
+    --story-pin: 570svh;
   }
 }
 .hero-inner,
@@ -34,7 +34,7 @@
 /* the hero */
 .hero {
   padding-top: clamp(2rem, 7svh, 4.5rem);
-  padding-bottom: clamp(3rem, 10svh, 6rem);
+  padding-bottom: 0;
 }
 .hero-label {
   margin: 0;
@@ -98,7 +98,7 @@
 
 /* the second section */
 .reveal {
-  padding-block: clamp(4rem, 14svh, 9rem);
+  padding-top: var(--section-gap); /* in the plain layout; the pinned one sets its own */
 }
 .reveal h2 {
   margin: 0 0 var(--space-5);
@@ -116,7 +116,7 @@
   width: min(100%, var(--wide-width));
   margin-inline: auto;
   padding-inline: var(--wide-pad);
-  padding-top: var(--space-7);
+  padding-top: var(--section-gap);
 }
 .home-rest-inner {
   max-width: var(--page-width);
@@ -125,6 +125,9 @@
 /* the pinned layout */
 .scene[data-dissolve='on'] {
   height: calc(100svh + var(--pin) + var(--story-pin));
+  /* the stage is a whole window tall and its composition is centred, so some of it is empty below the composition: the next section is drawn up into that, and the
+     scene hands over to it at once (the script measures the empty part as --scene-tail) */
+  margin-bottom: calc(-1 * var(--scene-tail, 0px));
 }
 /* two zero-size markers at the distances where the dissolve ends and the story ends, which the script reads */
 .scene-pin {
@@ -516,17 +519,20 @@
 
 /*
  * What you are trusting: a wallet card of the recorded rescue's wallet, four notes joined to its parts by thin lines, and under it what the owner still
- * relies on. Not pinned. Stacked first (what loads, what a phone keeps, what no script and reduced motion keep): the card, then the four notes, each
- * with a numbered mark that matches a mark on the card, then the block. From 64rem the notes stand beside the card, two on each side at the height of
- * the part they point at, and each line is a straight horizontal hairline from its part out to its note, so no line can cross text or another line.
- * Complete and still by default: the script only moves it in (opacity and transform), never changes where anything sits.
+ * relies on, as six cards. Not pinned. Stacked first (what loads, what a phone keeps, what no script and reduced motion keep): the card, then the four
+ * notes, each with a crimson number that matches a tab on the card, then the cards. From 64rem the notes stand beside the card, two on each side at the
+ * height of the part they point at, and each line is a straight horizontal hairline from its part's tab out to its note, so no line can cross text or
+ * another line. Complete and still by default: the script only moves it in (opacity, transform and the drawn width of the heading blocks), never changes
+ * where anything sits. Colour: deep oxblood surfaces, crimson for numbers, tabs and line ends, the quiet state in sage; one solid block behind one word of
+ * each heading. No gradient, glow, blur or shadow.
  */
 .trust {
   --trust-row: 7rem; /* the height of one part of the card, and so the step between a note and the next one on its side */
-  --trust-anchor: 1.75rem; /* how far below the top of its part the card's small label, its line and its note's title all sit */
-  --trust-gutter: clamp(2.5rem, 5vw, 4.5rem); /* the length of a line plus its gap */
-  --trust-gap: 0.9rem; /* between a note's text and the start of its line */
-  padding-block: clamp(5rem, 14svh, 9rem) var(--space-6);
+  --trust-anchor: 1.75rem; /* how far below the top of its part the card's small label, its tab, its line and its note's title all sit */
+  --trust-gutter: clamp(3.5rem, 6vw, 5.5rem); /* the length of a line plus its gap and the tab */
+  --trust-gap: 1.1rem; /* between a note's text and the start of its line */
+  --trust-tab: 0.8rem; /* how far a tab reaches out of the card */
+  padding-top: var(--section-gap);
 }
 .trust-inner {
   width: min(100%, var(--wide-width));
@@ -534,6 +540,9 @@
   padding-inline: var(--wide-pad);
 }
 .trust-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
   margin: 0;
   max-width: none;
   font-family: var(--font-mono);
@@ -542,18 +551,45 @@
   text-transform: uppercase;
   color: var(--muted);
 }
+.trust-label::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--accent);
+}
 .trust h2 {
   max-width: none;
-  margin: 0.8rem 0 clamp(2.5rem, 7svh, 4.5rem);
+  margin: 0.9rem 0 0;
   font-size: clamp(2.1rem, 1.2rem + 3.8vw, 4.4rem);
-  line-height: 0.98;
+  line-height: 1.05;
   text-wrap: balance;
+}
+/* the one key word of a heading, on a solid block drawn behind it (the script sets --mark-p from 0 to 1; without it the block is whole) */
+.mark {
+  position: relative;
+  display: inline-block;
+  isolation: isolate;
+  padding: 0 0.16em;
+  margin: 0 -0.1em 0 -0.16em; /* the word keeps its place in the line; the block reaches out of it on both sides */
+  line-height: 1;
+}
+.mark::before {
+  content: '';
+  position: absolute;
+  inset: 0.06em 0 -0.02em;
+  z-index: -1;
+  background: var(--mark-bg);
+  transform-origin: left center;
+  transform: scaleX(var(--mark-p, 1));
+}
+.mark-word {
+  color: var(--mark-ink);
 }
 .trust-figure {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   row-gap: var(--space-6);
-  margin-bottom: clamp(3.5rem, 9svh, 6rem);
+  margin: clamp(2.5rem, 7svh, 4.5rem) 0 var(--section-gap);
 }
 
 /* the card */
@@ -567,8 +603,9 @@
   display: grid;
   grid-template-rows: repeat(4, minmax(5.25rem, auto)); /* a little tighter than beside the notes, where a part is one row of the notes' grid */
   box-sizing: border-box;
-  background: var(--raised);
-  border: 1px solid var(--hairline);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+  border-top: 3px solid var(--accent);
 }
 .trust-part {
   position: relative;
@@ -576,7 +613,7 @@
   min-width: 0;
 }
 .trust-part + .trust-part {
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--oxblood-line);
 }
 .trust-part dt {
   margin: 0;
@@ -609,12 +646,15 @@
   font-size: var(--step--1);
   color: var(--muted);
 }
+.trust-part .trust-quiet {
+  color: var(--sage);
+}
 .trust-light {
   display: inline-block;
-  width: 0.6rem;
-  height: 0.6rem;
+  width: 0.7rem;
+  height: 0.7rem;
   margin-right: 0.7rem;
-  background: var(--state-quiet);
+  background: var(--sage);
 }
 .trust-caption {
   margin: var(--space-4) 0 0;
@@ -625,66 +665,70 @@
   letter-spacing: 0.02em;
   color: var(--muted);
 }
-/* the numbered marks that tie a note to its part when the notes are stacked under the card */
-.trust-tag,
-.trust-dot {
+/* a tab: the number on a crimson square; on the card it marks the part a note points at */
+.trust-tag {
+  position: absolute;
+  top: calc(var(--trust-anchor) - 0.65rem);
+  right: 1.25rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  width: 1.5rem;
-  height: 1.5rem;
-  border: 1px solid var(--muted);
+  min-width: 1.75rem;
+  height: 1.3rem;
+  background: var(--accent);
   font-family: var(--font-mono);
-  font-size: var(--step--2);
-  font-weight: 400;
+  font-size: 0.6875rem;
+  font-weight: 500;
   line-height: 1;
-  color: var(--text);
-}
-.trust-tag {
-  position: absolute;
-  top: calc(var(--trust-anchor) - 0.75rem);
-  right: 1.25rem;
+  letter-spacing: 0.04em;
+  color: var(--button-text);
 }
 
 /* the notes, stacked */
 .trust-note {
   position: relative;
-  display: grid;
-  grid-template-columns: 3.25rem minmax(0, 1fr);
-  column-gap: var(--space-4);
   max-width: 36rem;
   margin-inline: auto;
   width: 100%;
 }
+.trust-text {
+  min-width: 0;
+}
+.trust-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.trust-index {
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  line-height: 1.25rem;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
 .trust-line {
   position: relative;
-  grid-column: 1;
-  grid-row: 1;
-  height: 1.5rem;
-  margin-top: -0.125rem;
-}
-.trust-dot {
-  position: absolute;
-  left: 0;
-  top: 0;
+  flex: 0 0 1.75rem;
+  height: 1px;
 }
 .trust-rule {
   position: absolute;
-  left: 1.5rem;
-  right: 0;
-  top: 50%;
-  height: 1px;
+  inset: 0;
   background: var(--muted);
   transform-origin: left center;
 }
-.trust-text {
-  grid-column: 2;
-  grid-row: 1;
-  min-width: 0;
+.trust-dot {
+  position: absolute;
+  top: -0.2rem;
+  right: -0.2rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  background: var(--accent);
 }
 .trust-text h3 {
-  margin: 0 0 var(--space-2);
+  margin: 0;
   font-family: var(--font-display);
   font-weight: var(--display-weight);
   font-stretch: var(--display-stretch);
@@ -700,68 +744,117 @@
   color: var(--read);
 }
 
-/* what the owner still relies on */
+/* what the owner still relies on: a heading, one sentence, six cards, the link */
 .trust-still {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-5);
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--hairline);
+  gap: var(--space-6);
 }
-.trust-still h3 {
+.trust-still-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: end;
+}
+.trust-intro {
   margin: 0;
+  max-width: 28rem;
+  font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.25rem);
+  line-height: 1.5;
+  color: var(--read);
+}
+.trust-deps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.trust-dep {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'index glyph'
+    'title title'
+    'text text';
+  align-content: start;
+  gap: 0 var(--space-4);
+  min-width: 0;
+  padding: 1.25rem 1.25rem 1.5rem;
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+  border-top: 3px solid var(--oxblood-line);
+}
+.trust-dep-index {
+  grid-area: index;
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  line-height: 1.5rem;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+.trust-glyph {
+  grid-area: glyph;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.trust-glyph .on {
+  fill: var(--text);
+}
+.trust-glyph .off {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.trust-glyph .hot {
+  fill: var(--accent);
+}
+.trust-dep h3 {
+  grid-area: title;
+  margin: 1.1rem 0 var(--space-2);
   font-family: var(--font-display);
   font-weight: var(--display-weight);
   font-stretch: var(--display-stretch);
   letter-spacing: var(--display-tracking);
-  line-height: var(--display-leading);
-  font-size: clamp(1.5rem, 1.1rem + 1.4vw, 2.25rem);
+  line-height: 1.1;
+  font-size: clamp(1.2rem, 1.05rem + 0.5vw, 1.45rem);
   text-wrap: balance;
 }
-.trust-still ul {
-  list-style: none;
+.trust-dep p {
+  grid-area: text;
   margin: 0;
-  padding: 0;
-  max-width: 40rem;
+  max-width: none;
+  font-size: var(--step--1);
+  line-height: 1.6;
+  color: var(--read);
 }
-.trust-still li {
-  position: relative;
-  padding: 0.85rem 0 0.85rem 1.5rem;
-  border-bottom: 1px solid var(--hairline);
+.trust-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-5);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--hairline);
+}
+.trust-check p {
+  margin: 0;
+  max-width: 30rem;
   font-size: var(--step-0);
   line-height: 1.5;
   color: var(--read);
 }
-.trust-still li:first-child {
-  padding-top: 0;
-}
-.trust-still li::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 1.25rem;
-  width: 0.4rem;
-  height: 0.4rem;
-  background: var(--muted);
-}
-.trust-still li:first-child::before {
-  top: 0.4rem;
-}
-.trust-check {
-  margin: var(--space-5) 0 0;
-  max-width: none;
-}
-.trust-check a {
-  font-family: var(--font-mono);
-  font-size: var(--step--1);
-  letter-spacing: 0.04em;
-  color: var(--text);
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
-  text-decoration-thickness: 1px;
+
+@media (min-width: 40rem) {
+  .trust-deps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-/* the notes beside the card */
+/* the notes beside the card, the cards in rows of three */
 @media (min-width: 64rem) {
   .trust-figure {
     grid-template-columns: minmax(0, 1fr) minmax(19rem, 22rem) minmax(0, 1fr);
@@ -779,10 +872,16 @@
     grid-template-rows: repeat(4, 1fr);
   }
   .trust-tag {
-    display: none;
+    right: auto;
+    min-width: 1.9rem;
+  }
+  .trust-tag[data-side='left'] {
+    left: calc(-1 * var(--trust-tab));
+  }
+  .trust-tag[data-side='right'] {
+    right: calc(-1 * var(--trust-tab));
   }
   .trust-note {
-    display: block;
     max-width: none;
     margin: 0;
     padding-top: calc(var(--trust-anchor) - 0.625rem);
@@ -812,16 +911,15 @@
   .trust-text {
     max-width: 19rem;
   }
-  .trust-text h3 {
-    margin-bottom: var(--space-2);
+  .trust-note[data-side='left'] .trust-head {
+    justify-content: flex-end;
   }
-  /* a line runs level from the middle of the note's title, across the gutter, to the card's edge */
+  /* a line runs level from the middle of the note's title, across the gutter, to its part's tab; its end square sits at the note's end */
   .trust-line {
     position: absolute;
     top: var(--trust-anchor);
-    width: calc(var(--trust-gutter) - var(--trust-gap));
-    height: 1px;
-    margin: 0;
+    flex: none;
+    width: calc(var(--trust-gutter) - var(--trust-gap) - var(--trust-tab));
   }
   .trust-note[data-side='left'] .trust-line {
     left: calc(100% + var(--trust-gap));
@@ -829,35 +927,27 @@
   .trust-note[data-side='right'] .trust-line {
     right: calc(100% + var(--trust-gap));
   }
-  .trust-rule {
-    left: 0;
-    right: 0;
-    top: 0;
-  }
   .trust-note[data-side='left'] .trust-rule {
     transform-origin: right center;
   }
-  .trust-note[data-side='right'] .trust-rule {
-    transform-origin: left center;
-  }
-  /* the small square where the line meets the card; its number belongs to the stacked layout */
-  .trust-dot {
-    width: 0.4rem;
-    height: 0.4rem;
-    border: 0;
-    background: var(--text);
-    font-size: 0;
-    top: -0.2rem;
-  }
   .trust-note[data-side='left'] .trust-dot {
-    right: -0.2rem;
-    left: auto;
+    left: -0.2rem;
+    right: auto;
   }
   .trust-note[data-side='right'] .trust-dot {
-    left: -0.2rem;
+    left: auto;
+    right: -0.2rem;
   }
-  .trust-still {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  .trust-still-head {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
     gap: var(--space-7);
+  }
+  .trust-deps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5);
+  }
+  .trust-dep {
+    padding: 1.5rem 1.5rem 1.75rem;
+    min-height: 13rem;
   }
 }

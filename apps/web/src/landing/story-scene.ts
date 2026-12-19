@@ -16,6 +16,9 @@ export interface StoryDriver {
   debug(): { tab: string; body: string };
 }
 
+/** How much of the last part's half-slot of rest is cut: the last composition is held for 0.15 of a part, not half of one. */
+const END_TRIM = 0.35;
+
 const hex = (value: string): [number, number, number] | undefined => {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(value.trim());
   return m === null ? undefined : [parseInt(m[1] as string, 16), parseInt(m[2] as string, 16), parseInt(m[3] as string, 16)];
@@ -69,6 +72,9 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
       }
     }
     const after = (inner as HTMLElement).getBoundingClientRect();
+    // what the stage holds below the composition: the next section is drawn up into it (the stylesheet reads --scene-tail), so the scene hands over at once
+    const stageBox = scene.querySelector('.scene-stage')?.getBoundingClientRect();
+    if (stageBox !== undefined) scene.style.setProperty('--scene-tail', `${Math.max(0, Math.floor(stageBox.bottom - after.bottom))}px`);
     if (after.height > stageHeight - 24) return `the story is ${Math.round(after.height)} tall and the stage ${Math.round(stageHeight)}: its end would be cut off`;
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
@@ -145,7 +151,8 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
 
   function paint(p2: number, introIn: number, rest: boolean): void {
     const started = performance.now();
-    const state = sceneAt(timeline, slots, p2);
+    // the last part is reached a little before the end of the scroll and held for a short rest only (a long hold of an unchanging screen reads as a gap)
+    const state = sceneAt(timeline, slots, Math.min(1, (p2 * (slots - END_TRIM)) / slots));
     const put = (el: HTMLElement, alpha: number, shift: number): void => {
       el.style.setProperty('opacity', alpha.toFixed(3));
       el.style.setProperty('transform', `translate3d(0, ${shift.toFixed(2)}px, 0)`);
@@ -178,6 +185,7 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
   }
 
   function clear(): void {
+    scene.style.removeProperty('--scene-tail');
     for (const el of [intro, label, count, end, visual, ...steps, ...ticks]) {
       if (el === null) continue;
       el.style.removeProperty('opacity');

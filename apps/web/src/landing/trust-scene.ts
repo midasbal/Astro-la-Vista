@@ -1,17 +1,18 @@
 // Drives the trust section's reveal. Without this (no script, reduced motion) the section is complete and still: the page's own styles show every part.
-// With it, the card settles (a small rise and a fade), each line draws from the card out to its label, and the label's text fades in after its line.
-// It follows the scroll position, not the clock, so scrolling up takes it back. Like the hero, it follows a smoothed copy of the scroll position, so a
-// thumb's fling does not make it jump. Everything is written through the CSSOM (opacity and transform on the parts), never as a style attribute.
-import { FOLLOW_MS, FOLLOW_TOUCH_MS, RISE, SLIDE, WIDE_QUERY, stackedState, wideState, windowProgress } from './trust-math.ts';
-import type { WideState } from './trust-math.ts';
+// With it: the colour block behind each heading's key word is drawn in; the card's parts appear one after another; each line draws out from its part and
+// its end square lands, and the note's number, title and text follow; the six dependency cards settle one after another. It follows the scroll position,
+// not the clock, so scrolling up takes it back. Like the hero, it follows a smoothed copy of the scroll position, so a thumb's fling does not make it
+// jump. Everything is written through the CSSOM (opacity, transform, one custom property), never as a style attribute.
+import { FOLLOW_MS, FOLLOW_TOUCH_MS, LAND_FROM, RISE, SLIDE, WIDE_QUERY, depsStacked, depsWide, markState, stackedState, wideState, windowProgress } from './trust-math.ts';
+import type { FigureState } from './trust-math.ts';
 
 interface Note {
   root: HTMLElement;
   rule: HTMLElement | null;
   dot: HTMLElement | null;
-  text: HTMLElement | null;
-  tag: HTMLElement | null;
-  side: 'left' | 'right';
+  index: HTMLElement | null;
+  title: HTMLElement | null;
+  body: HTMLElement | null;
   rank: number;
 }
 
@@ -20,45 +21,53 @@ const num = (x: number): string => (Math.round(x * 1000) / 1000).toString();
 export function startTrust(section: HTMLElement): () => void {
   const figure = section.querySelector<HTMLElement>('[data-trust-figure]');
   const card = section.querySelector<HTMLElement>('[data-trust-card]');
-  const still = section.querySelector<HTMLElement>('[data-trust-still]');
+  const parts = [...section.querySelectorAll<HTMLElement>('[data-trust-part]')];
+  const marks = [...section.querySelectorAll<HTMLElement>('[data-trust-mark]')];
   const notes: Note[] = [...section.querySelectorAll<HTMLElement>('[data-trust-note]')].map((root, i) => ({
     root,
     rule: root.querySelector<HTMLElement>('[data-trust-rule]'),
     dot: root.querySelector<HTMLElement>('[data-trust-dot]'),
-    text: root.querySelector<HTMLElement>('[data-trust-text]'),
-    tag: section.querySelector<HTMLElement>(`[data-trust-tag="${i}"]`),
-    side: root.dataset.side === 'right' ? 'right' : 'left',
+    index: root.querySelector<HTMLElement>('[data-trust-index]'),
+    title: root.querySelector<HTMLElement>('[data-trust-title]'),
+    body: root.querySelector<HTMLElement>('[data-trust-body]'),
     rank: Number(root.dataset.rank ?? i),
   }));
+  const tags = notes.map((_, i) => section.querySelector<HTMLElement>(`[data-trust-tag="${i}"]`));
+  const deps = section.querySelector<HTMLElement>('[data-trust-deps]');
+  const depItems = [...section.querySelectorAll<HTMLElement>('[data-trust-dep]')];
+  const check = section.querySelector<HTMLElement>('[data-trust-check]');
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
-  if (figure === null || card === null || still === null || notes.length === 0 || reduce.matches) return () => undefined;
+  if (figure === null || card === null || parts.length === 0 || notes.length === 0 || reduce.matches) return () => undefined;
 
   const wide = window.matchMedia(WIDE_QUERY);
   const touch = window.matchMedia('(pointer: coarse)');
   section.dataset.motion = 'on';
 
   const last = new Map<HTMLElement, string>();
-  const write = (el: HTMLElement | null, opacity: number, transform: string): void => {
-    if (el === null) return;
+  const move = (dx: number, dy: number, scale = 1): string => (dx === 0 && dy === 0 && scale === 1 ? '' : `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)${scale === 1 ? '' : ` scale(${num(scale)})`}`);
+  /** Opacity and transform of one element; a complete value clears both, so the final state is the stylesheet's own. */
+  const write = (el: HTMLElement | null | undefined, opacity: number, transform: string): void => {
+    if (el === null || el === undefined) return;
     const value = opacity >= 0.999 && transform === '' ? '' : `${num(opacity)}|${transform}`;
     if (last.get(el) === value) return;
     last.set(el, value);
-    if (value === '') {
-      el.style.opacity = '';
-      el.style.transform = '';
-    } else {
-      el.style.opacity = num(opacity);
-      el.style.transform = transform;
-    }
+    el.style.opacity = value === '' ? '' : num(opacity);
+    el.style.transform = value === '' ? '' : transform;
   };
-  const move = (dx: number, dy: number): string => (dx === 0 && dy === 0 ? '' : `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`);
+  const setVar = (el: HTMLElement, name: string, value: string): void => {
+    if (last.get(el) === value) return;
+    last.set(el, value);
+    if (value === '') el.style.removeProperty(name);
+    else el.style.setProperty(name, value);
+  };
 
-  function paint(s: WideState): void {
-    write(card, s.card, move(0, (1 - s.card) * RISE));
+  function paintFigure(s: FigureState): void {
+    parts.forEach((part, k) => {
+      const v = s.parts[k] ?? 0;
+      for (const el of part.querySelectorAll<HTMLElement>('dt, dd')) write(el, v, move(0, (1 - v) * RISE));
+    });
     notes.forEach((n, i) => {
       const line = s.lines[i] ?? 0;
-      const label = s.labels[i] ?? 0;
-      // the line grows from the card outward (its box sets the side it grows from); the stacked layout draws it from the badge towards the title
       if (n.rule !== null) {
         const value = line >= 0.999 ? '' : `scaleX(${num(line)})`;
         if (last.get(n.rule) !== value) {
@@ -66,25 +75,38 @@ export function startTrust(section: HTMLElement): () => void {
           n.rule.style.transform = value;
         }
       }
-      write(n.dot, line > 0.02 ? 1 : 0, '');
-      write(n.tag, line > 0.02 ? 1 : 0, '');
-      const away = n.side === 'left' ? SLIDE : -SLIDE;
-      write(n.text, label, move(wide.matches ? (1 - label) * away : 0, wide.matches ? 0 : (1 - label) * 8));
+      const tag = tags[i];
+      const t = s.tags[i] ?? 0;
+      write(tag, t, move(0, 0, LAND_FROM + (1 - LAND_FROM) * t));
+      const d = s.dots[i] ?? 0;
+      write(n.dot, d, move(0, 0, LAND_FROM + (1 - LAND_FROM) * d));
+      const ix = s.index[i] ?? 0;
+      const ti = s.title[i] ?? 0;
+      const bo = s.body[i] ?? 0;
+      write(n.index, ix, move(0, (1 - ix) * SLIDE));
+      write(n.title, ti, move(0, (1 - ti) * SLIDE));
+      write(n.body, bo, move(0, (1 - bo) * SLIDE));
     });
-    write(still, s.still, move(0, (1 - s.still) * RISE));
   }
 
   const viewHeight = (): number => window.innerHeight;
   const topOf = (el: HTMLElement, y: number): number => el.getBoundingClientRect().top + window.scrollY - y;
 
-  function state(y: number): WideState {
+  function paint(y: number): void {
     const vh = viewHeight();
-    if (wide.matches) {
-      const p = windowProgress(topOf(figure as HTMLElement, y), vh, (figure as HTMLElement).offsetHeight);
-      return wideState(p, notes.map((n) => n.rank));
-    }
     const p = (el: HTMLElement): number => windowProgress(topOf(el, y), vh, el.offsetHeight);
-    return stackedState(p(card as HTMLElement), notes.map((n) => p(n.root)), p(still as HTMLElement));
+    for (const mark of marks) setVar(mark, '--mark-p', markState(p(mark)) >= 0.999 ? '' : num(markState(p(mark))));
+    const rank = notes.map((n) => n.rank);
+    paintFigure(wide.matches ? wideState(p(figure as HTMLElement), rank) : stackedState(p(card as HTMLElement), notes.map((n) => p(n.root)), rank));
+    if (deps !== null) {
+      const v = wide.matches ? depsWide(p(deps), depItems.length) : depsStacked(depItems.map((el) => p(el)));
+      depItems.forEach((el, i) => write(el, v[i] ?? 0, move(0, (1 - (v[i] ?? 0)) * RISE)));
+    }
+    if (check !== null) {
+      const c = wide.matches ? p(check) : p(check);
+      const v = Math.min(1, Math.max(0, (c - 0.1) / 0.7));
+      write(check, v, move(0, (1 - v) * RISE));
+    }
   }
 
   // the drawn scroll position follows the real one
@@ -103,7 +125,7 @@ export function startTrust(section: HTMLElement): () => void {
     if (next < target - lag) next = target - lag;
     if (next > target + lag) next = target + lag;
     cur = Math.abs(target - next) < 0.4 ? target : next;
-    paint(state(cur));
+    paint(cur);
     if (cur !== target) frame = requestAnimationFrame(tick);
     else lastNow = 0;
   };
@@ -118,7 +140,7 @@ export function startTrust(section: HTMLElement): () => void {
   window.addEventListener('scroll', schedule, { passive: true });
   window.addEventListener('resize', onResize);
   wide.addEventListener('change', onResize);
-  paint(state(cur));
+  paint(cur);
 
   const clear = (): void => {
     if (frame !== 0) cancelAnimationFrame(frame);
@@ -130,6 +152,7 @@ export function startTrust(section: HTMLElement): () => void {
     for (const el of last.keys()) {
       el.style.opacity = '';
       el.style.transform = '';
+      el.style.removeProperty('--mark-p');
     }
     for (const n of notes) if (n.rule !== null) n.rule.style.transform = '';
     last.clear();
