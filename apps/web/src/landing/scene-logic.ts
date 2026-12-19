@@ -75,3 +75,14 @@ export function stickyState(on: boolean, p: number, stageTop: number, tolerance 
   if (!(p > 0.001 && p < 0.999)) return 'not in range';
   return Math.abs(stageTop) <= tolerance ? 'holds' : 'NOT HOLDING';
 }
+
+/**
+ * Whether the frame loop should run another frame: while the drawn value has not reached the scroll position, and for `hold` milliseconds after the
+ * last scroll event, so that a final position is always drawn even if the last event was missed (a fling can end between two events).
+ */
+export function needsFrame(now: number, lastScrollAt: number, drawn: number, wanted: number, hold = 250): boolean {
+  return drawn !== wanted || now - lastScrollAt < hold;
+}
+
+/** Which way the page is going: down, up, or - when it has not moved. */
+export const directionOf = (before: number, after: number): 'down' | 'up' | '-' => (after > before ? 'down' : after < before ? 'up' : '-');

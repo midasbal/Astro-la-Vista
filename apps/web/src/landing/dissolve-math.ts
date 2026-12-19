@@ -216,3 +216,28 @@ export function fillFrame(plan: Plan, p: number, width: number, height: number, 
     out.mix[i] = i === plan.windowIndex ? 0 : plan.accent[i] === 1 ? Math.round(COLOUR_STEPS * smoothstep(0, 0.5, t)) : COLOUR_STEPS;
   }
 }
+
+/**
+ * Everything that decides what the visitor sees at progress p, as one pure function: how much of the real first heading, of the hero's other
+ * parts, of the real second heading and of its line shows, how much of the canvas shows, and the phase. It holds no state: the same p gives the
+ * same answer going down, going up, on the first frame after a build and on the thousandth, and the page writes all of it on every frame.
+ */
+export interface Visibility {
+  readonly src: number;
+  readonly rest: number;
+  readonly dst: number;
+  readonly late: number;
+  readonly canvas: number;
+  readonly phase: 'hero' | 'moving' | 'reveal';
+}
+export function visibilityAt(p: number, params: Params = PARAMS): Visibility {
+  const q = clamp01(p);
+  return {
+    src: sourceAlpha(q, params),
+    rest: 1 - smoothstep(0, 0.08, q),
+    dst: targetAlpha(q, params),
+    late: smoothstep(params.crossOut[0], 1, q),
+    canvas: canvasAlpha(q, params),
+    phase: q < 0.06 ? 'hero' : q >= params.crossOut[0] ? 'reveal' : 'moving',
+  };
+}

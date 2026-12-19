@@ -127,6 +127,7 @@ export function StatusClient({ address, initialStack, reaction }: { address: str
               <h3>Prices the rule watches</h3>
               <p>These are the pool's reserves that count as collateral, plus the one you supplied. A move in any of them can set the alarm off.</p>
               {status.priceNote !== undefined && <p>{status.priceNote}</p>}
+              <div className="table-scroll">
               <table>
                 <thead>
                   <tr>
@@ -151,6 +152,7 @@ export function StatusClient({ address, initialStack, reaction }: { address: str
                   ))}
                 </tbody>
               </table>
+              </div>
             </>
           )}
           <h3>The backstop</h3>

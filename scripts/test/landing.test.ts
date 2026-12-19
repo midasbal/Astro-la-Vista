@@ -5,12 +5,12 @@ import { isPublicReplay } from '@astro/chain/replay';
 import type { PublicReplay } from '@astro/chain/replay';
 import { replayFraming } from '@astro/chain/replay-check';
 import { HERO } from '../../apps/web/src/landing/copy.ts';
-import { COLOUR_STEPS, PARAMS, canvasAlpha, fillFrame, makePlan, newFrame, progressOf, sampleCells, scrollAt, sourceAlpha, targetAlpha } from '../../apps/web/src/landing/dissolve-math.ts';
+import { COLOUR_STEPS, PARAMS, canvasAlpha, fillFrame, makePlan, newFrame, progressOf, sampleCells, scrollAt, sourceAlpha, targetAlpha, visibilityAt } from '../../apps/web/src/landing/dissolve-math.ts';
 import type { Cell } from '../../apps/web/src/landing/dissolve-math.ts';
 import { countWord, revealCopy, windowFacts } from '../../apps/web/src/landing/facts.ts';
 import { GLYPHS, GLYPH_UPM } from '../../apps/web/src/landing/glyph-data.ts';
-import { formatDebug } from '../../apps/web/src/landing/scene-debug.ts';
-import { advanceOf, fitReason, pitchReport, placeAfterSwitch, stickyState } from '../../apps/web/src/landing/scene-logic.ts';
+import { formatDebug, traceLine } from '../../apps/web/src/landing/scene-debug.ts';
+import { advanceOf, directionOf, fitReason, needsFrame, pitchReport, placeAfterSwitch, stickyState } from '../../apps/web/src/landing/scene-logic.ts';
 
 const record: unknown = JSON.parse(readFileSync(new URL('../../apps/web/src/replay/published.json', import.meta.url), 'utf8'));
 if (!isPublicReplay(record)) throw new Error('the committed replay record is not a public replay');
@@ -216,20 +216,95 @@ test('the stage must hold both parts, and is said to be pinned only inside the p
   assert.equal(stickyState(true, 0.5, -300), 'NOT HOLDING', 'the stage scrolled away with the page');
 });
 
-test('the debug readout says every fact it was asked to, and nothing when asked about a snapshot that is off for a reason', () => {
+test('the debug readout says every fact it was asked to: the verdict and the frame trace first, then the sizes, the counters and the font check', () => {
   const lines = [{ text: 'Out before', chars: 10, expected: 307.1, actual: 308.4, delta: 0.004, ok: true, why: '' }, { text: 'the borrow.', chars: 11, expected: 340, actual: 390, delta: 0.147, ok: false, why: 'letters are 14.7 percent off the traced widths (more than 3)' }];
+  const trace = [
+    { dir: 'down' as const, p: 0.215, drawn: 0.215, canvas: '1', h1: '0', h2: '0', innerHeight: 1355, visualHeight: 774 },
+    { dir: 'up' as const, p: 0.2, drawn: 0.205, canvas: '0.5', h1: '0.25', h2: '0', innerHeight: 1355, visualHeight: 774 },
+  ];
   const base = {
-    state: 'off' as const, reason: 'line "the borrow.": letters are 14.7 percent off', attempts: 2, builds: 1, lastBuildMs: 41.6, motionReduce: false, innerWidth: 390, innerHeight: 750, minWidth: 320, minHeight: 520,
+    state: 'off' as const, reason: 'line "the borrow.": letters are 14.7 percent off', attempts: 2, builds: 1, lastBuildMs: 41.6, motionReduce: false, innerWidth: 390, innerHeight: 750, minWidth: 481, minHeight: 520,
     visualWidth: 390, visualHeight: 659, visualScale: 1, dpr: 2.75, ratio: 2, canvasWidth: 780, canvasHeight: 1500, stageWidth: 390, stageHeight: 750, stageTop: 0, sceneWidth: 390, sceneHeight: 2550, scrollY: 812.4,
     p: 0.372, drawn: 0.368, phase: 'moving', visible: true, sticky: 'holds', squares: 681, frames: 51, lastFrameMs: 0.31, scrollEvents: 120, ticks: 80, face: 'anybody', faceLoaded: true, heroBottom: 560, revealBottom: 640,
-    layout: 'on', lines, errors: 0, lastError: '',
+    layout: 'on', lines, errors: 0, lastError: '', direction: 'down' as const, trace, resizes: 3, rebuilds: 1, events: ['120 ms: window resize: window 390 by 700, visual 390 by 700'], viewWidth: 390, limitLifted: true,
   };
   const text = formatDebug(base);
-  for (const need of ['EFFECT: OFF (line "the borrow."', 'window: 390 by 750', 'visual viewport: 390 by 659', 'device 2.75, used 2.00', 'stage: 390 by 750', 'scene: 390 by 2550', 'progress p: 0.372  drawn: 0.368', 'sticky: holds', 'squares: 681  frames drawn: 51', 'font check "Out before"', 'FAILS: letters are 14.7 percent', 'reduced motion: no']) {
+  for (const need of ['EFFECT: OFF (line "the borrow."', 'now: DOWN p 0.372 drawn 0.368', 'sticky holds', 'last 12 frames', 'DN p0.215 d0.215 cv1.00 h1 0.00 h2 0.00 ih1355 vv774', 'UP p0.200 d0.205 cv0.50 h1 0.25 h2 0.00', 'resizes 3, rebuilds 1', 'window resize: window 390 by 700', 'limit 481 by 520 (lifted on this page), judged on width 390', 'visual viewport 390 by 659', 'device 2.75 used 2.00', 'stage 390 by 750', 'scene 390 by 2550', 'pinned distance 1800', 'squares 681; frames 51', 'font "Out before"', 'FAILS: letters are 14.7 percent', 'reduced motion no']) {
     assert.ok(text.includes(need), `missing: ${need}`);
   }
-  assert.match(formatDebug({ ...base, state: 'on', reason: 'running' }), /^scene debug \(\?scene=debug\)\nEFFECT: ON\n/);
+  assert.ok(text.indexOf('last 12 frames') < text.indexOf('pixel ratio'), 'the trace comes before the facts');
+  assert.ok(text.split('\n').slice(0, 20).join('\n').includes('UP p0.200'), 'the verdict and the trace are in the first lines');
+  assert.match(formatDebug({ ...base, state: 'on', reason: 'running' }), /^EFFECT: ON\n/);
   assert.match(formatDebug({ ...base, state: 'waiting', reason: 'the pinned layout is being measured' }), /EFFECT: WAITING \(the pinned layout/);
-  assert.match(formatDebug({ ...base, lines: [], visualWidth: undefined, lastBuildMs: undefined }), /font check: not run yet[\s\S]*errors: 0/);
+  assert.match(formatDebug({ ...base, lines: [], trace: [], visualWidth: undefined, lastBuildMs: undefined }), /\(no frame drawn yet\)[\s\S]*font check: not run yet[\s\S]*errors 0/);
+  assert.equal(traceLine(trace[1] as (typeof trace)[number]), 'UP p0.200 d0.205 cv0.50 h1 0.25 h2 0.00 ih1355 vv774');
   assert.ok(!/[\u2013\u2014]/.test(text));
+});
+
+test('what is visible is a pure function of the progress: the same going down, going up, twice, and on the first frame', () => {
+  const steps = Array.from({ length: 401 }, (_, i) => i / 400);
+  const down = steps.map((p) => visibilityAt(p));
+  const up = [...steps].reverse().map((p) => visibilityAt(p)).reverse();
+  assert.deepEqual(down, up, 'a pass down and a pass up give every progress the same answer');
+  assert.deepEqual(visibilityAt(0.5), visibilityAt(0.5));
+  // jumping straight to a progress (a fling, a restored position, a rebuild) gives the answer a slow pass gives
+  for (const p of [0, 0.03, 0.2, 0.5, 0.93, 0.96, 0.99, 1]) assert.deepEqual(visibilityAt(p), down[Math.round(p * 400)] ?? visibilityAt(p), `p ${p}`);
+  // outside 0 to 1 is held at the ends, and a stray value is not a dead state
+  assert.deepEqual(visibilityAt(-3), visibilityAt(0));
+  assert.deepEqual(visibilityAt(7), visibilityAt(1));
+  // the two ends
+  assert.deepEqual(visibilityAt(0), { src: 1, rest: 1, dst: 0, late: 0, canvas: 0, phase: 'hero' });
+  assert.deepEqual(visibilityAt(1), { src: 0, rest: 0, dst: 1, late: 1, canvas: 0, phase: 'reveal' });
+  assert.deepEqual(visibilityAt(0.5), { src: 0, rest: 0, dst: 0, late: 0, canvas: 1, phase: 'moving' });
+  // there is always something to see: at every progress the real first heading, the squares or the real second heading carries at least half
+  for (const v of down) assert.ok(Math.max(v.src, v.canvas, v.dst) >= 0.5 - 1e-9, `an empty moment at ${JSON.stringify(v)}`);
+  // the second heading is never behind its own line: the line never shows more than the heading
+  for (const v of down) assert.ok(v.late <= v.dst + 1e-9, `the line shows before the heading: ${JSON.stringify(v)}`);
+  // and the three of them cross in the right order: the first heading only goes down, the second only up
+  for (let i = 1; i < down.length; i++) {
+    const a = down[i - 1] as (typeof down)[number];
+    const b = down[i] as (typeof down)[number];
+    assert.ok(b.src <= a.src + 1e-9 && b.dst >= a.dst - 1e-9 && b.late >= a.late - 1e-9 && b.rest <= a.rest + 1e-9);
+  }
+  // the pieces agree with the older single-purpose functions
+  for (const p of [0.01, 0.3, 0.95]) {
+    const v = visibilityAt(p);
+    assert.equal(v.src, sourceAlpha(p));
+    assert.equal(v.dst, targetAlpha(p));
+    assert.equal(v.canvas, canvasAlpha(p));
+  }
+});
+
+test('the squares at a progress are the same on the first frame after a build as on any later one, whatever the frame held before', () => {
+  const cells = (n: number, ox: number): Cell[] => Array.from({ length: n }, (_, i) => ({ x: ox + (i % 20) * 5, y: Math.floor(i / 20) * 5 }));
+  const plan = makePlan([cells(200, 0), cells(200, 0)], [cells(200, 40), cells(200, 40)], 5, 4, [false, true], { x: 60, y: 10 });
+  for (const p of [0, 0.1, 0.5, 0.97]) {
+    const fresh = newFrame(plan.count);
+    fillFrame(plan, p, 400, 300, fresh);
+    const used = newFrame(plan.count);
+    fillFrame(plan, 0.77, 400, 300, used);
+    fillFrame(plan, 0.33, 400, 300, used);
+    fillFrame(plan, p, 400, 300, used);
+    assert.deepEqual([...used.x], [...fresh.x]);
+    assert.deepEqual([...used.y], [...fresh.y]);
+    assert.deepEqual([...used.size], [...fresh.size]);
+    assert.deepEqual([...used.mix], [...fresh.mix]);
+    // and the same going down to p as coming up to it
+    const viaDown = newFrame(plan.count);
+    for (const q of [0, p / 2, p]) fillFrame(plan, q, 400, 300, viaDown);
+    const viaUp = newFrame(plan.count);
+    for (const q of [1, (1 + p) / 2, p]) fillFrame(plan, q, 400, 300, viaUp);
+    assert.deepEqual([...viaDown.x], [...viaUp.x]);
+    assert.deepEqual([...viaDown.mix], [...viaUp.mix]);
+  }
+});
+
+test('the frame loop keeps going until the drawn value has caught up and for a while after the last scroll event, and the direction is read from the scroll', () => {
+  assert.equal(needsFrame(1000, 900, 0.5, 0.5), true, 'a scroll event 100 ms ago');
+  assert.equal(needsFrame(1000, 700, 0.5, 0.5), false, 'at rest and caught up');
+  assert.equal(needsFrame(1000, 700, 0.4, 0.5), true, 'not caught up');
+  assert.equal(needsFrame(1000, -1e9, 0, 0), false, 'never scrolled');
+  assert.equal(directionOf(100, 140), 'down');
+  assert.equal(directionOf(140, 100), 'up');
+  assert.equal(directionOf(100, 100), '-');
 });

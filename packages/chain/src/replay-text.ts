@@ -333,7 +333,7 @@ export function buildReplayView(data: PublicReplay): ReplayView {
     groups,
     limits: [
       "The rule rescues a wallet only before a borrow takes the pool's free cash. After that, nobody can withdraw, armed or not.",
-      'Alarms 6 and 7 are detection only: they report that the backstop is thin or has been used, and no rule can recover money from them.',
+      'Alarms 2, 6 and 7 come late: the policy still allows the exit, but by then the pool may have no cash left to pay it.',
       'Alarm 7 cannot show after a full drain, and an auction can raise alarm 6 for a short time until the next observation.',
       'A pool is used once: a replay damages its pool, so each run uses a fresh pool.',
       'This replay ran on Stack 2, whose markets and tokens are ours and move only when we trade.',

@@ -26,6 +26,7 @@ function Pieces({ of }: { of: Para | Piece[] }) {
 
 function Grid({ table }: { table: Table }) {
   return (
+    <div className="table-scroll">
     <table>
       <thead>
         <tr>
@@ -46,6 +47,7 @@ function Grid({ table }: { table: Table }) {
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 
@@ -134,6 +136,6 @@ export default function ReplayPage() {
 
 const NO_LIMITS = [
   "The rule rescues a wallet only before a borrow takes the pool's free cash. After that, nobody can withdraw, armed or not.",
-  'Alarms 6 and 7 are detection only: they report that the backstop is thin or has been used, and no rule can recover money from them.',
+  'Alarms 2, 6 and 7 come late: the policy still allows the exit, but by then the pool may have no cash left to pay it.',
   'This is a test-network practice setup, not a claim about any live pool.',
 ];

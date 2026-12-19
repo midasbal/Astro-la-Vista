@@ -3,7 +3,7 @@ import type { RevealCopy } from '../landing/facts.ts';
 import { SceneController } from './SceneController.tsx';
 
 /** What the debug readout says until the script has filled it (it is rendered only for ?scene=debug; see notes/61 for how to remove it). */
-const DEBUG_WAITING = 'scene debug (?scene=debug)\nthe script has not started: if this text stays, the page script did not run';
+const DEBUG_WAITING = 'scene debug (?scene=debug)\nthe script has not started: if the tab still says so, the page script did not run';
 
 /** An empty mark at the end of a line, whose bottom edge sits on the text's baseline: the dissolve reads where to draw the outlines from it. */
 const Baseline = () => <i className="baseline" aria-hidden="true" />;
@@ -76,7 +76,16 @@ export function Landing({ reveal, debug = false }: { reveal: RevealCopy | undefi
         </div>
         {reveal !== undefined && <SceneController />}
       </div>
-    {debug && <pre className="scene-debug" id="scene-debug">{DEBUG_WAITING}</pre>}
+    {debug && (
+      <div className="scene-debug" id="scene-debug">
+        <button type="button" className="scene-debug-tab" aria-expanded="false">
+          debug (script not started)
+        </button>
+        <pre className="scene-debug-body" hidden>
+          {DEBUG_WAITING}
+        </pre>
+      </div>
+    )}
     </>
   );
 }

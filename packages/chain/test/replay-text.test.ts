@@ -149,3 +149,13 @@ test('the exit of our own check wallet is explained on the page, only for the re
   assert.equal(buildReplayView({ ...data, exits: data.exits.filter((e) => e.ledger !== CHECK_WALLET_EXIT.ledger) }).alsoExited, undefined);
   assert.ok(!/[\u2013\u2014]/.test(text));
 });
+
+test('the limits say the late alarms still allow the exit, and never that alarms 6 and 7 are only detection', () => {
+  const view = buildReplayView(data);
+  assert.ok(view.limits.includes('Alarms 2, 6 and 7 come late: the policy still allows the exit, but by then the pool may have no cash left to pay it.'));
+  assert.ok(!viewText(view).some((line) => /detection only|no rule can recover/.test(line)));
+  // the page's own fallback (used when the record has no view) says the same
+  const page = readFileSync(new URL('../../../apps/web/src/app/replay/page.tsx', import.meta.url), 'utf8');
+  assert.ok(page.includes('Alarms 2, 6 and 7 come late: the policy still allows the exit, but by then the pool may have no cash left to pay it.'));
+  assert.ok(!/detection only/.test(page));
+});

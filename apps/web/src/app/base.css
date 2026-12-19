@@ -56,6 +56,8 @@ main {
   width: min(100%, var(--page-width));
   margin-inline: auto;
   padding-inline: var(--page-pad);
+  /* a contract address or a transaction hash has no place to break: it breaks where it must, so no line is ever wider than the screen */
+  overflow-wrap: anywhere;
 }
 body:has(main.landing) .site-header {
   width: min(100%, var(--wide-width));
@@ -329,7 +331,11 @@ summary {
   font-weight: 600;
 }
 
-/* tables: hairlines, a small label face for the column heads */
+/* tables: hairlines, a small label face for the column heads; a table that is wider than the screen scrolls inside its own box, never the page */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
 table {
   border-collapse: collapse;
   width: 100%;

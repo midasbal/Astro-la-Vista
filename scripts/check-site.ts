@@ -119,7 +119,7 @@ export function landingProblems(body: string, debug = false): string[] {
   const sentence = /<p class="hero-sentence">([\s\S]*?)<\/p>/.exec(body);
   if (sentence === null) problems.push('the hero has no sentence');
   else if (text(sentence[1] ?? '') !== HERO.sentence) problems.push(`the hero sentence reads "${text(sentence[1] ?? '')}", expected the one in landing/copy.ts`);
-  const box = /<pre\b[^>]*class="scene-debug"[^>]*>/.exec(body);
+  const box = /<div\b[^>]*class="scene-debug"[\s\S]*?<\/pre>/.exec(body);
   if (debug && box === null) problems.push('the debug readout is missing from the page opened with ?scene=debug');
   if (!debug && (box !== null || /scene-debug/.test(body.replace(/<link[^>]*>/g, '')))) problems.push('the debug readout is in the ordinary home page');
   if (box !== null && /\sstyle=/.test(box[0])) problems.push('the debug readout has a style attribute');

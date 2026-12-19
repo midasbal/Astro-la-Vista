@@ -153,7 +153,7 @@ test('landing: one h1 with both lines, the second heading, the plain scene, hidd
   assert.match(landingProblems(good.replace('exit alarms', 'alarms')).join(), /hero sentence reads/);
   assert.match(landingProblems(good.replace(/<p class="hero-sentence">[\s\S]*?<\/p>/, '')).join(), /no sentence/);
   // the debug readout: absent from the ordinary page, present (and without a style attribute) for ?scene=debug
-  const box = '<pre class="scene-debug" id="scene-debug">scene debug</pre>';
+  const box = '<div class="scene-debug" id="scene-debug"><button type="button" class="scene-debug-tab">debug</button><pre class="scene-debug-body" hidden="">scene debug</pre></div>';
   assert.deepEqual(landingProblems(good + box, true), []);
   assert.match(landingProblems(good, true).join(), /debug readout is missing/);
   assert.match(landingProblems(good + box).join(), /debug readout is in the ordinary home page/);
