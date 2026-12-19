@@ -12,14 +12,15 @@ import './landing.css';
 
 export const metadata = { title: 'Astro la Vista', description: HERO.sentence };
 
-export default function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const debug = (await searchParams).scene === 'debug';
   const data: unknown = published;
   const replay = isPublicReplay(data) ? data : undefined;
   const framing = replay !== undefined ? replayFraming(replay) : undefined;
   const facts = replay !== undefined ? windowFacts(replay) : undefined;
   return (
     <main className="landing">
-      <Landing reveal={facts !== undefined ? revealCopy(facts) : undefined} />
+      <Landing reveal={facts !== undefined ? revealCopy(facts) : undefined} debug={debug} />
       <div className="home-rest">
         <div className="home-rest-inner">
           <HostPanel />

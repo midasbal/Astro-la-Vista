@@ -8,7 +8,9 @@ import { HERO } from '../../apps/web/src/landing/copy.ts';
 import { COLOUR_STEPS, PARAMS, canvasAlpha, fillFrame, makePlan, newFrame, progressOf, sampleCells, scrollAt, sourceAlpha, targetAlpha } from '../../apps/web/src/landing/dissolve-math.ts';
 import type { Cell } from '../../apps/web/src/landing/dissolve-math.ts';
 import { countWord, revealCopy, windowFacts } from '../../apps/web/src/landing/facts.ts';
-import { GLYPHS } from '../../apps/web/src/landing/glyph-data.ts';
+import { GLYPHS, GLYPH_UPM } from '../../apps/web/src/landing/glyph-data.ts';
+import { formatDebug } from '../../apps/web/src/landing/scene-debug.ts';
+import { advanceOf, fitReason, pitchReport, placeAfterSwitch, stickyState } from '../../apps/web/src/landing/scene-logic.ts';
 
 const record: unknown = JSON.parse(readFileSync(new URL('../../apps/web/src/replay/published.json', import.meta.url), 'utf8'));
 if (!isPublicReplay(record)) throw new Error('the committed replay record is not a public replay');
@@ -167,4 +169,67 @@ test('every letter of both headings has an outline, so the dissolve can draw the
   for (const c of letters) assert.ok(GLYPHS[c] !== undefined && GLYPHS[c].a > 0 && GLYPHS[c].d.startsWith('M'), `no outline for ${c}`);
   // a window of up to a hundred ledgers still has its digits
   for (const c of '0123456789s') assert.ok(GLYPHS[c] !== undefined, c);
+});
+
+test('the letters of a line: on the traced widths they pass, a stand-in face or a missing outline does not, and the report says by how much', () => {
+  // "Out" at 100 px with -2 px tracking: the outlines' own advances put the letters here
+  const px = 100;
+  const at = (text: string, scale = 1) => {
+    let x = 0;
+    return [...text].map((ch) => {
+      const placed = { ch, x };
+      x += ((advanceOf(ch) ?? 0) / GLYPH_UPM) * px * scale - 2;
+      return placed;
+    });
+  };
+  const exact = pitchReport(at('Out before'), px, -2, 0.03);
+  assert.ok(exact.ok && Math.abs(exact.delta) < 1e-9, exact.why);
+  const wide = pitchReport(at('Out before', 1.08), px, -2, 0.03);
+  assert.ok(!wide.ok && wide.delta > 0.05 && /percent off the traced widths/.test(wide.why));
+  const near = pitchReport(at('Out before', 1.02), px, -2, 0.03);
+  assert.ok(near.ok, 'a kerning sized difference is allowed');
+  assert.ok(!pitchReport(at('Out Q'), px, -2, 0.03).ok);
+  assert.match(pitchReport(at('Out Q'), px, -2, 0.03).why, /no outline for "Q"/);
+  assert.ok(!pitchReport([{ ch: 'O', x: 0 }], px, -2, 0.03).ok);
+});
+
+test('after the layout changes height: a visitor already below the scene keeps their place, one above or inside it is not moved', () => {
+  // a scene at document y 600, 1000 tall plain and 2500 tall pinned
+  assert.equal(placeAfterSwitch(100, 600, 1000, 2500), 100, 'above the scene');
+  assert.equal(placeAfterSwitch(900, 600, 1000, 2500), 900, 'inside it');
+  assert.equal(placeAfterSwitch(1599, 600, 1000, 2500), 1599, 'a pixel before the end of it');
+  assert.equal(placeAfterSwitch(1600, 600, 1000, 2500), 3100, 'below it: what they were looking at moved down by 1500');
+  assert.equal(placeAfterSwitch(4000, 600, 2500, 1000), 2500, 'and back when the layout goes plain again');
+  assert.equal(placeAfterSwitch(3100, 600, 2500, 100), 700, 'never above where the scene was');
+});
+
+test('the stage must hold both parts, and is said to be pinned only inside the pinned part', () => {
+  assert.equal(fitReason(600, 700, 800), undefined);
+  assert.match(fitReason(900, 700, 800) ?? '', /hero is 900 tall and the stage 800/);
+  assert.match(fitReason(500, 801.5, 800) ?? '', /second section ends at 802/);
+  assert.equal(fitReason(800.5, 800, 800), undefined, 'a pixel of rounding is not a failure');
+  assert.equal(stickyState(false, 0.5, 0), 'not pinned');
+  assert.equal(stickyState(true, 0, 55), 'not in range', 'before the pin the stage is still lower down the page');
+  assert.equal(stickyState(true, 1, -900), 'not in range');
+  assert.equal(stickyState(true, 0.5, 0), 'holds');
+  assert.equal(stickyState(true, 0.5, -0.4), 'holds');
+  assert.equal(stickyState(true, 0.5, -300), 'NOT HOLDING', 'the stage scrolled away with the page');
+});
+
+test('the debug readout says every fact it was asked to, and nothing when asked about a snapshot that is off for a reason', () => {
+  const lines = [{ text: 'Out before', chars: 10, expected: 307.1, actual: 308.4, delta: 0.004, ok: true, why: '' }, { text: 'the borrow.', chars: 11, expected: 340, actual: 390, delta: 0.147, ok: false, why: 'letters are 14.7 percent off the traced widths (more than 3)' }];
+  const base = {
+    state: 'off' as const, reason: 'line "the borrow.": letters are 14.7 percent off', attempts: 2, builds: 1, lastBuildMs: 41.6, motionReduce: false, innerWidth: 390, innerHeight: 750, minWidth: 320, minHeight: 520,
+    visualWidth: 390, visualHeight: 659, visualScale: 1, dpr: 2.75, ratio: 2, canvasWidth: 780, canvasHeight: 1500, stageWidth: 390, stageHeight: 750, stageTop: 0, sceneWidth: 390, sceneHeight: 2550, scrollY: 812.4,
+    p: 0.372, drawn: 0.368, phase: 'moving', visible: true, sticky: 'holds', squares: 681, frames: 51, lastFrameMs: 0.31, scrollEvents: 120, ticks: 80, face: 'anybody', faceLoaded: true, heroBottom: 560, revealBottom: 640,
+    layout: 'on', lines, errors: 0, lastError: '',
+  };
+  const text = formatDebug(base);
+  for (const need of ['EFFECT: OFF (line "the borrow."', 'window: 390 by 750', 'visual viewport: 390 by 659', 'device 2.75, used 2.00', 'stage: 390 by 750', 'scene: 390 by 2550', 'progress p: 0.372  drawn: 0.368', 'sticky: holds', 'squares: 681  frames drawn: 51', 'font check "Out before"', 'FAILS: letters are 14.7 percent', 'reduced motion: no']) {
+    assert.ok(text.includes(need), `missing: ${need}`);
+  }
+  assert.match(formatDebug({ ...base, state: 'on', reason: 'running' }), /^scene debug \(\?scene=debug\)\nEFFECT: ON\n/);
+  assert.match(formatDebug({ ...base, state: 'waiting', reason: 'the pinned layout is being measured' }), /EFFECT: WAITING \(the pinned layout/);
+  assert.match(formatDebug({ ...base, lines: [], visualWidth: undefined, lastBuildMs: undefined }), /font check: not run yet[\s\S]*errors: 0/);
+  assert.ok(!/[\u2013\u2014]/.test(text));
 });

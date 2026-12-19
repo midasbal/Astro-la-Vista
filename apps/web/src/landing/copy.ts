@@ -4,7 +4,7 @@ export const HERO = {
   lineOne: 'Out before',
   lineTwo: 'the borrow.',
   sentence:
-    "Your savings sit in a Blend lending pool. When the pool raises an alarm our rule acts on, anyone may send one move, and it can only bring your money back to your wallet. Our bot sends it within seconds.",
+    "Your savings sit in a Blend lending pool. When one of your wallet's exit alarms trips, anyone may send one move, and it can only bring your money back to your wallet. Our bot sends it within seconds.",
   primary: 'Enter the app',
   quiet: 'Watch the recorded rescue',
   note: 'Test network and play money only. The rescue shown on this site is a staged replay, recorded on chain.',

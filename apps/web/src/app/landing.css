@@ -10,9 +10,10 @@
   --hero-size: min(calc(100cqw / 8.6), 20svh, 11rem); /* the first heading: its widest line, "the borrow.", is 8.4 em wide, so it fills the grid at any width */
   --pin: 150svh; /* how far the visitor scrolls while the stage is pinned */
 }
-@media (max-width: 40rem) {
+/* A thumb flings a page across more than a screen in a fraction of a second, so on a phone or any touch screen the pinned distance is long enough for the dissolve to be seen */
+@media (max-width: 40rem), (pointer: coarse) {
   .scene {
-    --pin: 100svh;
+    --pin: 240svh;
   }
 }
 .hero-inner,
@@ -159,5 +160,28 @@
 }
 .scene[data-dissolve='on']:not([data-phase='hero']) [data-fade='rest'],
 .scene[data-dissolve='on']:not([data-phase='reveal']) .reveal-late {
+  pointer-events: none;
+}
+
+/* the debug readout (only in the page opened with ?scene=debug): a small fixed box that lets touches through */
+.scene-debug {
+  position: fixed;
+  z-index: 50;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  max-width: 34rem;
+  max-height: 60svh;
+  margin: 0;
+  padding: 0.4rem 0.6rem;
+  overflow: hidden;
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  color: var(--read);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }

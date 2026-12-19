@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STATIC_HEADERS, buildCsp } from '@astro/chain';
+import { HERO } from '../../apps/web/src/landing/copy.ts';
 import { assetProblems, checkSite, landingProblems, headerProblems, jsonProblems, liveBundleReport, markupProblems, scriptUrls } from '../check-site.ts';
 
 const good = (nonce: string): Headers => {
@@ -135,6 +136,7 @@ test('assets: the page must name icons and fonts that are served as such, and no
 test('landing: one h1 with both lines, the second heading, the plain scene, hidden canvases, a title and a description', () => {
   const good = '<title>Astro la Vista</title><meta name="description" content="Your savings sit in a Blend lending pool and more words than forty characters"/>'
     + '<div class="scene" id="landing-scene" data-dissolve="off"><h1 data-dissolve-role="source"><span class="line">Out before<i class="baseline"></i></span> <span class="line accent">the borrow.<i></i></span></h1>'
+    + `<p class="hero-sentence">${HERO.sentence}</p>`
     + '<h2 data-dissolve-role="target"><span class="line">The window was</span> <span class="line"><span class="accent">one</span> ledger.</span></h2><canvas class="scene-canvas" aria-hidden="true"></canvas></div>';
   assert.deepEqual(landingProblems(good), []);
   assert.match(landingProblems(good.replace('Out before', 'Out after')).join(), /expected "Out before the borrow."/);
@@ -145,4 +147,15 @@ test('landing: one h1 with both lines, the second heading, the plain scene, hidd
   assert.match(landingProblems(good.replace('The window was', 'The door was')).join(), /second heading reads/);
   assert.match(landingProblems(good.replace('<title>Astro la Vista</title>', '')).join(), /title/);
   assert.match(landingProblems(good.replace(/<meta[^>]*>/, '')).join(), /description/);
+  // the hero sentence is the one in the copy file, and says exit alarms
+  assert.ok(HERO.sentence.includes("one of your wallet's exit alarms trips"));
+  assert.deepEqual(landingProblems(good.replace("wallet's", 'wallet&#x27;s')), [], 'the server escapes the apostrophe');
+  assert.match(landingProblems(good.replace('exit alarms', 'alarms')).join(), /hero sentence reads/);
+  assert.match(landingProblems(good.replace(/<p class="hero-sentence">[\s\S]*?<\/p>/, '')).join(), /no sentence/);
+  // the debug readout: absent from the ordinary page, present (and without a style attribute) for ?scene=debug
+  const box = '<pre class="scene-debug" id="scene-debug">scene debug</pre>';
+  assert.deepEqual(landingProblems(good + box, true), []);
+  assert.match(landingProblems(good, true).join(), /debug readout is missing/);
+  assert.match(landingProblems(good + box).join(), /debug readout is in the ordinary home page/);
+  assert.match(landingProblems(good + box.replace('<pre ', '<pre style="color:red" '), true).join(), /style attribute/);
 });

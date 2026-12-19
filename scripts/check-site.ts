@@ -4,6 +4,7 @@
 //
 // Usage: node scripts/check-site.ts <url> [--development]
 //   --development  expect the policy a `next dev` server serves (eval allowed, no upgrade of insecure requests)
+import { HERO } from '../apps/web/src/landing/copy.ts';
 import { cspProblems, nonceOf, STATIC_HEADERS } from '@astro/chain';
 import { bundleProblems, clientProblems, hostRuleVerdict } from './check-bundle.ts';
 
@@ -68,9 +69,11 @@ export function scriptUrls(body: string, base: string): string[] {
  * Requests, and what each must show: the three pages (the gate twice, to see a fresh nonce), a page that does not exist, and a prefetch
  * request, which once slipped past the proxy. Every one must carry the full set of headers.
  */
-const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; assets?: true; landing?: true }> = [
+const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; assets?: true; landing?: true | 'debug' }> = [
   // the home page also has its icons and fonts fetched (see assetProblems) and its hero read (see landingProblems)
   { path: '/', status: 200, assets: true, landing: true },
+  // the debug readout of the scene exists only for this query (see notes/61)
+  { path: '/?scene=debug', status: 200, landing: 'debug' },
   { path: '/gate', status: 200 },
   { path: '/gate', status: 200 },
   { path: '/gate', status: 200, headers: { Purpose: 'prefetch' } },
@@ -93,9 +96,18 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
  * The landing hero as the server sends it, before any script runs: one h1 with both lines in order, the second section's h2, the scene in its plain
  * state (the dissolve is switched on only by script), a canvas only if it is hidden from screen readers, the title and a description.
  */
-export function landingProblems(body: string): string[] {
+export function landingProblems(body: string, debug = false): string[] {
   const problems: string[] = [];
-  const text = (html: string): string => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  const text = (html: string): string =>
+    html
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&#x27;|&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
   const h1s = [...body.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)];
   if (h1s.length !== 1) problems.push(`the home page has ${h1s.length} h1 headings, expected 1`);
   else if (!/^Out before\s+the borrow\.$/.test(text(h1s[0]?.[1] ?? ''))) problems.push(`the h1 reads "${text(h1s[0]?.[1] ?? '')}", expected "Out before the borrow."`);
@@ -104,6 +116,13 @@ export function landingProblems(body: string): string[] {
   else if (!/^The window was\s+\S+\s+ledgers?\.$/.test(text(target[1] ?? ''))) problems.push(`the second heading reads "${text(target[1] ?? '')}"`);
   if (!/id="landing-scene"[^>]*data-dissolve="off"/.test(body)) problems.push('the scene is not in its plain state (data-dissolve="off") in the served page');
   for (const [tag] of body.matchAll(/<canvas\b[^>]*>/gi)) if (!/aria-hidden="true"/.test(tag)) problems.push(`a canvas is not hidden from screen readers: ${tag.slice(0, 80)}`);
+  const sentence = /<p class="hero-sentence">([\s\S]*?)<\/p>/.exec(body);
+  if (sentence === null) problems.push('the hero has no sentence');
+  else if (text(sentence[1] ?? '') !== HERO.sentence) problems.push(`the hero sentence reads "${text(sentence[1] ?? '')}", expected the one in landing/copy.ts`);
+  const box = /<pre\b[^>]*class="scene-debug"[^>]*>/.exec(body);
+  if (debug && box === null) problems.push('the debug readout is missing from the page opened with ?scene=debug');
+  if (!debug && (box !== null || /scene-debug/.test(body.replace(/<link[^>]*>/g, '')))) problems.push('the debug readout is in the ordinary home page');
+  if (box !== null && /\sstyle=/.test(box[0])) problems.push('the debug readout has a style attribute');
   if (!/<title>Astro la Vista<\/title>/.test(body)) problems.push('the title is not "Astro la Vista"');
   if (!/<meta name="description" content="[^"]{40,}"/.test(body)) problems.push('the meta description is missing or short');
   return problems;
@@ -191,7 +210,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
       nonces.add(nonce);
       problems.push(...markupProblems(body, nonce, base));
       if (request.assets === true && response.status === 200) problems.push(...(await assetProblems(body, base, fetcher)));
-      if (request.landing === true && response.status === 200) problems.push(...landingProblems(body));
+      if (request.landing !== undefined && response.status === 200) problems.push(...landingProblems(body, request.landing === 'debug'));
       if (response.status === 200 && request.headers === undefined) for (const url of scriptUrls(body, base)) chunkUrls.add(url);
     }
     reports.push({ path: label, status: response.status, problems });
