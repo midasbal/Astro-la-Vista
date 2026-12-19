@@ -204,6 +204,16 @@ export async function positionOf(ctx: Viewer, pool: string, who: string, asset: 
   return { bTokens, value: (bTokens * stats.bRate) / RATE_SCALE, stats };
 }
 
+/**
+ * The same answer as `positionOf`, with the two reads made together. For the website only: the bot, the keeper and the scripts keep `positionOf`,
+ * whose requests go out one after the other in a fixed order (the order the recorded replay was made with). A test keeps the service off this name.
+ */
+export async function positionOfFast(ctx: Viewer, pool: string, who: string, asset: string): Promise<{ bTokens: bigint; value: bigint; stats: ReserveStats }> {
+  const [stats, held] = await Promise.all([reserveStats(ctx, pool, asset), positions(ctx.chain, ctx.viewer, pool, who)]);
+  const bTokens = held.supply.get(stats.indexInPool) ?? 0n;
+  return { bTokens, value: (bTokens * stats.bRate) / RATE_SCALE, stats };
+}
+
 /** The price our adapter answers for a token now, in seven decimals, or undefined when it answers "no price". */
 export async function adapterPrice(ctx: ReadContext, token: string): Promise<{ price: bigint; timestamp: bigint } | undefined> {
   if (ctx.adapter === undefined) throw new Error('This stack has no price adapter of our own.');
@@ -278,6 +288,47 @@ export async function findExitRule(ctx: Viewer, wallet: string, pool: string, po
   return (await findExitRuleAmong(ctx, wallet, [pool], policy))?.rule;
 }
 
+/**
+ * The same answer as `findExitRuleAmong`, with the rule ids read eight at a time. For the website only: the bot, the keeper and the scripts keep
+ * `findExitRuleAmong`, which reads one id after another in a fixed order. A test keeps the service off this name.
+ */
+export async function findExitRuleAmongFast(ctx: Viewer, wallet: string, pools: readonly string[], policy: string): Promise<{ rule: number; pool: string } | undefined> {
+  const count = await ctx.chain.view<number>(ctx.viewer, wallet, 'get_context_rules_count');
+  // a wallet that claims more rules than this is not read here (a hostile contract could make the walk long)
+  if (!Number.isInteger(count) || count < 0 || count > MAX_RULES) throw new UserError('This wallet has too many rules to be read here.');
+  let found: { rule: number; pool: string } | undefined;
+  let live = 0;
+  // ids only grow and removed rules leave gaps, so walk up until every live rule has been seen (the walk is bounded). The ids of one step
+  // are read together: one round trip a step, not one a rule.
+  for (let first = 0; live < count && first < MAX_RULE_ID; first += RULE_STEP) {
+    const ids = Array.from({ length: Math.min(RULE_STEP, MAX_RULE_ID - first) }, (_, i) => first + i);
+    const rules = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          return { id, rule: await ctx.chain.view<unknown>(ctx.viewer, wallet, 'get_context_rule', [u32(id)]) };
+        } catch (error) {
+          if (!(error instanceof SimulationError)) throw error;
+          return undefined;
+        }
+      }),
+    );
+    for (const read of rules) {
+      if (read === undefined) continue;
+      live += 1;
+      const pool = pools.find((candidate) => isExitRule(read.rule, candidate, policy));
+      if (pool !== undefined) found = { rule: read.id, pool };
+    }
+  }
+  // a rule that could not be read (not just a gap) must not make an armed wallet look unarmed
+  if (live < count) throw new UserError('Some of this wallet\'s rules could not be read just now. Try again in a moment.');
+  return found;
+}
+
+/** The same answer as `findExitRule`, over `findExitRuleAmongFast`. For the website only. */
+export async function findExitRuleFast(ctx: Viewer, wallet: string, pool: string, policy: string): Promise<number | undefined> {
+  return (await findExitRuleAmongFast(ctx, wallet, [pool], policy))?.rule;
+}
+
 /** The exit rule of a pool: a rule for calls to exactly this pool, with exactly this policy installed. Matched on the decoded fields, not on text. */
 export function isExitRule(rule: unknown, pool: string, policy: string): boolean {
   const record = rule as { context_type?: unknown; policies?: unknown } | null | undefined;
@@ -288,6 +339,9 @@ export function isExitRule(rule: unknown, pool: string, policy: string): boolean
 
 /** The most rules a wallet may have for this walk. */
 const MAX_RULES = 50;
+
+/** How many rule ids are read together in one step of the walk. */
+const RULE_STEP = 8;
 
 /** The highest rule id `findExitRule` will look at. */
 const MAX_RULE_ID = 300;
@@ -315,6 +369,19 @@ export async function readWallet(ctx: ReadContext, wallet: string, params: { poo
   const balance = await tokenBalance(ctx.chain, ctx.viewer, params.asset, wallet);
   const supply = (await positionOf(ctx, params.pool, wallet, params.asset)).value;
   const rule = await findExitRule(ctx, wallet, params.pool, ctx.policy);
+  const alarm = rule === undefined ? undefined : await alarmOf(ctx, wallet, rule);
+  const state: WalletState = rule !== undefined ? ((alarm ?? 0) === 0 ? 'armed' : 'alarm') : supply > 0n ? 'supplied' : balance > 0n ? 'funded' : 'created';
+  return { address: wallet, exists: true, balance, supply, ...(rule !== undefined ? { rule } : {}), ...(alarm !== undefined ? { alarm } : {}), state };
+}
+
+/** The same answer as `readWallet`, over the faster readers (`positionOfFast`, `findExitRuleFast`). For the website only; the service and the scripts keep `readWallet`. */
+export async function readWalletFast(ctx: ReadContext, wallet: string, params: { pool: string; asset: string }): Promise<WalletView> {
+  inScope(ctx, params.pool, 'The pool');
+  inScope(ctx, params.asset, 'The asset');
+  if (!(await ctx.chain.contractExists(wallet))) return { address: wallet, exists: false, balance: 0n, supply: 0n, state: 'no-wallet' };
+  const balance = await tokenBalance(ctx.chain, ctx.viewer, params.asset, wallet);
+  const supply = (await positionOfFast(ctx, params.pool, wallet, params.asset)).value;
+  const rule = await findExitRuleFast(ctx, wallet, params.pool, ctx.policy);
   const alarm = rule === undefined ? undefined : await alarmOf(ctx, wallet, rule);
   const state: WalletState = rule !== undefined ? ((alarm ?? 0) === 0 ? 'armed' : 'alarm') : supply > 0n ? 'supplied' : balance > 0n ? 'funded' : 'created';
   return { address: wallet, exists: true, balance, supply, ...(rule !== undefined ? { rule } : {}), ...(alarm !== undefined ? { alarm } : {}), state };

@@ -4,6 +4,7 @@
 // and a practice market); a practice account of the site signs these calls, not the visitor's wallet, and the site's server judges every
 // limit from the chain. The state shown is read from the chain by this page, as everything else is.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { armedStateOf, practiceNext } from '@astro/wallet';
 import { ALARM_3_SHORT, PRACTICE_LIMITS, exitCauseText, judgeJump, ledgersText, judgeRestore, readExits, readMoveFacts } from '@astro/chain';
 import type { MoveFacts, Said } from '@astro/chain';
 import { appConfig } from '../../lib/config.ts';
@@ -25,6 +26,27 @@ export interface PracticePanelProps {
   alarm?: number;
   /** Called after every state read while the price is moved, so a page can refresh what it shows. */
   onWatch?: () => void;
+  /** Called after practice funds were sent to the wallet, so the page can read the wallet again and show them. */
+  onFunded?: () => void;
+  /** Where the wallet stands on this stack, as the page read it, for the words at the foot of the panel (undefined: not read yet). */
+  wallet?: { armed: boolean; hasSupplied: boolean };
+}
+
+/** The sentence at the foot of a practice panel, from the wallet's state. */
+export function NextStep({ stackName, action, wallet, address, stack, onWatch }: { stackName: string; action: 'pull the cover' | 'move the price'; wallet: PracticePanelProps['wallet']; address: string; stack: string; onWatch: boolean }) {
+  const next = practiceNext(armedStateOf(wallet), stackName, action, onWatch ? 'status' : 'wallet');
+  return (
+    <p>
+      {next.before}
+      {next.link !== undefined && (
+        <>
+          {' '}
+          <a href={`/s/${address}?stack=${stack}`}>{next.link}</a>
+        </>
+      )}
+      {next.after}
+    </p>
+  );
 }
 
 /** The practice controls of Stack 1: the price of the practice market. Stack 2 has its own, the second cover (CoverPanel). */
@@ -32,7 +54,7 @@ export function PracticePanel(props: PracticePanelProps) {
   return props.stack === 'stack2' && appConfig.practiceControls?.cover2 !== undefined ? <CoverPanel {...props} /> : <PricePanel {...props} />;
 }
 
-function PricePanel({ address, stack, alarm, onWatch }: PracticePanelProps) {
+function PricePanel({ address, stack, alarm, onWatch, onFunded, wallet }: PracticePanelProps) {
   const controls = appConfig.practiceControls;
   const [facts, setFacts] = useState<Facts | undefined>();
   const [problem, setProblem] = useState('');
@@ -81,6 +103,7 @@ function PricePanel({ address, stack, alarm, onWatch }: PracticePanelProps) {
     setSaid({ ...answer, title });
     setBusy('');
     void read();
+    if (answer.ok && path.endsWith('/drip')) onFunded?.();
   };
 
   // a limit (used up for today, wait a little, already moved) is an answer, not an error; only a real failure is shown as an alert
@@ -158,11 +181,7 @@ function PricePanel({ address, stack, alarm, onWatch }: PracticePanelProps) {
           {!said.ok && said.limit !== undefined && ` [limit: ${said.limit}]`}
         </p>
       )}
-      {onWatch === undefined && address !== undefined && (
-        <p>
-          After moving the price, watch the alarm and the exit on the <a href={`/s/${address}?stack=stack1`}>status page</a> of your wallet (arm it on Stack 1 first).
-        </p>
-      )}
+      {address !== undefined && stack === 'stack1' && <NextStep stackName="Stack 1" action="move the price" wallet={wallet} address={address} stack="stack1" onWatch={onWatch !== undefined} />}
     </section>
   );
 }

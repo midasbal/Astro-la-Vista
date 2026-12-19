@@ -4,7 +4,7 @@
 // confirm goes straight to `PreparedCall.confirm()` with no network wait before the passkey prompt, a refusal by the network after a
 // clean check re-prepares and asks again (at most three times), and changing the form throws a prepared call away.
 import { useReducer, useRef, useState } from 'react';
-import { SimulationError, UserError } from '@astro/chain';
+import { SimulationError, UserError, noteLedger } from '@astro/chain';
 import { RetryNeeded, start, twoTap } from '@astro/wallet';
 import type { PreparedCall } from '@astro/wallet';
 import { describePasskeyError } from '@astro/wallet/browser';
@@ -70,6 +70,8 @@ export function useAction(onDone: (hash: string) => Promise<void>) {
     dispatch({ type: 'confirm' });
     try {
       const done = await call.confirm();
+      // from here on a read at an older ledger than this transaction's is a node that is behind, and is read again
+      noteLedger(done.ledger);
       dispatch({ type: 'confirmed', hash: done.hash, signatures: done.passkeySignatures });
       await onDone(done.hash);
     } catch (error) {

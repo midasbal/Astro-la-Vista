@@ -1,18 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { Chain, DEPLOYER_ADDRESS, UserError, deployerKeypair, readWallet, type HostMode, hostMode, rpIdFor, walletAddress } from '@astro/chain';
+import { Chain, DEPLOYER_ADDRESS, UserError, deployerKeypair, noteLedger, readSnapshot, readWalletFast, type HostMode, hostMode, rpIdFor, walletAddress } from '@astro/chain';
 import type { WalletView } from '@astro/chain';
-import { RetryNeeded, connectWallet, createFlow, createStart, deployWallet, fundWallet, parseLumens, preparePayment, readRuleZero, readFirst, resolveSignIn, settle, start, twoTap } from '@astro/wallet';
+import { RetryNeeded, connectWallet, createFlow, createStart, deployWallet, fundWallet, loadPoolState, parseLumens, preparePayment, readRuleZero, readFirst, resolveSignIn, settle, start, twoTap } from '@astro/wallet';
 import type { CreateEvent, CreateState } from '@astro/wallet';
 import type { SmartWallet } from '@astro/wallet';
-import type { PreparedCall } from '@astro/wallet';
+import type { PoolState, PreparedCall } from '@astro/wallet';
 import { Throwaway, browserEnv, browserSigner, createPasskey, describePasskeyError, signIn } from '@astro/wallet/browser';
 import type { PasskeySigner } from '@astro/wallet';
 import { appConfig } from '../../lib/config.ts';
-import { explorerUrl, makeChain, readContext, stack1, txUrl, VIEWER } from '../../lib/client.ts';
+import { explorerUrl, makeChain, poolRead, readContext, stack1, txUrl, VIEWER } from '../../lib/client.ts';
 import type { StackId } from '../../lib/client.ts';
-import { UNIT, lumens } from '../../lib/format.ts';
+import { UNIT, ledgerLine, lumens } from '../../lib/format.ts';
 import { PoolPanel } from './PoolPanel.tsx';
 import { PracticePanel } from './PracticePanel.tsx';
 
@@ -22,10 +22,15 @@ interface Session {
   wallet: SmartWallet;
 }
 
+/** Everything the page shows about the wallet, read together: the wallet block and the pool of the chosen stack, at one ledger. */
 interface Snapshot {
   view: WalletView;
   rules: number;
   ruleZero: string;
+  pool: PoolState;
+  /** The ledger all of it was read at, when it was one ledger. */
+  ledger: number | undefined;
+  consistent: boolean;
 }
 
 export function WalletClient() {
@@ -58,18 +63,33 @@ export function WalletClient() {
   const throwaway = async (): Promise<Throwaway> => Throwaway.open(localStorage, chain(), xlm());
   const say = (line: string) => setLog((lines) => [...lines, line]);
 
-  const read = useCallback(async (address: string): Promise<Snapshot> => {
-    const c = chain();
-    const view = await readWallet(readContext(c), address, { pool: stack1().pool as string, asset: xlm() });
-    const rules = await c.view<number>(VIEWER, address, 'get_context_rules_count');
-    const rule = await readRuleZero(c, VIEWER, address);
-    return { view, rules, ruleZero: rule.ok ? 'only your passkey signs for this wallet' : rule.reason };
+  const stackRef = useRef<StackId>(stack);
+  stackRef.current = stack;
+  // only the latest read may write to the screen (a switch of stack or a newer action makes an older read stale)
+  const reading = useRef(0);
+
+  /** One snapshot: the wallet block, its rules and the pool of the chosen stack, all read together, again when they were not at one ledger or older than one already seen. */
+  const read = useCallback(async (address: string, id: StackId): Promise<Snapshot> => {
+    const snap = await readSnapshot(chain(), async (c) => {
+      const [view, rules, rule, pool] = await Promise.all([
+        readWalletFast(readContext(c), address, { pool: stack1().pool as string, asset: xlm() }),
+        c.view<number>(VIEWER, address, 'get_context_rules_count'),
+        readRuleZero(c, VIEWER, address),
+        loadPoolState(poolRead(c, id), address),
+      ]);
+      return { view, rules, ruleZero: rule.ok ? 'only your passkey signs for this wallet' : rule.reason, pool };
+    });
+    return { ...snap.value, pool: { ...snap.value.pool, ...(snap.ledger !== undefined ? { ledger: snap.ledger } : {}), consistent: snap.consistent }, ledger: snap.ledger, consistent: snap.consistent };
   }, []);
 
   /** The first read of a wallet that was just made or found: tried again by itself for a few seconds until one read works. */
   const refreshFirst = useCallback(
     async (address: string): Promise<void> => {
-      setSnapshot(await readFirst(() => read(address)));
+      // a node that is behind would show the wallet as it was before the transaction that just made or changed it: the newest ledger is noted first
+      await chain().latestLedger().then(noteLedger, () => undefined);
+      const mine = ++reading.current;
+      const shot = await readFirst(() => read(address, stackRef.current));
+      if (mine === reading.current) setSnapshot(shot);
     },
     [read],
   );
@@ -77,22 +97,38 @@ export function WalletClient() {
   /** Reads the wallet and shows it. With `changed`, reads again for a few seconds until the change shows (a node can answer a moment late); returns whether it showed. */
   const refresh = useCallback(
     async (address: string, changed?: (shot: Snapshot) => boolean): Promise<boolean> => {
-      if (changed === undefined) {
-        setSnapshot(await read(address));
-        return true;
-      }
-      const result = await settle(() => read(address), changed);
-      setSnapshot(result.value);
+      const mine = ++reading.current;
+      const result = changed === undefined ? { value: await read(address, stackRef.current), settled: true } : await settle(() => read(address, stackRef.current), changed);
+      if (mine === reading.current) setSnapshot(result.value);
       return result.settled;
     },
     [read],
   );
 
   const sessionAddress = session?.address;
-  // the wallet block reads itself again after a pool action (kept stable: the pool panel depends on it)
-  const onChanged = useCallback(async () => {
-    if (sessionAddress !== undefined) await refresh(sessionAddress);
-  }, [sessionAddress, refresh]);
+  // the pool panel asks for a new snapshot after an action, and says what it waits to see (kept stable: the panel depends on it)
+  const reloadPool = useCallback(
+    async (done?: (pool: PoolState) => boolean): Promise<boolean> => {
+      if (sessionAddress === undefined) return true;
+      return refresh(sessionAddress, done === undefined ? undefined : (shot) => done(shot.pool));
+    },
+    [sessionAddress, refresh],
+  );
+  // another stack was chosen: the snapshot is read again for it (what was read for the other stack is not shown for this one)
+  const firstStack = useRef(true);
+  useEffect(() => {
+    if (firstStack.current) {
+      firstStack.current = false;
+      return;
+    }
+    if (sessionAddress !== undefined) void refresh(sessionAddress).catch(() => undefined);
+  }, [stack, sessionAddress, refresh]);
+  // funds arrived through the practice buttons: read until the wallet shows more of something than it did
+  const heldTotal = (pool: PoolState | undefined): bigint => (pool?.held ?? []).reduce((sum, a) => sum + a.balance, 0n);
+  const fundsCame = useCallback(async () => {
+    const before = heldTotal(snapshot?.pool);
+    if (sessionAddress !== undefined) await refresh(sessionAddress, (shot) => heldTotal(shot.pool) > before).catch(() => undefined);
+  }, [sessionAddress, refresh, snapshot]);
 
   async function run(label: string, step: () => Promise<void>) {
     setBusy(label);
@@ -174,6 +210,7 @@ export function WalletClient() {
       const before = snapshot?.view.balance ?? 0n;
       try {
         const result = await fundWallet(await env(), session.address, 100n * UNIT);
+        noteLedger(result.ledger);
         say(`Sent 100 test lumens to the wallet (${result.hash.slice(0, 8)}).`);
         setFundLine({ text: 'Sent 100 test lumens.', hash: result.hash });
         // the balance is read again until it shows the lumens (a node can answer a moment late)
@@ -213,6 +250,7 @@ export function WalletClient() {
     dispatch({ type: 'confirm' });
     try {
       const done = await prepared.confirm();
+      noteLedger(done.ledger);
       preparedRef.current = undefined;
       dispatch({ type: 'confirmed', hash: done.hash, signatures: done.passkeySignatures });
       if (session) await refresh(session.address);
@@ -277,6 +315,7 @@ export function WalletClient() {
             </li>
             {snapshot !== undefined && (
               <>
+                <li role="status">{ledgerLine(snapshot.ledger, snapshot.consistent)}</li>
                 <li>State on Stack 1 (lumens in Blend's testnet pool): {snapshot.view.state}</li>
                 <li>Lumens: {lumens(snapshot.view.balance)}</li>
                 <li>Rules: {snapshot.rules}</li>
@@ -337,8 +376,13 @@ export function WalletClient() {
               {pay.message}
             </p>
           )}
-          <PoolPanel address={session.address} wallet={session.wallet} chain={chain} payer={throwaway} stack={stack} onStack={setStack} onChanged={onChanged} />
-          <PracticePanel address={session.address} stack={stack} />
+          <PoolPanel address={session.address} wallet={session.wallet} chain={chain} payer={throwaway} stack={stack} onStack={setStack} state={snapshot !== undefined && snapshot.pool.stack === stack ? snapshot.pool : undefined} reload={reloadPool} />
+          <PracticePanel
+            address={session.address}
+            stack={stack}
+            onFunded={() => void fundsCame()}
+            {...(snapshot !== undefined && snapshot.pool.stack === stack ? { wallet: { armed: snapshot.pool.rule !== undefined, hasSupplied: snapshot.pool.supplied.length > 0 } } : {})}
+          />
         </>
       )}
       <p>Deployer (public, holds nothing of value): {DEPLOYER_ADDRESS}</p>

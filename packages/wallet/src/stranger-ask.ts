@@ -113,3 +113,16 @@ export async function askNetworkAsStranger(env: PoolRead, wallet: string, status
     refusalOf: (error) => policyRefusal(error, policy),
   });
 }
+
+/** What an answer was given for: the rule, the alarm and the position at the time. An answer is current only while the status still reads the same. */
+export const askKey = (status: PoolStatus): string => `${status.stack}|${status.run ?? ''}|${status.armed?.rule ?? ''}|${status.alarm ?? ''}|${status.position?.value ?? ''}`;
+
+/** An answer with the state it was asked about and the ledger it was asked at. */
+export interface AskedAnswer extends StrangerAnswer {
+  key: string;
+  /** The ledger of the status the question was asked on, when that is known. */
+  ledger: number | undefined;
+}
+
+/** Whether an answer may be shown as the current one: only while the status still reads the same as when it was asked. Otherwise it is cleared. */
+export const answerIsCurrent = (answer: AskedAnswer | undefined, status: PoolStatus): boolean => answer !== undefined && answer.key === askKey(status);

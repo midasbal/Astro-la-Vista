@@ -564,25 +564,35 @@
   line-height: 1.05;
   text-wrap: balance;
 }
-/* the one key word of a heading, on a solid block drawn behind it (the script sets --mark-p from 0 to 1; without it the block is whole) */
+/*
+ * the one key word of a heading, on a solid band drawn behind it (the script sets --mark-p from 0 to 1; without it the band is whole).
+ * The band runs through the body of the letters: from a little above the x-height (0.60em in this font) to a little under the baseline
+ * (0.77em from the top of a line of height 1), so the ascenders of t, l and the descender of g pass beyond its edges. The text over the band
+ * is paper on --mark-bg, which passes AA (tokens.css); the parts that pass beyond are paper on the ground. A full stop ending the word is inside.
+ */
 .mark {
   position: relative;
   display: inline-block;
   isolation: isolate;
-  padding: 0 0.16em;
-  margin: 0 -0.1em 0 -0.16em; /* the word keeps its place in the line; the block reaches out of it on both sides */
+  white-space: nowrap;
+  padding: 0 0.15em;
+  margin: 0 -0.15em; /* the word keeps its place in the line; the band reaches out of it on both sides */
   line-height: 1;
 }
 .mark::before {
   content: '';
   position: absolute;
-  inset: 0.06em 0 -0.02em;
+  left: 0;
+  right: 0;
+  top: 0.105em;
+  bottom: 0.17em;
   z-index: -1;
   background: var(--mark-bg);
   transform-origin: left center;
   transform: scaleX(var(--mark-p, 1));
 }
-.mark-word {
+.mark-word,
+.mark-stop {
   color: var(--mark-ink);
 }
 .trust-figure {

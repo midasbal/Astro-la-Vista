@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ALARM_2_NOTE, ALARM_3_NOTE, ALARM_6_NOTE, STACK_LABELS, fmt, unservedRunText } from '@astro/chain';
-import { backstopDetails, backstopSentence, readLastExit, readPoolStatus } from '@astro/wallet';
+import { EXIT_DUST, backstopDetails, backstopSentence, readLastExit, readPoolStatus } from '@astro/wallet';
 import type { PoolStatus } from '@astro/wallet';
 import { explorerUrl, makeChain, poolRead, stackIds } from '../../../lib/client.ts';
 import type { StackId } from '../../../lib/client.ts';
-import { priceText } from '../../../lib/format.ts';
+import { ledgerLine, priceText } from '../../../lib/format.ts';
 import { StrangerAsk } from './StrangerAsk.tsx';
 import { PracticePanel } from '../../w/PracticePanel.tsx';
 import { StackSwitch } from '../../w/StackSwitch.tsx';
@@ -22,23 +22,30 @@ export function StatusClient({ address, initialStack, reaction }: { address: str
   const [status, setStatus] = useState<PoolStatus | undefined>();
   const [problem, setProblem] = useState('');
   const [reading, setReading] = useState(false);
+  // what the read is at, in one plain line, while the first read of a stack is made
+  const [stage, setStage] = useState('');
+  // only the newest read may write to the screen (a switch of stack, or Refresh pressed twice, makes an older one stale)
+  const newest = useRef(0);
   // the newest exit the policy recorded for this wallet, with the alarm it recorded (read apart, so the page does not wait for it)
   const [lastExit, setLastExit] = useState<string | undefined>();
 
   const load = useCallback(async () => {
+    const mine = ++newest.current;
     setReading(true);
+    setStage('Reading from the chain...');
     try {
       // the last good reading stays on screen while the next one is read, and after a failed one (with the failure said beside it)
       const read = poolRead(makeChain(), stack);
-      const found = await readPoolStatus(read, address);
+      const found = await readPoolStatus(read, address, { onStage: (line) => mine === newest.current && setStage(line) });
+      if (mine !== newest.current) return;
       setStatus(found);
       setProblem('');
       if (found.armed === undefined) setLastExit(undefined);
-      else void readLastExit(read, address, found.armed.armedLedger).then((exit) => setLastExit(exit?.text), () => undefined);
+      else void readLastExit(read, address, found.armed.armedLedger).then((exit) => mine === newest.current && setLastExit(exit?.text), () => undefined);
     } catch (error) {
-      setProblem(messageOf(error));
+      if (mine === newest.current) setProblem(messageOf(error));
     } finally {
-      setReading(false);
+      if (mine === newest.current) setReading(false);
     }
   }, [address, stack]);
 
@@ -47,6 +54,7 @@ export function StatusClient({ address, initialStack, reaction }: { address: str
   }, [load]);
 
   const choose = (id: StackId) => {
+    newest.current += 1;
     setStatus(undefined);
     setLastExit(undefined);
     setProblem('');
@@ -64,7 +72,8 @@ export function StatusClient({ address, initialStack, reaction }: { address: str
         Address: <code>{address}</code> (<a href={explorerUrl(address)} rel="noopener noreferrer" target="_blank">open in explorer</a>) <button disabled={reading && status === undefined} onClick={() => void load()}>Refresh</button>{' '}
         <span aria-hidden="true" className="refreshing">{reading && status !== undefined ? 'refreshing' : '\u00a0'}</span>
       </p>
-      {reading && status === undefined && <p role="status">Reading from the chain...</p>}
+      {reading && status === undefined && <p role="status">{stage}</p>}
+      {status !== undefined && <p role="status">{ledgerLine(status.ledger, status.consistent !== false)}</p>}
       {problem !== '' && (
         <p role="alert" className="alert">
           {problem}
@@ -89,12 +98,6 @@ export function StatusClient({ address, initialStack, reaction }: { address: str
           {alarm === 3 && <p>{ALARM_3_NOTE}</p>}
           {alarm === 6 && <p>{ALARM_6_NOTE}</p>}
           {lastExit !== undefined && <p>{lastExit}</p>}
-          {alarm !== undefined && alarm !== 3 && (
-            <details>
-              <summary>About alarm 3</summary>
-              <p>{ALARM_3_NOTE}</p>
-            </details>
-          )}
           <h3>Wallet</h3>
           <ul>
             <li>State: {status.wallet.state}</li>
@@ -109,7 +112,7 @@ export function StatusClient({ address, initialStack, reaction }: { address: str
             )}
           </ul>
           <h3>Position</h3>
-          {status.position === undefined ? (
+          {status.position === undefined || status.position.value < EXIT_DUST ? (
             <p>Nothing is supplied in {status.symbol}.</p>
           ) : (
             <ul>
@@ -185,7 +188,14 @@ export function StatusClient({ address, initialStack, reaction }: { address: str
           </p>
         </>
       )}
-      <PracticePanel address={address} stack={stack} {...(stack === 'stack1' && alarm !== undefined ? { alarm } : {})} onWatch={() => void load()} />
+      <PracticePanel
+        address={address}
+        stack={stack}
+        {...(stack === 'stack1' && alarm !== undefined ? { alarm } : {})}
+        {...(status !== undefined && status.wallet.exists ? { wallet: { armed: status.armed !== undefined, hasSupplied: status.position !== undefined && status.position.value >= EXIT_DUST } } : {})}
+        onWatch={() => void load()}
+        onFunded={() => void load()}
+      />
     </section>
   );
 }

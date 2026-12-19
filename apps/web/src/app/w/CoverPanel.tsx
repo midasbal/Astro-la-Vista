@@ -5,14 +5,14 @@ import { ALARM_2_NOTE, COVER_LIMITS, PRACTICE_LIMITS, coverTargetOf, judgePull, 
 import type { CoverFacts, Said } from '@astro/chain';
 import { appConfig } from '../../lib/config.ts';
 import { makeChain, stackOf, txUrl } from '../../lib/client.ts';
-import type { PracticePanelProps } from './PracticePanel.tsx';
+import { NextStep, type PracticePanelProps } from './PracticePanel.tsx';
 import { post } from './practiceCalls.ts';
 
 /**
  * The practice controls of Stack 2: pull the second cover (a visitor-made alarm 2 on the default run) and put it back. Every number shown
  * is read from the chain; the limits are the ones the routes and the service use (COVER_LIMITS).
  */
-export function CoverPanel({ address, stack, onWatch }: PracticePanelProps) {
+export function CoverPanel({ address, stack, onWatch, onFunded, wallet }: PracticePanelProps) {
   const cover2 = appConfig.practiceControls?.cover2;
   const [facts, setFacts] = useState<CoverFacts | undefined>();
   const [problem, setProblem] = useState('');
@@ -53,6 +53,7 @@ export function CoverPanel({ address, stack, onWatch }: PracticePanelProps) {
     setSaid({ ...answer, title });
     setBusy('');
     void read();
+    if (answer.ok && path.endsWith('/drip')) onFunded?.();
     // the alarm and the exit show the change a few ledgers later; the page looks again now and with the next reads
     watch.current?.();
   };
@@ -125,11 +126,7 @@ export function CoverPanel({ address, stack, onWatch }: PracticePanelProps) {
           {!said.ok && said.limit !== undefined && ` [limit: ${said.limit}]`}
         </p>
       )}
-      {address !== undefined && (
-        <p>
-          Arm your wallet on Stack 2 first, then pull the cover and watch the alarm and the exit on the <a href={`/s/${address}?stack=stack2`}>status page</a> of your wallet.
-        </p>
-      )}
+      {address !== undefined && <NextStep stackName="Stack 2" action="pull the cover" wallet={wallet} address={address} stack="stack2" onWatch={onWatch !== undefined} />}
     </section>
   );
 }

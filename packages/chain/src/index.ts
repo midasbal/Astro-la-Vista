@@ -14,6 +14,7 @@ export * from './cover.ts';
 export * from './reply.ts';
 export * from './scval.ts';
 export * from './chain.ts';
+export * from './readchain.ts';
 export * from './rent.ts';
 export * from './flowcost.ts';
 export * from './format.ts';

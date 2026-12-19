@@ -167,6 +167,20 @@ test('the exit rule is not found when none matches, and the walk stops once ever
   assert.equal(calls.filter((c) => c.fn === 'get_context_rule').length, 2);
 });
 
+test('rules far up the id range are read one id after another, in order, until the live rules are seen', async () => {
+  const live = new Map<number, unknown>([[0, { name: 'default' }], [19, { name: 'exit', context_type: ['CallContract', POOL], policies: [POLICY] }]]);
+  const { ctx, calls } = stub({
+    get_context_rules_count: live.size,
+    get_context_rule: (args: unknown[]) => {
+      const rule = live.get(args[0] as number);
+      if (rule === undefined) throw new SimulationError('no such rule');
+      return rule;
+    },
+  });
+  assert.equal(await findExitRule(ctx, WALLET, POOL, POLICY), 19);
+  assert.deepEqual(calls.filter((c) => c.fn === 'get_context_rule').map((c) => c.args[0]), Array.from({ length: 20 }, (_, i) => i));
+});
+
 test('withdrawable is exact in integers, also for very large pools', async () => {
   const big = { ...reserve, data: { ...reserve.data, b_supply: 2_000_000_000_000_000_000n, d_supply: 1_000_000_000_000_000_000n } };
   const { ctx } = stub({ get_reserve: big });

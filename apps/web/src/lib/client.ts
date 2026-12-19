@@ -1,13 +1,13 @@
 // What the wallet pages need, built from the generated public configuration: a chain connection and the stacks the pages read.
-import { Chain, DEPLOYER_ADDRESS, TESTNET_PASSPHRASE, readContextFor, selectStack, testnetNetwork } from '@astro/chain';
-import type { StackConfig } from '@astro/chain';
+import { ReadChain, DEPLOYER_ADDRESS, TESTNET_PASSPHRASE, readContextFor, selectStack, testnetNetwork } from '@astro/chain';
+import type { Chain, StackConfig } from '@astro/chain';
 import type { PoolRead } from '@astro/wallet';
 import { appConfig } from './config.ts';
 
 /** Throws unless the generated configuration is for the network this code is written for. */
-export function makeChain(): Chain {
+export function makeChain(): ReadChain {
   if (appConfig.network.passphrase !== TESTNET_PASSPHRASE) throw new Error('This build is not configured for the test network.');
-  return new Chain(testnetNetwork(appConfig.network.rpcs));
+  return new ReadChain(testnetNetwork(appConfig.network.rpcs));
 }
 
 /** Every stack of this build. */

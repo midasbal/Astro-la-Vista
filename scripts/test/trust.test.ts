@@ -229,7 +229,10 @@ test('the driver writes through the CSSOM only, and does not start with reduced 
 /** The served markup of the section, as Trust.tsx writes it, for the record's trust data. */
 function served(t: NonNullable<typeof trust>): string {
   const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/'/g, '&#x27;');
-  const marked = (h: typeof t.headingParts): string => `${esc(h.before)}<span class="mark" data-trust-mark=""><span class="mark-word">${esc(h.mark)}</span></span>${esc(h.after)}`;
+  const marked = (h: typeof t.headingParts): string => {
+    const end = /^[.,;:!?]+/.exec(h.after)?.[0] ?? '';
+    return `${esc(h.before)}<span class="mark" data-trust-mark=""><span class="mark-word">${esc(h.mark)}</span>${end === '' ? '' : `<span class="mark-stop">${end}</span>`}</span>${esc(h.after.slice(end.length))}`;
+  };
   const part = (id: string, label: string, value: string, tag: number): string => `<div class="trust-part" data-part="${id}" data-trust-part=""><dt>${label}</dt><dd>${value}</dd><b class="trust-tag" data-trust-tag="${tag}" data-side="left" aria-hidden="true">${indexText(tag)}</b></div>`;
   const notes = t.notes
     .map((n, i) => `<div class="trust-note" data-trust-note="" data-note="${n.id}" data-side="${NOTE_PLACE[n.id].side}" data-rank="${i}"><div class="trust-text"><div class="trust-head"><span class="trust-index" data-trust-index="" aria-hidden="true">${indexText(i)}</span><span class="trust-line" aria-hidden="true"><i class="trust-rule" data-trust-rule=""></i><b class="trust-dot" data-trust-dot=""></b></span><h3 data-trust-title="">${esc(n.title)}</h3></div><p data-trust-body="">${esc(n.text)}</p></div></div>`)
@@ -266,4 +269,28 @@ test('the section is not made up: without an armed wallet and a bot exit in the 
   assert.equal(buildTrust({ ...replay, wallets: replay.wallets.filter((w) => w.role !== 'armed') }), undefined);
   assert.equal(buildTrust({ ...replay, steps: replay.steps.filter((s) => s.id !== 'arm-w' && s.id !== 'arm-w2') }), undefined);
   assert.equal(TRUST_WORDS.checkLink, trust.still.link.text);
+});
+
+test('the colour band of a heading is drawn from nothing to whole, fast at first and slowly at the end, and is whole at 60 percent of the heading\'s progress', () => {
+  assert.equal(markState(0), 0);
+  assert.equal(markState(0.6), 1);
+  assert.equal(markState(1), 1);
+  let last = 0;
+  for (let p = 0; p <= 0.6; p += 0.01) {
+    assert.ok(markState(p) >= last, 'never goes back as the heading comes in');
+    last = markState(p);
+  }
+  // a stroke: a third of the way in, well over a third is drawn; the last tenth of the stroke draws very little
+  assert.ok(markState(0.2) > 0.6);
+  assert.ok(markState(0.6) - markState(0.54) < 0.01);
+});
+
+test('a heading\'s full stop is inside its colour band, not left outside it', () => {
+  // the component is a .tsx file, which this runner does not load: its source is read for the one rule that matters
+  const source = read('../../apps/web/src/components/Trust.tsx');
+  assert.match(source, /const end = \/\^\[\.,;:!\?\]\+\/\.exec\(parts\.after\)/);
+  assert.match(source, /<span className="mark-word">\{parts\.mark\}<\/span>\s*\{end !== '' && <span className="mark-stop">\{end\}<\/span>\}\s*<\/span>/);
+  assert.match(source, /\{parts\.after\.slice\(end\.length\)\}/);
+  assert.equal(trust.headingParts.after, '.', 'the first heading ends in a full stop, which is the one that goes inside');
+  assert.equal(trust.still.headingParts.after, ' trusting');
 });

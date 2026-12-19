@@ -8,10 +8,11 @@
 //  - Every signing flow is two taps: a `prepare*` function simulates and checks the fee against its ceiling and returns a `PreparedCall`;
 //    only its `confirm()` signs. No ceiling is passed in from outside: a flow has the ceiling the library gives it.
 //  - Rule 0 is never removed here. Alarms, anchors, prices and verdicts are read from the policy; nothing is worked out again.
-import { EXIT_MARGIN, KNOWN, exitCauseText, readExits, SimulationError, UserError, POLICY_ERRORS, REQ, addr, alarmOf, alarmText, armedOf, assetOf, assertOwn, backstopCheck, describeVerdict, fmt, i128, positionOf, positions, readContextFor, readWallet, request, requireOwn, standardRestore, statusOf, submitArgs, tokenBalance, u32, verdictOf, findExitRule, findExitRuleAmong, runOfPool, servedPools, stackForPool } from '@astro/chain';
-import type { BackstopCheck, Chain, StackConfig, StatusView, TxSource, WalletView } from '@astro/chain';
+import { EXIT_MARGIN, KNOWN, exitCauseText, inScope, readExits, readSnapshot, reserveStats, SimulationError, UserError, POLICY_ERRORS, REQ, addr, alarmOf, alarmText, armedOf, assetOf, assertOwn, backstopCheck, describeVerdict, fmt, i128, positionOf, positions, readContextFor, request, requireOwn, standardRestore, statusOf, submitArgs, tokenBalance, u32, verdictOf, findExitRule, findExitRuleFast, findExitRuleAmongFast, positionOfFast, runOfPool, servedPools, stackForPool } from '@astro/chain';
+import type { BackstopCheck, Chain, StackConfig, StatusView, TxSource, WalletState, WalletView } from '@astro/chain';
 import { DEPLOYER_ADDRESS } from '@astro/chain';
 import type { PreparedCall, SmartWallet } from './smart-wallet.ts';
+import { RATE_SCALE } from '@astro/chain';
 
 /** The most reserves the policy watches the share rate of (its `MAX_GUARDED`). */
 export const MAX_GUARDED = 4;
@@ -260,17 +261,69 @@ export interface RuleFound {
 export async function readRule(env: PoolRead, wallet: string): Promise<RuleFound | undefined> {
   const { pool, policy } = partsOf(env.stack);
   const ctx = readCtx(env);
-  const rule = await findExitRule(ctx, wallet, pool, policy);
+  const rule = await findExitRuleFast(ctx, wallet, pool, policy);
   if (rule === undefined) return undefined;
-  const armed = await armedOf(ctx, wallet, rule);
-  const alarm = await alarmOf(ctx, wallet, rule);
+  const [armed, alarm] = await Promise.all([armedOf(ctx, wallet, rule), alarmOf(ctx, wallet, rule)]);
   return { rule, level: armed.level, alarm, alarmText: alarmText(alarm), guarded: armed.guarded };
+}
+
+// ---- what /w shows for one wallet on one stack, read as one snapshot
+
+/** What the wallet has supplied in one reserve of the pool, in underlying. */
+export interface SuppliedPosition {
+  symbol: string;
+  value: bigint;
+}
+
+export interface PoolState {
+  stack: StackConfig['id'];
+  /** The pool's assets with what the wallet holds of each. */
+  held: HeldAsset[];
+  rule: RuleFound | undefined;
+  /** Positions of a size that can be taken out (at or over the dust line), in the pool's reserve order. */
+  supplied: SuppliedPosition[];
+  /** Symbols with a position under the dust line: it exists, and it is not worth a prompt. Said as "nothing" on the page. */
+  dust: string[];
+  /** The ledger the reads were made at, and whether they all were (the page says it either way). */
+  ledger?: number;
+  consistent: boolean;
+}
+
+/** The positions of a wallet in every reserve of the pool, with what each is worth. One read of the positions and one of each reserve, all at once. */
+export async function suppliedPositions(env: PoolRead, wallet: string): Promise<{ supplied: SuppliedPosition[]; dust: string[] }> {
+  const { pool } = partsOf(env.stack);
+  const ctx = readCtx(env);
+  const reserves = [...env.stack.reserves].sort((a, b) => a.index - b.index);
+  const [held, stats] = await Promise.all([positions(env.chain, viewerOf(env), pool, wallet), Promise.all(reserves.map((reserve) => reserveStats(ctx, pool, reserve.asset)))]);
+  const supplied: SuppliedPosition[] = [];
+  const dust: string[] = [];
+  reserves.forEach((reserve, i) => {
+    const b = held.supply.get(reserve.index) ?? 0n;
+    if (b <= 0n) return;
+    const value = (b * (stats[i] as { bRate: bigint }).bRate) / RATE_SCALE;
+    const symbol = symbolOf(env.stack, reserve.asset);
+    if (value >= EXIT_DUST) supplied.push({ symbol, value });
+    else dust.push(symbol);
+  });
+  return { supplied, dust };
+}
+
+/** The reads of `readPoolState`, made together and not judged: for a caller that makes them inside a snapshot of its own. */
+export async function loadPoolState(env: PoolRead, wallet: string): Promise<Omit<PoolState, 'ledger' | 'consistent'>> {
+  const [held, rule, inside] = await Promise.all([heldAssets(env, wallet), readRule(env, wallet), suppliedPositions(env, wallet)]);
+  return { stack: env.stack.id, held, rule, supplied: inside.supplied, dust: inside.dust };
+}
+
+/** Everything the pool panel of /w shows for a wallet on one stack, read together as one snapshot (all reads at one ledger; read again when they were not). */
+export async function readPoolState(env: PoolRead, wallet: string): Promise<PoolState> {
+  const snap = await readSnapshot(env.chain, (chain) => loadPoolState({ ...env, chain }, wallet));
+  return { ...snap.value, ...(snap.ledger !== undefined ? { ledger: snap.ledger } : {}), consistent: snap.consistent };
 }
 
 // ---- re-arm and disarm
 
 /** The first tap of a re-arm: the current rule is found, the alarm must be quiet, the guarded reserves are observed, and `rearm` is simulated. One prompt. */
-export async function prepareRearm(env: PoolEnv, wallet: SmartWallet, level: number | undefined, options: PrepareOptions = {}): Promise<PreparedArming & { oldRule: number }> {
+export async function prepareRearm(env: PoolEnv, wallet: SmartWallet, level: number | undefined, options: PrepareOptions & { symbol?: string } = {}): Promise<PreparedArming & { oldRule: number }> {
   const { pool, policy, helper } = partsOf(env.stack);
   const progress = options.progress ?? (() => undefined);
   const ctx = readCtx(env);
@@ -278,7 +331,8 @@ export async function prepareRearm(env: PoolEnv, wallet: SmartWallet, level: num
   if (oldRule === undefined) throw new UserError('This wallet has no exit rule on this pool. Supply and arm first.');
   if (oldRule <= 0) throw new UserError('Rule 0 is how you sign for this wallet. It cannot be replaced from here.');
   const armed = await armedOf(ctx, wallet.address, oldRule);
-  const asset = armed.guarded[0];
+  // the asset the new rule names: the one just supplied when the caller says so (Supply more), else the one the old rule named first
+  const asset = options.symbol === undefined ? armed.guarded[0] : reserveAsset(env, options.symbol).asset;
   if (asset === undefined) throw new UserError('The exit rule names no supplied asset.');
   const chosen = level ?? armed.level;
   if (!LEVELS.some((entry) => entry.id === chosen)) throw new UserError('Choose Standard or Cautious.');
@@ -310,6 +364,60 @@ export async function prepareRemoval(env: PoolEnv, wallet: SmartWallet, rule: nu
   if (!Number.isInteger(rule) || rule <= 0) throw new UserError('Rule 0 is how you sign for this wallet. It cannot be removed from here.');
   const { policy } = partsOf(env.stack);
   return prepared(policy, () => wallet.prepareCall(env.payer, wallet.address, 'remove_context_rule', [u32(rule)], 0, true, { label: 'disarm', flow: 'basic', allowRestore: standardRestore([wallet.address, policy]) }));
+}
+
+// ---- supply more under an exit rule that is already armed
+
+/**
+ * Whether "Supply more" is offered, from what the page read. It needs an exit rule (without one, Supply and arm does both), a quiet alarm
+ * (money supplied while an alarm is on could be taken straight back out by anyone, and the rule cannot be replaced while an alarm is on) and
+ * something in the wallet that the pool takes.
+ */
+export function supplyMoreOffer(input: { rule: RuleFound | undefined | null; held: readonly HeldAsset[] }): { offered: true } | { offered: false; reason: string } {
+  if (input.rule === undefined || input.rule === null) return { offered: false, reason: 'There is no exit rule here yet: use Supply and arm.' };
+  if (input.rule.alarm !== 0) return { offered: false, reason: `Supplying is not offered while an alarm is on (alarm ${input.rule.alarm}): anyone could take it straight back out, and the exit rule cannot be replaced while an alarm is on. Wait for it to clear, or Disarm and start again.` };
+  if (!input.held.some((a) => a.balance > 0n)) return { offered: false, reason: 'The wallet holds nothing this pool takes, so there is nothing to supply.' };
+  return { offered: true };
+}
+
+/**
+ * The one line that says why Supply more is two prompts, and what is recorded when. The exit rule records its price limits, the reserves whose
+ * share rate it watches and the cover it compares with once, when it is armed, and never changes them (contracts/exit-policy `Armed`, set only by
+ * `install`). Money supplied under an old rule would be watched against old prices and an old list of reserves, so it is re-armed after.
+ */
+export const SUPPLY_MORE_TEXT =
+  'Supplying more takes two passkey prompts: one to supply, and one to re-arm. The exit rule takes its price limits and its list of watched reserves when it is armed and never changes them, so after more money goes in the rule is replaced by a new one taken from today\'s prices. Your money is watched by the old rule in between.';
+
+export interface SupplyPlan {
+  asset: string;
+  symbol: string;
+  amount: bigint;
+}
+
+/** The checks of a supply that need no transaction. Refuses in plain words. */
+export async function planSupply(env: PoolRead, wallet: string, symbol: string, amount: bigint): Promise<SupplyPlan> {
+  if (amount <= 0n) throw new UserError('The amount to supply must be more than 0.');
+  const { asset } = reserveAsset(env, symbol);
+  const held = await tokenBalance(env.chain, viewerOf(env), asset, wallet);
+  if (held < amount) throw new UserError(`The wallet holds ${fmt(held, 4)} ${symbol} and cannot supply ${fmt(amount, 4)}.`);
+  const rule = await readRule(env, wallet);
+  const offer = supplyMoreOffer({ rule, held: [{ symbol, asset, balance: held }] });
+  if (!offer.offered) throw new UserError(offer.reason);
+  return { asset, symbol, amount };
+}
+
+/** The first tap of supplying more: the wallet supplies to the pool itself, signed by its rule 0 (one prompt). The re-arm that follows is `prepareRearm` with `symbol`. */
+export async function prepareSupply(env: PoolEnv, wallet: SmartWallet, symbol: string, amount: bigint): Promise<{ plan: SupplyPlan; prepared: PreparedCall }> {
+  const { pool, policy } = partsOf(env.stack);
+  const plan = await planSupply(env, wallet.address, symbol, amount);
+  const call = await prepared(policy, () =>
+    wallet.prepareCall(env.payer, pool, 'submit', submitArgs(wallet.address, [request(REQ.supply, plan.asset, plan.amount)]), 0, true, {
+      label: 'supply',
+      flow: 'basic',
+      allowRestore: standardRestore([policy, wallet.address]),
+    }),
+  );
+  return { plan, prepared: call };
 }
 
 // ---- owner withdraw
@@ -471,6 +579,9 @@ export interface PoolStatus {
   run?: number;
   /** Stack 2: the wallet is armed on this run, which the bot does not serve. */
   unservedRun?: number;
+  /** The ledger every read of this status was made at (the newest, when they were not all one), and whether they were all one. */
+  ledger?: number;
+  consistent?: boolean;
 }
 
 /** The asset a status page looks at when the wallet is not armed: the stack's own quote asset. */
@@ -481,45 +592,73 @@ export function defaultSymbol(stack: StackConfig): string {
   return symbolOf(stack, first.asset);
 }
 
+export interface StatusOptions {
+  /** Told in one plain line what is being read, as the read goes on. */
+  onStage?: (line: string) => void;
+}
+
 /**
  * Everything the public status page shows for a wallet on one stack, every number read from the policy, the pool or the backstop: the
  * wallet's state, the alarm and its reason, the position and what can really be withdrawn now, the watched assets with anchor, price and
  * limits, the backstop against the warning line, and the policy's verdict for a stranger's exit of the whole withdrawable amount.
+ *
+ * Everything is read as one snapshot: the reads that do not depend on each other are made together, and the whole set is made again when its
+ * reads were not all at one ledger (so a balance from before the bot's exit never stands next to a position from after it). `ledger` says where.
  */
-export async function readPoolStatus(env: PoolRead, wallet: string): Promise<PoolStatus> {
+export async function readPoolStatus(env: PoolRead, wallet: string, options: StatusOptions = {}): Promise<PoolStatus> {
+  const snap = await readSnapshot(env.chain, (chain) => readPoolStatusOnce({ ...env, chain }, wallet, options.onStage ?? (() => undefined)));
+  return { ...snap.value, ...(snap.ledger !== undefined ? { ledger: snap.ledger } : {}), consistent: snap.consistent };
+}
+
+async function readPoolStatusOnce(env: PoolRead, wallet: string, stage: (line: string) => void): Promise<PoolStatus> {
   const policy = partsOf(env.stack).policy;
+  stage('Looking for the wallet...');
   // anyone can put a contract of their own at an address: only our wallet code is read as a wallet (nothing is said for a plain address)
-  const code = await env.chain.wasmHashOf(wallet).catch(() => undefined);
+  const [code, exists] = await Promise.all([env.chain.wasmHashOf(wallet).catch(() => undefined), env.chain.contractExists(wallet)]);
   if (code !== undefined && code !== KNOWN.accountWasmHash) throw new UserError('The contract at this address is not our wallet code, so there is nothing to show.');
-  const exists = await env.chain.contractExists(wallet);
   // the wallet's exit rule is looked for on every served run of the stack (the default run first): the page shows the run the wallet really is on
-  const found = exists ? await findExitRuleAmong(readCtx(env), wallet, servedPools(env.stack), policy) : undefined;
+  stage('Looking for its exit rule...');
+  const found = exists ? await findExitRuleAmongFast(readCtx(env), wallet, servedPools(env.stack), policy) : undefined;
   let elsewhere: number | undefined;
   if (found === undefined && exists) {
     // a rule on a run the bot does not serve is said as that, not as "not armed"
     const others = (env.stack.runs ?? []).filter((r) => !r.served);
-    const other = await findExitRuleAmong(readCtx(env), wallet, others.map((r) => r.pool), policy);
+    const other = await findExitRuleAmongFast(readCtx(env), wallet, others.map((r) => r.pool), policy);
     elsewhere = other === undefined ? undefined : runOfPool(env.stack, other.pool);
   }
   if (found !== undefined && found.pool !== env.stack.pool) env = { ...env, stack: stackForPool(env.stack, found.pool) as StackConfig };
   const { pool } = partsOf(env.stack);
   const ctx = readCtx(env);
   const rule = found?.rule;
+  const note = priceNote(env.stack);
+  const backstopRead = backstopCheck({ chain: env.chain, viewer: viewerOf(env), backstop: env.stack.backstop, own: ctx.own }, pool);
+  if (!exists) {
+    const asset = reserveAsset(env, defaultSymbol(env.stack)).asset;
+    const view: WalletView = { address: wallet, exists: false, balance: 0n, supply: 0n, state: 'no-wallet' };
+    return { stack: env.stack.id, symbol: symbolOf(env.stack, asset), asset, wallet: view, watched: [], backstop: await backstopRead, ...(env.stack.run !== undefined && env.stack.runs !== undefined ? { run: env.stack.run } : {}), ...(note !== undefined ? { priceNote: note } : {}) };
+  }
+  stage(rule === undefined ? 'Reading the position and the backstop...' : 'Reading the alarm, the position and the prices...');
   const armed = rule === undefined ? undefined : await armedOf(ctx, wallet, rule);
   const asset = armed?.guarded[0] ?? reserveAsset(env, defaultSymbol(env.stack)).asset;
+  inScope(ctx, pool, 'The pool');
+  inScope(ctx, asset, 'The asset');
   const symbol = symbolOf(env.stack, asset);
-  const view = await readWallet(ctx, wallet, { pool, asset });
-  const backstop = await backstopCheck({ chain: env.chain, viewer: viewerOf(env), backstop: env.stack.backstop, own: ctx.own }, pool);
-  const note = priceNote(env.stack);
+  const [balance, own, backstop, status] = await Promise.all([
+    tokenBalance(env.chain, viewerOf(env), asset, wallet),
+    positionOfFast(ctx, pool, wallet, asset),
+    backstopRead,
+    rule === undefined ? Promise.resolve(undefined) : statusOf(ctx, wallet, rule),
+  ]);
+  const supply = own.value;
+  const alarm = status?.reason;
+  const state: WalletState = rule !== undefined ? ((alarm ?? 0) === 0 ? 'armed' : 'alarm') : supply > 0n ? 'supplied' : balance > 0n ? 'funded' : 'created';
+  const view: WalletView = { address: wallet, exists: true, balance, supply, ...(rule !== undefined ? { rule } : {}), ...(alarm !== undefined ? { alarm } : {}), state };
   const out: PoolStatus = { stack: env.stack.id, symbol, asset, wallet: view, watched: [], backstop, ...(env.stack.run !== undefined && env.stack.runs !== undefined ? { run: env.stack.run } : {}), ...(elsewhere !== undefined ? { unservedRun: elsewhere } : {}), ...(note !== undefined ? { priceNote: note } : {}) };
-  if (!view.exists) return out;
-  const { value, stats } = await positionOf(ctx, pool, wallet, asset);
-  if (value > 0n) {
-    const canWithdraw = ownerMax(value, stats.withdrawable);
-    out.position = { value, withdrawable: stats.withdrawable, canWithdraw, partial: canWithdraw < value };
+  if (own.value > 0n) {
+    const canWithdraw = ownerMax(own.value, own.stats.withdrawable);
+    out.position = { value: own.value, withdrawable: own.stats.withdrawable, canWithdraw, partial: canWithdraw < own.value };
   }
-  if (rule === undefined || armed === undefined) return out;
-  const status = await statusOf(ctx, wallet, rule);
+  if (rule === undefined || armed === undefined || status === undefined) return out;
   out.armed = { rule, level: armed.level, levelName: LEVELS.find((l) => l.id === armed.level)?.name ?? `level ${armed.level}`, armedLedger: armed.armed_ledger, guarded: armed.guarded, decimals: armed.pool_decimals };
   out.alarm = status.reason;
   out.alarmText = alarmText(status.reason);
@@ -536,8 +675,8 @@ export async function readPoolStatus(env: PoolRead, wallet: string): Promise<Poo
   // a stranger's exit of what can really be withdrawn: the verdict is the policy's, and 0 is never a promise
   const ask = out.position?.canWithdraw ?? 0n;
   if (ask > 0n) {
-    const code = await verdictOf(ctx, wallet, rule, pool, [request(REQ.withdraw, asset, ask)]);
-    out.verdict = { code, text: describeVerdict(code) };
+    const verdict = await verdictOf(ctx, wallet, rule, pool, [request(REQ.withdraw, asset, ask)]);
+    out.verdict = { code: verdict, text: describeVerdict(verdict) };
   }
   return out;
 }

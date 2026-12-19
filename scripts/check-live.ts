@@ -26,7 +26,7 @@
 // said (code and message). A line that starts WARN passed. Under GitHub Actions a warning is also written as a workflow annotation.
 // Usage: node scripts/check-live.ts      Environment: STELLAR_RPC_URLS (comma separated, first is primary) or STELLAR_RPC_URL; default the public testnet endpoint
 import { Asset, Networks } from '@stellar/stellar-sdk';
-import { HEALTH_LIMITS, READER_ADDRESS, probeFlows, judgeVisitorPath, judgeRescuePath, UNIT, describeError, isTransportFailure, readTwice, judgeCover, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, readFollowing, addr, positionOf, readContextFor, readCoverFacts, coverTargetOf, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
+import { HEALTH_LIMITS, READER_ADDRESS, alarmOf, explainAlarm, probeFlows, readMoveFacts, judgeVisitorPath, judgeRescuePath, UNIT, describeError, isTransportFailure, readTwice, judgeCover, judgeDeployer, judgeKeeper, judgeLiveness, judgeMarket, readFollowing, addr, positionOf, readContextFor, readCoverFacts, coverTargetOf, readDeployerFacts, readKeeperReadings, readLiveness, readMarketPrices, rpcUrlsFrom, runOfPool, servedPools, u32 } from '@astro/chain';
 import type { Check, ProbeTarget, StackConfig } from '@astro/chain';
 import { DEFAULT_LIMITS, DirectChain, mapLimit, scanArmed, withRetry } from '@astro/sender';
 import type { WalletRef } from '@astro/sender';
@@ -166,7 +166,33 @@ export async function checkVisitorPath(ctx: Context): Promise<Check> {
     });
   }
   const readings = await probeFlows(ctx.chain, targets);
-  return judgeVisitorPath(readings, await ctx.chain.rentStatus(0));
+  return judgeVisitorPath(readings, await ctx.chain.rentStatus(0), await explainRefusals(ctx, readings));
+}
+
+/**
+ * For every stack where arming was refused because an alarm is on (policy error 10), what the chain says explains an alarm there: a visitor's
+ * move of the practice price (Stack 1), a pulled second cover (Stack 2), or an alarm on our own check wallet on that pool. Reads only, and only
+ * for a stack that was refused. A stack where nothing explains it is left out, so its refusal stays a failure.
+ */
+export async function explainRefusals(ctx: Context, readings: readonly { where: string; alarmRefused?: boolean }[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  for (const stack of ctx.stacks) {
+    const where = stack.id === 'stack1' ? 'Stack 1' : 'Stack 2';
+    if (!readings.some((r) => r.where === where && r.alarmRefused === true)) continue;
+    let priceMoved = false;
+    let coverPulled = false;
+    let checkAlarm: number | undefined;
+    const controls = ctx.manifest.practiceControls;
+    if (stack.id === 'stack1' && controls?.jumper !== undefined) priceMoved = (await readMoveFacts(ctx.chain, stack, controls.jumper).catch(() => undefined))?.moved === true;
+    const cover2 = controls?.cover2;
+    const target = stack.id === 'stack2' && cover2 !== undefined ? coverTargetOf(stack, cover2) : undefined;
+    if (target !== undefined) coverPulled = ((await readCoverFacts(ctx.chain, target, { pulls: false }).catch(() => undefined))?.queued ?? 0n) > 0n;
+    const view = ctx.views.find((v) => v.pool === stack.pool);
+    if (view?.checkWallet !== undefined && stack.policy !== undefined) checkAlarm = await alarmOf(readContextFor(ctx.chain, stack, READER_ADDRESS), view.checkWallet.account, view.checkWallet.rule).catch(() => undefined);
+    const reason = explainAlarm({ priceMoved, coverPulled, checkAlarm });
+    if (reason !== undefined) out[where] = reason;
+  }
+  return out;
 }
 
 /** Check 8: the rescue path. Pure arithmetic over the storage price, the bot's budget as set by default, and the paying accounts' balances when they are listed. Sends nothing. */

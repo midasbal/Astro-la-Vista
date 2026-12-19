@@ -33,8 +33,14 @@ export function windowProgress(top: number, viewHeight: number, height: number):
   return clamp01((start - top) / (start - end));
 }
 
-/** How far the colour block behind a heading's key word is drawn, from the heading's own progress. */
-export const markState = (p: number): number => phase(p, 0.1, 0.7);
+/**
+ * How far the colour band behind a heading's key word is drawn, from the heading's own progress: it starts the moment the heading begins to come in
+ * (before anything else of the section moves) and is drawn fast at first and slowly to its end, like a stroke, whole at 60 percent.
+ */
+export const markState = (p: number): number => {
+  const t = clamp01(p / 0.6);
+  return 1 - (1 - t) ** 3;
+};
 
 export interface FigureState {
   /** the card's parts, top to bottom */

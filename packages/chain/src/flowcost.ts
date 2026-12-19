@@ -5,7 +5,7 @@
 // storage price (`capFor`, `rent.ts`). Notes/46 explains why: the arming fee tripled in six days because the network's rent price rose,
 // and nothing we ran noticed until a visitor would have.
 import { Operation } from '@stellar/stellar-sdk';
-import { FEE_CEILING, capFor } from './chain.ts';
+import { FEE_CEILING, SimulationError, capFor } from './chain.ts';
 import type { Chain, Flow } from './chain.ts';
 import type { Check } from './health.ts';
 import { RESCUE_HARD_MAX, againstReference } from './rent.ts';
@@ -46,7 +46,12 @@ export interface FlowReading {
   error?: string;
   /** Whether a brand new wallet pays more than the probe (the first supply and arm). */
   newWalletExtra?: boolean;
+  /** The simulation failed because the exit policy itself refused with its error 10, `AlarmOn` ("Some alarm is already true, so the wallet cannot be armed"). */
+  alarmRefused?: boolean;
 }
+
+/** The exit policy's error number for arming while an alarm is on (`Error::AlarmOn` in contracts/exit-policy/src/types.rs; a test holds this equal). */
+export const POLICY_ALARM_ON = 10;
 
 const lumens = (stroops: number): string => (stroops / 1e7).toFixed(2);
 
@@ -68,13 +73,20 @@ export interface ProbeTarget {
 }
 
 /** Simulates one call and returns the fee the site would show, or the words of its failure. */
-async function simulateFee(chain: Chain, contract: string, fn: string, args: ReturnType<typeof addr>[]): Promise<{ fee: number } | { error: string }> {
+async function simulateFee(chain: Chain, contract: string, fn: string, args: ReturnType<typeof addr>[], policy?: string): Promise<{ fee: number } | { error: string; alarmRefused?: boolean }> {
   try {
     const sim = await chain.simulateDirect(Operation.invokeContractFunction({ contract, function: fn, args }));
     return { fee: Number(sim.minResourceFee) + PROBE_INCLUSION_BID };
   } catch (error) {
-    return { error: shortError(error) };
+    return { error: shortError(error), ...(refusedForAlarm(error, policy) ? { alarmRefused: true } : {}) };
   }
+}
+
+/** Whether a failed simulation is the exit policy's own refusal to arm while an alarm is on: the error raised first, by the policy, with code 10. Any other failure is not. */
+export function refusedForAlarm(error: unknown, policy: string | undefined): boolean {
+  if (policy === undefined || !(error instanceof SimulationError)) return false;
+  const first = error.firstError();
+  return first !== undefined && first.contract === policy && first.code === POLICY_ALARM_ON;
 }
 
 /** Simulates the main visitor flows for each target. Sends nothing. */
@@ -89,7 +101,7 @@ export async function probeFlows(chain: Chain, targets: readonly ProbeTarget[]):
       out.push({ flow: 'supply and arm', where, ceiling: 'arming', error: `the stack record has no ${target.symbol} reserve or no helper` });
       continue;
     }
-    const arm = await simulateFee(chain, helper, 'supply_and_arm', [addr(target.wallet), addr(stack.pool), addr(asset), i128(target.amount), addr(stack.policy), u32(0)]);
+    const arm = await simulateFee(chain, helper, 'supply_and_arm', [addr(target.wallet), addr(stack.pool), addr(asset), i128(target.amount), addr(stack.policy), u32(0)], stack.policy);
     out.push({ flow: 'supply and arm', where, ceiling: 'arming', newWalletExtra: true, ...arm });
     const observe = await simulateFee(chain, stack.observer, 'observe', [addr(stack.pool), addr(asset)]);
     out.push({ flow: 'observation', where, ceiling: 'observation', ...observe });
@@ -102,15 +114,22 @@ export async function probeFlows(chain: Chain, targets: readonly ProbeTarget[]):
 }
 
 /** The check "visitor path", pure. `rent` is the network's storage price, or undefined when it could not be read. */
-export function judgeVisitorPath(readings: readonly FlowReading[], rent: RentStatus | undefined): Check {
+export function judgeVisitorPath(readings: readonly FlowReading[], rent: RentStatus | undefined, explained: Readonly<Record<string, string>> = {}): Check {
   const name = 'visitor path';
   if (readings.length === 0) return { name, ok: false, reason: 'no probe wallet is recorded, so the main actions were not tried (scripts/setup-probe-wallet.ts records one)' };
   const scale = rent?.scale ?? 1;
   const problems: string[] = [];
   const near: string[] = [];
   const lines: string[] = [];
+  const skipped: string[] = [];
   for (const reading of readings) {
     const label = `${reading.flow} on ${reading.where}`;
+    // arming is refused on purpose while an alarm is on (error 10). When something known explains an alarm (a visitor moved the practice price, the second cover is pulled,
+    // an alarm on our own check wallet) the flow is skipped, with the reason; with nothing to explain it, the refusal is a failure like any other
+    if (reading.fee === undefined && reading.alarmRefused === true && explained[reading.where] !== undefined) {
+      skipped.push(`${label} skipped: the policy refuses to arm while an alarm is on (error 10), and ${explained[reading.where]}`);
+      continue;
+    }
     if (reading.fee === undefined) {
       problems.push(`${label} does not simulate: ${reading.error ?? 'no reason given'}`);
       continue;
@@ -133,7 +152,8 @@ export function judgeVisitorPath(readings: readonly FlowReading[], rent: RentSta
   }
   if (problems.length > 0) return { name, ok: false, reason: [...problems, ...lines].join('; ') };
   const reason = [...lines, storage].filter((part) => part !== '').join('; ');
-  if (near.length > 0) return { name, ok: true, warn: true, reason: `${near.join('; ')}; ${reason}` };
+  const notes = [...skipped, ...near];
+  if (notes.length > 0) return { name, ok: true, warn: true, reason: `${notes.join('; ')}; ${reason}` };
   return { name, ok: true, reason };
 }
 
@@ -240,4 +260,13 @@ export function judgeRescuePath(facts: RescueFacts): Check {
   if (problems.length > 0) return { name, ok: false, reason: [...problems, ...lines].join('; ') };
   if (near.length > 0) return { name, ok: true, warn: true, reason: [...near, ...lines].join('; ') };
   return { name, ok: true, reason: lines.join('; ') };
+}
+
+/** What explains an alarm that makes arming refuse, from what the chain says, or undefined when nothing known does (then a refusal to arm is a real failure). Pure. */
+export function explainAlarm(facts: { priceMoved: boolean; coverPulled: boolean; checkAlarm: number | undefined }): string | undefined {
+  const parts: string[] = [];
+  if (facts.priceMoved) parts.push('a visitor has moved the practice price');
+  if (facts.coverPulled) parts.push('a visitor has pulled the second cover');
+  if (facts.checkAlarm !== undefined && facts.checkAlarm !== 0) parts.push(`alarm ${facts.checkAlarm} is on for our own check wallet on this pool`);
+  return parts.length === 0 ? undefined : `${parts.join(' and ')}, which puts every wallet armed there in alarm; the check tries again at its next run`;
 }

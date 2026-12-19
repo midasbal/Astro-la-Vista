@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
-import { StrangerWallet, STRANGER_TEXT, askNetworkAsStranger, noAnswer } from '@astro/wallet';
-import type { PoolStatus, StrangerAnswer } from '@astro/wallet';
+import { useEffect, useState } from 'react';
+import { StrangerWallet, STRANGER_TEXT, answerIsCurrent, askKey, askNetworkAsStranger, noAnswer } from '@astro/wallet';
+import type { AskedAnswer, PoolStatus } from '@astro/wallet';
 import { makeChain, poolRead } from '../../../lib/client.ts';
 import type { StackId } from '../../../lib/client.ts';
 
@@ -12,16 +12,22 @@ import type { StackId } from '../../../lib/client.ts';
  */
 export function StrangerAsk({ address, stack, status, lastExit, reaction }: { address: string; stack: StackId; status: PoolStatus; lastExit: string | undefined; reaction: string | undefined }) {
   const [asking, setAsking] = useState(false);
-  const [answer, setAnswer] = useState<StrangerAnswer | undefined>();
+  const [answer, setAnswer] = useState<AskedAnswer | undefined>();
+  // an answer is about the state it was asked on: when the status now reads differently (the alarm came on, the bot exited), it is cleared
+  useEffect(() => {
+    setAnswer((current) => (current !== undefined && !answerIsCurrent(current, status) ? undefined : current));
+  }, [status]);
   const ask = async () => {
     setAsking(true);
     setAnswer(undefined);
+    // what the answer is about, taken now: the status can change while the network is being asked
+    const about = { key: askKey(status), ledger: status.ledger };
     try {
       const chain = makeChain();
       const spec = await StrangerWallet.loadSpec(chain);
-      setAnswer(await askNetworkAsStranger(poolRead(chain, stack), address, status, spec));
+      setAnswer({ ...(await askNetworkAsStranger(poolRead(chain, stack), address, status, spec)), ...about });
     } catch (error) {
-      setAnswer(noAnswer(error instanceof Error ? (error.message.split('\n')[0] ?? 'an error') : 'an error'));
+      setAnswer({ ...noAnswer(error instanceof Error ? (error.message.split('\n')[0] ?? 'an error') : 'an error'), ...about });
     } finally {
       setAsking(false);
     }
@@ -35,7 +41,11 @@ export function StrangerAsk({ address, stack, status, lastExit, reaction }: { ad
           {asking ? STRANGER_TEXT.asking : STRANGER_TEXT.button}
         </button>
       </p>
-      {answer !== undefined && <p role="status">{answer.text}</p>}
+      {answer !== undefined && answerIsCurrent(answer, status) && (
+        <p role="status">
+          {answer.text}{answer.ledger !== undefined ? ` (Asked on the status read at ledger ${answer.ledger}.)` : ''}
+        </p>
+      )}
       {lastExit !== undefined && <p>The newest exit the policy recorded for this wallet: {lastExit}</p>}
       <p>
         {STRANGER_TEXT.botNote}

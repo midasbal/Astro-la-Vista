@@ -5,15 +5,21 @@ import { TrustController } from './TrustController.tsx';
 /** Where each note stands from the top of the card: the order its line draws in. */
 const rankOf = (trust: TrustData, index: number): number => PARTS.indexOf(NOTE_PLACE[trust.notes[index]?.id ?? 'passkey'].part);
 
-/** A heading in which one word carries the solid colour block. The block is a box behind the word; the script only sets how much of it is drawn. */
-function Marked({ parts }: { parts: MarkedHeading }) {
+/**
+ * A heading in which one word carries the solid colour band. The band is a box behind the word, through the body of its letters (a little above
+ * the x-height and a little below the baseline), so that ascenders and descenders pass beyond it. A full stop or comma that ends the word is
+ * inside the band, as part of the mark, not left standing outside it. The script only sets how much of the band is drawn.
+ */
+export function Marked({ parts }: { parts: MarkedHeading }) {
+  const end = /^[.,;:!?]+/.exec(parts.after)?.[0] ?? '';
   return (
     <>
       {parts.before}
       <span className="mark" data-trust-mark="">
         <span className="mark-word">{parts.mark}</span>
+        {end !== '' && <span className="mark-stop">{end}</span>}
       </span>
-      {parts.after}
+      {parts.after.slice(end.length)}
     </>
   );
 }

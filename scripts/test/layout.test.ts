@@ -106,3 +106,22 @@ test('the landing\'s sections are one space apart: the scene hands over into the
   const story = readFileSync(new URL('../../apps/web/src/landing/story-scene.ts', import.meta.url), 'utf8');
   assert.match(story, /--scene-tail/);
 });
+
+test('the heading band runs through the body of the letters: from a little above the x-height to a little under the baseline, so ascenders and descenders pass beyond it', () => {
+  const band = declarationsOf(landing, '.mark::before').join(' ');
+  const top = Number(/top:\s*([0-9.]+)em/.exec(band)?.[1]);
+  const bottom = Number(/bottom:\s*([0-9.]+)em/.exec(band)?.[1]);
+  // measured in the heading font (Anybody 800, 125 percent wide) with a line height of 1: the baseline is 0.767em from the top, the x-height 0.60em, an ascender
+  // (l) 0.80em and a descender (g) 0.24em
+  const baseline = 0.767;
+  const xHeight = 0.6;
+  assert.ok(top > baseline - xHeight - 0.1 && top < baseline - xHeight, `the band starts ${top}em from the top: above the x-height line (${(baseline - xHeight).toFixed(3)}em) by up to 0.1em`);
+  const under = 1 - bottom - baseline;
+  assert.ok(under > 0.02 && under < 0.12, `the band reaches ${under.toFixed(3)}em under the baseline`);
+  // a descender (0.24em) passes below the band, and an ascender (0.80em) above it
+  assert.ok(under < 0.24);
+  assert.ok(baseline - top < 0.8);
+  assert.ok(declarationsOf(landing, '.mark').some((d) => /line-height:\s*1;/.test(d)), 'the band is measured for a line height of 1');
+  assert.ok(declarationsOf(landing, '.mark-stop').some((d) => /color:\s*var\(--mark-ink\)/.test(d)), 'the full stop is paper over the band, like the word');
+  assert.ok(declarationsOf(landing, '.mark').some((d) => /white-space:\s*nowrap/.test(d)), 'a word and its stop are never split across lines');
+});

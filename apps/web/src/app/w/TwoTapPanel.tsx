@@ -4,6 +4,15 @@ import { txUrl } from '../../lib/client.ts';
 import { readyLine } from '../../lib/format.ts';
 import type { Action } from './useAction.ts';
 
+/** The line that ends an action: Done, its transaction, and the passkey signatures it used. Shown by the action itself, and again where the page goes on after it. */
+export function DoneLine({ hash, signatures }: { hash: string; signatures: number }) {
+  return (
+    <p role="status">
+      Done. <a href={txUrl(hash)} rel="noopener noreferrer" target="_blank">Transaction {hash.slice(0, 8)}</a>, passkey signatures used: {signatures}.
+    </p>
+  );
+}
+
 /**
  * The two buttons of a signing flow and everything it says: tap one prepares (the checks and the simulated fee against its limit), tap
  * two asks for the passkey. The sentence under the buttons is the one written when the call was prepared.
@@ -35,11 +44,7 @@ export function TwoTapPanel({ action, prepareLabel, onPrepare, disabled, visible
             </ul>
           )}
           {state.step === 'confirming' && <p role="status">Waiting for your passkey and the network...</p>}
-          {state.step === 'done' && (
-            <p>
-              Done. <a href={txUrl(state.hash)} rel="noopener noreferrer" target="_blank">Transaction {state.hash.slice(0, 8)}</a>, passkey signatures used: {state.signatures}.
-            </p>
-          )}
+          {state.step === 'done' && <DoneLine hash={state.hash} signatures={state.signatures} />}
           {state.step === 'failed' && (
             <p role="alert" className="alert">
               {state.message}
