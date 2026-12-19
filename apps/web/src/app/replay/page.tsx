@@ -55,7 +55,7 @@ export default function ReplayPage() {
   const data: unknown = published;
   const view = isPublicReplay(data) ? buildReplayView(data) : undefined;
   return (
-    <main>
+    <main id="main">
       <h1>The replay</h1>
       {view ? (
         <>

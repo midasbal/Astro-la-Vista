@@ -29,7 +29,9 @@ export function Closing() {
             <span className="watcher-eye">
               <span className="watcher-pupil" />
             </span>
-            <span className="watcher-window" />
+            <span className="watcher-antenna">
+              <span className="watcher-window" />
+            </span>
           </span>
           <span className="watcher-body" />
         </div>

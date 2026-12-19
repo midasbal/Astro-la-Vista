@@ -2,7 +2,7 @@ import { WalletClient } from './WalletClient.tsx';
 
 export default function WalletPage() {
   return (
-    <main>
+    <main id="main">
       <h1>Your wallet</h1>
       <p>
         Testnet only, with play money. A wallet is a smart account on the Stellar test network that only your passkey can sign for.

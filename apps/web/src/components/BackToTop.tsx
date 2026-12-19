@@ -17,6 +17,8 @@ export function BackToTop() {
     let shown = false;
     let typing = false;
     let lastProgress = -1;
+    let lastLift = -1;
+    let dock: HTMLElement | null | undefined;
     let frame = 0;
     let run = 0;
     const update = (): void => {
@@ -27,6 +29,13 @@ export function BackToTop() {
       if (next !== shown) {
         shown = next;
         button.dataset.visible = shown ? 'true' : 'false';
+      }
+      // where the page ends in a footer, the button rests above the element marked data-top-dock instead of covering it
+      if (dock === undefined) dock = document.querySelector<HTMLElement>('[data-top-dock]');
+      const lift = dock === null ? 0 : Math.max(0, Math.round((vh - dock.getBoundingClientRect().top) * 2) / 2);
+      if (lift !== lastLift) {
+        lastLift = lift;
+        button.style.setProperty('--lift', String(lift));
       }
       if (shown) {
         const p = Math.round(pageProgress(y, document.documentElement.scrollHeight, vh) * 200) / 200;

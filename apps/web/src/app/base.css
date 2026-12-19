@@ -16,7 +16,7 @@ html {
 }
 body {
   margin: 0;
-  padding: 0 0 var(--space-8);
+  padding: 0;
   background: var(--ground);
   color: var(--text);
   font-family: var(--font-body);
@@ -51,7 +51,6 @@ body {
 }
 
 /* the page column: the header and every page's main are one reading column wide, centred; the landing page uses the wide grid below */
-.site-header,
 main {
   width: min(100%, var(--page-width));
   margin-inline: auto;
@@ -59,36 +58,16 @@ main {
   /* a contract address or a transaction hash has no place to break: it breaks where it must, so no line is ever wider than the screen */
   overflow-wrap: anywhere;
 }
-body:has(main.landing) .site-header {
-  width: min(100%, var(--wide-width));
-  padding-inline: var(--wide-pad);
-  margin-bottom: 0;
-}
 main.landing {
   width: 100%;
   max-width: none;
   padding-inline: 0;
 }
 
-/* header: the wordmark and the links */
-.site-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3) var(--space-6);
-  padding: var(--space-4) 0;
-  margin-bottom: var(--space-6);
-  border-bottom: 1px solid var(--hairline);
-}
-.site-header nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-5);
-  font-size: var(--step--1);
-}
-.brand {
-  display: inline-block;
-  text-decoration: none;
+/* the header and the footer are in chrome.css; a long string in them breaks where it must, like everywhere else */
+.site-header,
+.site-footer {
+  overflow-wrap: anywhere;
 }
 .wordmark {
   display: inline-block;
@@ -101,6 +80,13 @@ main.landing {
 }
 .wordmark-header .wordmark-drawing {
   height: 1.5rem;
+}
+.wordmark-giant {
+  display: block;
+}
+.wordmark-giant .wordmark-drawing {
+  width: 100%;
+  height: auto;
 }
 .wordmark-large .wordmark-drawing {
   height: clamp(2.25rem, 1.2rem + 4.5vw, 4.5rem);
@@ -189,13 +175,6 @@ a {
   text-underline-offset: 0.25em;
 }
 a:hover {
-  text-decoration-color: var(--accent);
-}
-.site-header a:not(.brand) {
-  text-decoration: none;
-}
-.site-header a:not(.brand):hover {
-  text-decoration: underline;
   text-decoration-color: var(--accent);
 }
 

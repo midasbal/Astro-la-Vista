@@ -66,6 +66,7 @@ export function startClosing(section: HTMLElement): () => void {
   };
 
   // ---- the watcher
+  const signal = watcher?.querySelector<HTMLElement>('.watcher-window') ?? null;
   const eyes = watcher === null ? [] : [...watcher.querySelectorAll<HTMLElement>('.watcher-eye')];
   const pupils = eyes.map((e) => e.querySelector<HTMLElement>('.watcher-pupil')).filter((p): p is HTMLElement => p !== null);
   const travelOf = (eye: HTMLElement, pupil: HTMLElement): number => Math.max(0, (eye.offsetWidth - pupil.offsetWidth) / 2 - 0.5);
@@ -102,6 +103,8 @@ export function startClosing(section: HTMLElement): () => void {
       }
       open = eyeOpen(now - blinkStart);
     }
+    // the signal light dims softly while the eyes are closed, in step with the blink (never with reduced motion: open is 1 then)
+    if (signal !== null) put(signal, 'opacity', open >= 0.999 ? '' : (0.3 + 0.7 * open).toFixed(2));
     eyes.forEach((eye, i) => {
       const pupil = pupils[i];
       if (pupil === undefined) return;

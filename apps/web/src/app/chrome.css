@@ -1,0 +1,566 @@
+/*
+ * The site's chrome: the header (full at the top of a page, a floating pill once the visitor has scrolled down, a pill with a menu on a narrow screen), the skip link, the
+ * phone menu and the footer. Every colour, face and size is a token. No gradient, glow or blur; the pill has no shadow (a hairline and its own surface separate it).
+ *
+ * The header's morph is one number, --hp (0 the full header, 1 the pill), written to the header by the script; width, height, corner, padding, the links' and the name's
+ * opacity are all derived from it here, so that the whole header is one continuous shape. Below 64rem the stylesheet itself sets --hp to 1.
+ */
+:root {
+  --hdr-h: 4.5rem; /* the full header's height: pages other than the landing start below it */
+  --hdr-pill-h: 3.25rem;
+  --hdr-pill-top: 0.75rem;
+  --hdr-pill-w: 25rem;
+  --hdr-pill-r: 1.625rem;
+}
+
+.skip-link {
+  position: fixed;
+  z-index: 80;
+  top: var(--space-3);
+  left: var(--space-3);
+  padding: 0.6em 1em;
+  font-weight: 700;
+  color: var(--button-text);
+  background: var(--paper);
+  border: 1px solid var(--paper);
+  transform: translate3d(0, -300%, 0);
+}
+.skip-link:focus {
+  transform: none;
+}
+
+.site-header {
+  --hp: 0;
+  position: fixed;
+  z-index: 40;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 0;
+  /* the bar below is the only part that takes clicks */
+  pointer-events: none;
+}
+.hdr-bar {
+  --hdr-pad: calc(max(0px, (100% - var(--wide-width)) / 2) + var(--wide-pad));
+  position: absolute;
+  top: calc(var(--hp) * var(--hdr-pill-top));
+  left: 50%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  width: calc(100% - var(--hp) * (100% - min(var(--hdr-pill-w), 100% - 2rem)));
+  height: calc(var(--hdr-h) + var(--hp) * (var(--hdr-pill-h) - var(--hdr-h)));
+  padding-inline: calc((1 - var(--hp)) * var(--hdr-pad) + var(--hp) * 0.75rem) calc((1 - var(--hp)) * var(--hdr-pad) + var(--hp) * 0.5rem);
+  background: color-mix(in srgb, var(--oxblood) calc(var(--hp) * 100%), var(--ground));
+  border: 1px solid color-mix(in srgb, var(--oxblood-line) calc(var(--hp) * 100%), transparent);
+  border-radius: calc(var(--hp) * var(--hdr-pill-r));
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+/* the full header's line along its bottom edge; it fades as the pill's own border arrives */
+.hdr-bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: var(--hairline);
+  opacity: calc(1 - var(--hp) * 2);
+}
+
+.hdr-brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--text);
+  text-decoration: none;
+}
+/* the full wordmark lies over the pill's mark and name, out of the flow: the link is as wide as the pill's part, whatever the header looks like */
+.hdr-brand-full {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translate3d(0, -50%, 0);
+  opacity: calc(1 - var(--hp) * 2.4);
+}
+.site-header[data-pill='true'] .hdr-brand-full {
+  visibility: hidden;
+}
+.hdr-brand-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  opacity: calc((var(--hp) - 0.45) * 2.2);
+  pointer-events: none;
+}
+.hdr-name {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--display-tracking);
+  font-size: 0.95rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+.orbit-mark {
+  display: block;
+  width: 2rem;
+  height: 2rem;
+  overflow: visible;
+}
+.hdr-brand-pill .orbit-mark {
+  margin-left: -0.1rem;
+}
+
+.hdr-nav {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate3d(-50%, calc(-50% - var(--hp) * 6px), 0);
+  opacity: calc(1 - var(--hp) * 2.4);
+}
+.site-header[data-pill='true'] .hdr-nav {
+  visibility: hidden;
+}
+.hdr-nav ul {
+  display: flex;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hdr-nav li + li {
+  margin-top: 0;
+}
+.hdr-nav a {
+  position: relative;
+  display: block;
+  padding: 0.5em 0;
+  font-size: var(--step--1);
+  color: var(--read);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.hdr-nav a:hover,
+.hdr-nav a[aria-current='page'] {
+  color: var(--text);
+}
+/* the hover is a short line under the label; the current page has the small crimson square in front of it */
+.hdr-nav a::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0.25em;
+  height: 1px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.hdr-nav a:hover::after {
+  transform: scaleX(1);
+}
+.hdr-nav a[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: -0.85em;
+  top: 50%;
+  width: 0.4em;
+  height: 0.4em;
+  margin-top: -0.2em;
+  background: var(--accent);
+}
+
+.hdr-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.hdr-cta.button {
+  margin: 0;
+  padding: 0.6em 1.05em;
+  font-size: 0.9375rem;
+  border-radius: calc(var(--hp) * var(--hdr-pill-r));
+  white-space: nowrap;
+}
+.hdr-menu-btn {
+  display: none;
+  place-items: center;
+  width: 2.375rem;
+  height: 2.375rem;
+  margin: 0;
+  padding: 0;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--oxblood-line);
+  border-radius: calc(var(--hp) * var(--hdr-pill-r));
+}
+.hdr-menu-btn:hover:not(:disabled) {
+  background: var(--oxblood-raised);
+  border-color: var(--muted);
+}
+.hdr-menu-bars {
+  position: relative;
+  width: 1rem;
+  height: 0.625rem;
+}
+.hdr-menu-bars::before,
+.hdr-menu-bars::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1.5px;
+  background: currentColor;
+}
+.hdr-menu-bars::before {
+  top: 0;
+}
+.hdr-menu-bars::after {
+  bottom: 0;
+}
+
+/* a narrow screen: the pill is the header, with the menu button */
+@media (max-width: 63.99rem) {
+  :root {
+    --hdr-h: 4rem;
+  }
+  .site-header {
+    --hp: 1;
+  }
+  .hdr-brand-full {
+    display: none;
+  }
+  .hdr-nav {
+    display: none;
+  }
+  .hdr-menu-btn {
+    display: grid;
+  }
+}
+@media (max-width: 25rem) {
+  .hdr-name {
+    display: none;
+  }
+}
+
+/* pages other than the landing begin below the full header; the landing's first scene runs up under it */
+main:not(.landing) {
+  margin-top: var(--hdr-h);
+}
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+}
+main {
+  flex: 1 0 auto;
+}
+
+/* the phone menu: a full-screen sheet */
+html.menu-open {
+  overflow: hidden;
+}
+.menu-sheet {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: max(var(--space-4), env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right)) max(var(--space-5), env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--oxblood);
+  opacity: 0;
+  transform: translate3d(0, -1.25rem, 0);
+  transition: opacity 0.32s ease, transform 0.38s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.menu-sheet[hidden] {
+  display: none;
+}
+.menu-sheet[data-open='true'] {
+  opacity: 1;
+  transform: none;
+}
+.menu-sheet:focus {
+  outline: none;
+}
+.menu-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--hdr-pill-h);
+}
+.menu-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding-left: 0.25rem;
+}
+.menu-close {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0;
+  padding: 0;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--oxblood-line);
+  border-radius: 0;
+}
+.menu-close:hover:not(:disabled) {
+  background: var(--oxblood-raised);
+  border-color: var(--muted);
+}
+.menu-x {
+  position: relative;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.menu-x::before,
+.menu-x::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1.5px;
+  background: currentColor;
+}
+.menu-x::before {
+  transform: rotate(45deg);
+}
+.menu-x::after {
+  transform: rotate(-45deg);
+}
+.menu-list {
+  margin: var(--space-6) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.menu-list li {
+  margin: 0;
+  border-bottom: 1px solid var(--oxblood-line);
+  opacity: 0;
+  transform: translate3d(0, 0.75rem, 0);
+  transition: opacity 0.35s ease, transform 0.42s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.menu-sheet[data-open='true'] .menu-list li {
+  opacity: 1;
+  transform: none;
+}
+.menu-list li:nth-child(1) { transition-delay: 0.06s; }
+.menu-list li:nth-child(2) { transition-delay: 0.1s; }
+.menu-list li:nth-child(3) { transition-delay: 0.14s; }
+.menu-list li:nth-child(4) { transition-delay: 0.18s; }
+.menu-list a {
+  position: relative;
+  display: block;
+  padding: 0.55em 0;
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--display-tracking);
+  font-size: var(--step-4);
+  line-height: 1.1;
+  color: var(--read);
+  text-decoration: none;
+}
+.menu-list a:hover,
+.menu-list a[aria-current='page'] {
+  color: var(--text);
+}
+.menu-list a[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  right: 0.25rem;
+  top: 50%;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-top: -0.3rem;
+  background: var(--accent);
+}
+.menu-cta.button {
+  justify-content: center;
+  margin: auto 0 0;
+  padding: 1em 1.4em;
+  font-size: 1.125rem;
+}
+
+/*
+ * The footer: a closing statement and the main button on the left, four columns of links, a fine rule, one line of small print, and the wordmark across the bottom edge,
+ * on one full-bleed crimson field: every text is paper on the deep crimson (contrast 5.6), the rule and the wordmark's details are the oxblood.
+ */
+.site-footer {
+  --foot-bg: var(--crimson-block);
+  --foot-ink: var(--text);
+  --foot-sub: var(--text);
+  --foot-rule: var(--oxblood);
+  --foot-mark-letters: var(--text);
+  --foot-mark-detail: var(--oxblood);
+  position: relative;
+  margin-top: var(--section-gap);
+  padding-top: clamp(4rem, 12svh, 7rem);
+  color: var(--foot-ink);
+  background: var(--foot-bg);
+  overflow: clip;
+}
+.foot-inner {
+  width: min(100%, var(--wide-width));
+  margin-inline: auto;
+  padding-inline: var(--wide-pad);
+}
+.foot-top {
+  display: grid;
+  gap: var(--space-8) var(--space-7);
+}
+.foot-statement {
+  max-width: 11ch;
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--display-tracking);
+  font-size: clamp(2.5rem, 1.1rem + 4.6vw, 4.75rem);
+  line-height: 1.02;
+  text-wrap: balance;
+}
+.foot-sentence {
+  max-width: 26rem;
+  margin: var(--space-4) 0 var(--space-5);
+  font-size: var(--step-0);
+  line-height: 1.5;
+  color: var(--foot-sub);
+}
+.site-footer .button {
+  margin: 0;
+}
+.foot-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6) var(--space-5);
+  align-content: start;
+}
+.foot-label {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--foot-sub);
+}
+.foot-col ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.foot-col li {
+  margin: 0 0 var(--space-2);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+.foot-col li + li {
+  margin-top: 0;
+}
+.foot-col a {
+  color: var(--foot-ink);
+}
+.foot-col a {
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+  transition: text-decoration-color 0.2s ease;
+}
+.foot-col a:hover {
+  text-decoration-color: currentColor;
+}
+.foot-plain {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6em;
+}
+.foot-plain::before {
+  content: '';
+  flex: none;
+  width: 0.4em;
+  height: 0.4em;
+  background: currentColor;
+  transform: translateY(-0.05em);
+}
+.foot-rule {
+  height: 0;
+  margin: var(--space-8) 0 var(--space-4);
+  border: 0;
+  border-top: 1px solid var(--foot-rule);
+}
+.foot-base {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  /* the back-to-top button docks here, at the right end: the line leaves its place free */
+  padding-right: 3.75rem;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.6;
+  color: var(--foot-sub);
+}
+.foot-base p {
+  max-width: none;
+  margin: 0;
+}
+.foot-fine {
+  flex: 1 1 24rem;
+}
+.foot-sep {
+  display: inline-block;
+  width: 0.4em;
+  height: 0.4em;
+  margin: 0 0.4em;
+  background: currentColor;
+}
+.foot-mark {
+  margin-top: clamp(2.5rem, 6vw, 5rem);
+  line-height: 0;
+  overflow: hidden;
+}
+.foot-mark .wordmark {
+  display: block;
+  transform: translate3d(0, 28%, 0);
+}
+.foot-mark .wordmark-p {
+  fill: var(--foot-mark-letters);
+}
+.foot-mark .wordmark-a {
+  fill: var(--foot-mark-detail);
+}
+.foot-mark .wordmark-as {
+  stroke: var(--foot-mark-detail);
+}
+@media (min-width: 72rem) {
+  .foot-top {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: start;
+  }
+  .foot-cols {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hdr-nav a::after,
+  .menu-sheet,
+  .menu-list li,
+  .foot-col a {
+    transition: none;
+  }
+}

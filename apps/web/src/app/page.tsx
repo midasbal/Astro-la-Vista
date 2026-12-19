@@ -31,7 +31,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   const trust = replay !== undefined ? buildTrust(replay) : undefined;
   return (
     <>
-      <main className="landing">
+      <main id="main" className="landing">
         <Landing reveal={facts !== undefined ? revealCopy(facts) : undefined} story={facts !== undefined ? story : undefined} debug={debug} />
         {trust !== undefined && <Trust trust={trust} />}
         <How />

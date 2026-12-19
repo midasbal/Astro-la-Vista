@@ -10,6 +10,7 @@ import { HERO } from '../apps/web/src/landing/copy.ts';
 import { buildStory } from '../apps/web/src/landing/story.ts';
 import { HOW } from '../apps/web/src/landing/how.ts';
 import { CLOSING } from '../apps/web/src/landing/closing.ts';
+import { FOOTER, HEADER_CTA, HEADER_LINKS, SKIP_LABEL } from '../apps/web/src/site/chrome.ts';
 import { FAQ, faqCount } from '../apps/web/src/landing/faq.ts';
 import { LIVE } from '../apps/web/src/landing/live.ts';
 import { buildTrust, CHECK_HREF, indexText } from '../apps/web/src/landing/trust.ts';
@@ -424,6 +425,63 @@ export function topProblems(body: string): string[] {
   return problems;
 }
 
+/** The landing's sections that the header, the menu and the footer link to by anchor. */
+export const CHROME_ANCHORS = ['live', 'how', 'trust', 'faq'] as const;
+const CHROME_ROUTES = ['/', '/w', '/s', '/replay', '/gate'];
+
+/** Every anchor the footer links to must be the id of a section of the served landing page. */
+export function anchorProblems(body: string): string[] {
+  return CHROME_ANCHORS.filter((id) => !new RegExp(`\\sid="${id}"`).test(body)).map((id) => `the landing page has no section with id "${id}", which the footer links to`);
+}
+
+/**
+ * The header, the menu and the footer on a served page: a skip link first and a main region for it to reach, a header with a main navigation, links only to routes and anchors that
+ * exist (or to other sites as plain links with rel noopener noreferrer), the current page marked, the copyright line, the wordmark hidden from assistive technology, and no style attribute.
+ */
+export function chromeProblems(body: string): string[] {
+  const problems: string[] = [];
+  const text = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, ' ').trim();
+  const bodyStart = body.indexOf('<body');
+  const afterBody = bodyStart < 0 ? body : body.slice(bodyStart);
+  if (!new RegExp(`^<body[^>]*>(<div[^>]*></div>)?<a class="skip-link" href="#main">${SKIP_LABEL}</a>`).test(afterBody.replace(/<!--[\s\S]*?-->/g, ''))) problems.push('the skip link is not the first thing in the page');
+  if (!/<main\b[^>]*\sid="main"/.test(body)) problems.push('the page has no main region with id "main" for the skip link');
+  const header = /<header class="site-header"[\s\S]*?<\/header>/.exec(body)?.[0];
+  const sheet = /<div class="menu-sheet"[\s\S]*?<\/nav><a class="button primary menu-cta"[^>]*>[\s\S]*?<\/a><\/div>/.exec(body)?.[0];
+  const footer = /<footer class="site-footer"[\s\S]*?<\/footer>/.exec(body)?.[0];
+  if (header === undefined) problems.push('the page has no header');
+  if (sheet === undefined) problems.push('the page has no menu sheet');
+  if (footer === undefined) problems.push('the page has no footer');
+  if (header === undefined || footer === undefined) return problems;
+  if (!/<nav class="hdr-nav" aria-label="Main">/.test(header)) problems.push('the header has no navigation landmark named Main');
+  if (!/<nav class="foot-cols" aria-label="Footer">/.test(footer)) problems.push('the footer has no navigation landmark named Footer');
+  if (sheet !== undefined && !/role="dialog" aria-modal="true" aria-label="Menu"[^>]*hidden/.test(sheet)) problems.push('the menu sheet is not a hidden modal dialog');
+  if ((header.match(/aria-current="page"/g) ?? []).length > 2) problems.push('more than one link is marked as the current page');
+  for (const link of HEADER_LINKS) if (!header.includes(`href="${link.href}"`)) problems.push(`the header lacks its link to ${link.href}`);
+  if (!header.includes(`href="${HEADER_CTA.href}"`) || !text(header).includes(HEADER_CTA.label)) problems.push('the header lacks its main button');
+  if (!/<span class="visually-hidden">Astro la Vista<\/span>/.test(header)) problems.push('the wordmark is not given a name for assistive technology');
+  if (!/<svg[^>]*aria-hidden="true"/.test(header)) problems.push('the header drawing is not hidden from assistive technology');
+  if (!text(footer).includes(FOOTER.fine)) problems.push('the footer lacks its copyright line');
+  if (!text(footer).includes(FOOTER.statement)) problems.push('the footer lacks its statement');
+  if (!/class="foot-mark" aria-hidden="true"/.test(footer)) problems.push('the footer wordmark is not hidden from assistive technology');
+  for (const part of [header, sheet ?? '', footer]) {
+    if (/\sstyle=/.test(part)) problems.push('the header, menu or footer is served with a style attribute');
+    if (/[\u2013\u2014]/.test(text(part))) problems.push('the header, menu or footer has a dash');
+    for (const match of part.matchAll(/<a\b([^>]*)>/g)) {
+      const attrs = match[1] ?? '';
+      const href = /href="([^"]*)"/.exec(attrs)?.[1] ?? '';
+      if (href.startsWith('#')) continue;
+      if (/^https:\/\//.test(href)) {
+        if (!/rel="noopener noreferrer"/.test(attrs)) problems.push(`the outside link ${href} lacks rel="noopener noreferrer"`);
+        continue;
+      }
+      const [path = '', hash = ''] = href.split('#');
+      if (!CHROME_ROUTES.includes(path)) problems.push(`a link goes to ${href}, which is not a page of the site`);
+      if (hash !== '' && !(path === '/' && (CHROME_ANCHORS as readonly string[]).includes(hash)) && !(path === '/replay' && hash === 'verify')) problems.push(`a link goes to #${hash} on ${path}, which is not a section that exists`);
+    }
+  }
+  return problems;
+}
+
 export function faqProblems(body: string): string[] {
   const text = (html: string): string =>
     html
@@ -555,6 +613,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
       nonces.add(nonce);
       problems.push(...markupProblems(body, nonce, base));
       if (request.assets === true && response.status === 200) problems.push(...(await assetProblems(body, base, fetcher)));
+      if (request.json !== true && request.headers === undefined && /<html\b/.test(body)) problems.push(...chromeProblems(body));
       if (request.landing !== undefined && response.status === 200) {
         problems.push(...landingProblems(body, request.landing === 'debug'));
         problems.push(...storyProblems(body, storyOfRecord()));
@@ -564,6 +623,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
         problems.push(...faqProblems(body));
         problems.push(...closingProblems(body));
         problems.push(...topProblems(body));
+        problems.push(...anchorProblems(body));
       }
       if (response.status === 200 && request.headers === undefined) for (const url of scriptUrls(body, base)) chunkUrls.add(url);
     }
