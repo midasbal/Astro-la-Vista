@@ -40,11 +40,14 @@ export interface RevealCopy {
   readonly line: string;
 }
 
+/** What a ledger is, said once where the heading first uses the word (no figure: the seconds are the record's own, said before it). */
+export const LEDGER_GLOSS = 'A ledger is one block of the Stellar chain, a few seconds long.';
+
 export function revealCopy(facts: WindowFacts): RevealCopy {
   const count = countWord(facts.ledgers);
   const lineTwo = `${facts.ledgers === 1 ? 'ledger' : 'ledgers'}.`;
   const who = facts.lead === undefined ? '' : facts.lead.wallets === 1 ? 'the armed wallet' : facts.lead.wallets === 2 ? 'both armed wallets' : `all ${facts.lead.wallets} armed wallets`;
   const first = `About ${plural(facts.seconds, 'second')} passed between the pool accepting a manipulated price and the attacker's borrow.`;
   const second = facts.lead === undefined ? '' : ` The bot had ${who} out ${ledgersText(facts.lead.ledgers)} before the pool accepted that price.`;
-  return { lineOne: 'The window was', accent: count, lineTwo, heading: `The window was ${count} ${lineTwo}`, line: `${first}${second}` };
+  return { lineOne: 'The window was', accent: count, lineTwo, heading: `The window was ${count} ${lineTwo}`, line: `${first}${second} ${LEDGER_GLOSS}` };
 }

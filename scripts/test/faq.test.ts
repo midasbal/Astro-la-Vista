@@ -213,7 +213,7 @@ test('"can anyone take my money": the policy has no administrator, no upgrade, a
   for (const forbidden of ['update_current_contract_wasm', 'fn upgrade', 'fn set_admin']) assert.ok(!all.includes(forbidden), `${forbidden} in the policy`);
   assert.match(read('contracts/exit-policy/src/decision.rs'), /Reason::Quiet => Err\(Error::NoAlarm\)/);
   assert.match(TRUST_WORDS.rule.text, /It allows one move only: your own supply, back to your wallet, and only while an exit alarm is on\./);
-  assert.match(TRUST_WORDS.passkey.text, /Only your passkey can sign for this wallet\. There is no seed phrase, and no key of yours on our servers\./);
+  assert.match(TRUST_WORDS.passkey.text, /Only your passkey, your device's own unlock, can sign for this wallet\. There is no seed phrase, and no key of yours on our servers\./);
   assert.match(read('packages/wallet/src/rule0.ts'), /checkRuleZero/);
   assert.match(byId('take')?.answer ?? '', /Only your passkey signs for your wallet, and an armed rule, which not even we can change, allows one move: your own supply, back to your own wallet\./);
   assert.match(byId('take')?.wry ?? '', /no admin and no upgrade function/);

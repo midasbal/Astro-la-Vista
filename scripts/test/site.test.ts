@@ -136,7 +136,7 @@ test('assets: the page must name icons and fonts that are served as such, and no
 test('landing: one h1 with both lines, the second heading, the plain scene, hidden canvases, a title and a description', () => {
   const good = '<title>Astro la Vista</title><meta name="description" content="Your savings sit in a Blend lending pool and more words than forty characters"/>'
     + '<div class="scene" id="landing-scene" data-dissolve="off"><h1 data-dissolve-role="source"><span class="line">Out before<i class="baseline"></i></span> <span class="line accent">the borrow.<i></i></span></h1>'
-    + `<p class="hero-sentence">${HERO.sentence}</p>`
+    + `<p class="hero-sentence">${HERO.sentence}</p><p class="hero-plain">${HERO.plain}</p>`
     + '<h2 data-dissolve-role="target"><span class="line">The window was</span> <span class="line"><span class="accent">one</span> ledger.</span></h2><canvas class="scene-canvas" aria-hidden="true"></canvas></div>';
   assert.deepEqual(landingProblems(good), []);
   assert.match(landingProblems(good.replace('Out before', 'Out after')).join(), /expected "Out before the borrow."/);
@@ -148,10 +148,12 @@ test('landing: one h1 with both lines, the second heading, the plain scene, hidd
   assert.match(landingProblems(good.replace('<title>Astro la Vista</title>', '')).join(), /title/);
   assert.match(landingProblems(good.replace(/<meta[^>]*>/, '')).join(), /description/);
   // the hero sentence is the one in the copy file, and says exit alarms
-  assert.ok(HERO.sentence.includes("one of your wallet's exit alarms trips"));
+  assert.ok(HERO.sentence.includes('If an exit alarm trips'));
   assert.deepEqual(landingProblems(good.replace("wallet's", 'wallet&#x27;s')), [], 'the server escapes the apostrophe');
-  assert.match(landingProblems(good.replace('exit alarms', 'alarms')).join(), /hero sentence reads/);
+  assert.match(landingProblems(good.replace('exit alarm', 'alarm')).join(), /hero sentence reads/);
   assert.match(landingProblems(good.replace(/<p class="hero-sentence">[\s\S]*?<\/p>/, '')).join(), /no sentence/);
+  assert.match(landingProblems(good.replace(/<p class="hero-plain">[\s\S]*?<\/p>/, '')).join(), /no plain-words line/);
+  assert.match(landingProblems(good.replace('smoke alarm', 'sprinkler')).join(), /plain line under the hero reads/);
   // the debug readout: absent from the ordinary page, present (and without a style attribute) for ?scene=debug
   const box = '<div class="scene-debug" id="scene-debug"><button type="button" class="scene-debug-tab">debug</button><pre class="scene-debug-body" hidden="">scene debug</pre></div>';
   assert.deepEqual(landingProblems(good + box, true), []);

@@ -14,6 +14,9 @@ import { FOOTER, HEADER_CTA, HEADER_LINKS, REPOSITORY_URL, SKIP_LABEL } from '..
 import { FAQ, faqCount } from '../apps/web/src/landing/faq.ts';
 import { LIVE } from '../apps/web/src/landing/live.ts';
 import { buildTrust, CHECK_HREF, indexText } from '../apps/web/src/landing/trust.ts';
+import { buildVerify, explorerTxUrl } from '../apps/web/src/landing/verify.ts';
+import type { Verify } from '../apps/web/src/landing/verify.ts';
+import { RULE_WORDS, buildRule } from '../apps/web/src/landing/rule.ts';
 import type { Trust } from '../apps/web/src/landing/trust.ts';
 import type { Story } from '../apps/web/src/landing/story.ts';
 import { cspProblems, nonceOf, STATIC_HEADERS } from '@astro/chain';
@@ -130,6 +133,10 @@ export function landingProblems(body: string, debug = false): string[] {
   const sentence = /<p class="hero-sentence">([\s\S]*?)<\/p>/.exec(body);
   if (sentence === null) problems.push('the hero has no sentence');
   else if (text(sentence[1] ?? '') !== HERO.sentence) problems.push(`the hero sentence reads "${text(sentence[1] ?? '')}", expected the one in landing/copy.ts`);
+  // the plain-words line under it
+  const plain = /<p class="hero-plain">([\s\S]*?)<\/p>/.exec(body);
+  if (plain !== null && text(plain[1] ?? '') !== HERO.plain) problems.push(`the plain line under the hero reads "${text(plain[1] ?? '')}", expected the one in landing/copy.ts`);
+  if (plain === null && /class="hero-sentence"/.test(body)) problems.push('the hero has no plain-words line under its sentence');
   const box = /<div\b[^>]*class="scene-debug"[\s\S]*?<\/pre>/.exec(body);
   if (debug && box === null) problems.push('the debug readout is missing from the page opened with ?scene=debug');
   if (!debug && (box !== null || /scene-debug/.test(body.replace(/<link[^>]*>/g, '')))) problems.push('the debug readout is in the ordinary home page');
@@ -191,8 +198,75 @@ export function storyProblems(body: string, story: Story | undefined): string[] 
   if (/\sstyle=/.test(html)) problems.push('the recorded rescue has a style attribute');
   const hrefs = [...html.matchAll(/<a\b[^>]*href="([^"]*)"/g)].map((m) => m[1] ?? '');
   if (!hrefs.includes(story.links.all.href)) problems.push(`the recorded rescue does not link to ${story.links.all.href}`);
-  if (!hrefs.includes(story.links.check.href) || story.links.check.href !== '/replay#verify') problems.push('the recorded rescue does not link to the verify block on /replay');
+  if (hrefs.some((h) => h.includes('#verify'))) problems.push('the recorded rescue still carries its own check link: the band after it replaces it');
   if (!text(html).includes(story.scope)) problems.push('the recorded rescue does not say that it is a staged replay on the test network');
+  return problems;
+}
+
+function verifyOfRecord(): Verify | undefined {
+  const replay = publishedReplay();
+  const config = JSON.parse(readFileSync(new URL('../apps/web/src/generated/app-config.json', import.meta.url), 'utf8')) as { stacks: { id: string; runs?: { run: number; pool: string }[] }[] };
+  return replay === undefined ? undefined : buildVerify(replay, config.stacks);
+}
+
+/**
+ * The "Check it yourself" band as the server sends it: three checks in order, the transaction hash and the wallet address the ones the record gives (never
+ * others), the explorer link in the explorer's documented form with the whole hash, the verify link to /replay#verify, the status link to /s/<address> with the
+ * stack of the recorded run, outside links with rel noopener noreferrer, the whole values in the accessible names, and no style attribute. The outside
+ * explorer is not fetched.
+ */
+export function verifyProblems(body: string, verify: Verify | undefined): string[] {
+  if (verify === undefined) return ['the committed record gives no band to check, so there is nothing to check the page against'];
+  const section = /<section class="verify"[\s\S]*?<\/section>/.exec(body)?.[0];
+  if (section === undefined) return ['the home page has no "Check it yourself" band'];
+  const problems: string[] = [];
+  if (/\sstyle=/.test(section)) problems.push('the band has a style attribute');
+  const items = [...section.matchAll(/<li class="verify-check" data-check="([a-z]+)">([\s\S]*?)<\/li>/g)];
+  if (items.map((m) => m[1]).join() !== verify.checks.map((c) => c.id).join()) problems.push(`the band's checks are ${items.map((m) => m[1]).join()}, expected ${verify.checks.map((c) => c.id).join()}`);
+  verify.checks.forEach((check, i) => {
+    const html = items[i]?.[2] ?? '';
+    const link = /<a class="verify-link" href="([^"]*)"([^>]*)>/.exec(html);
+    if (link === null || (link[1] ?? '').replace(/&amp;/g, '&') !== check.link.href) problems.push(`check ${i + 1} links to "${link?.[1]}", expected ${check.link.href}`);
+    const outside = /^https:\/\//.test(link?.[1] ?? '');
+    if (outside !== check.link.external) problems.push(`check ${i + 1}: an outside link must be marked as one, and an inside one must not`);
+    if (outside && !/rel="noopener noreferrer"/.test(link?.[2] ?? '')) problems.push(`check ${i + 1}: the outside link lacks rel="noopener noreferrer"`);
+    if (check.code !== undefined) {
+      if (!html.includes(check.code.short) || !html.includes(check.code.label)) problems.push(`check ${i + 1} does not show the record's value and its whole accessible name`);
+      if (!html.includes(`title="${check.code.full}"`)) problems.push(`check ${i + 1} lacks the whole value in the code's title`);
+    }
+  });
+  const first = verify.checks[0];
+  if (first !== undefined && first.link.href !== explorerTxUrl(first.code?.full ?? '')) problems.push('the explorer link is not the explorer\'s documented transaction address for the record\'s hash');
+  if (!/^https:\/\/stellar\.expert\/explorer\/testnet\/tx\/[0-9a-f]{64}$/.test(first?.link.href ?? '')) problems.push('the explorer link is not of the form https://stellar.expert/explorer/testnet/tx/<64 hex>');
+  if (!/^\/s\/C[A-Z2-7]{55}\?stack=stack[12]$/.test(verify.checks[2]?.link.href ?? '')) problems.push('the status link is not /s/<address>?stack=<stack>');
+  if (verify.checks[1]?.link.href !== '/replay#verify') problems.push('the verify link is not /replay#verify');
+  return problems;
+}
+
+/**
+ * "The whole rule" as the server sends it: the caption names the file and the lines, every line is there in order with its number, the pieces carry only
+ * classes (no style attribute), the proof count and the existing no-review sentence are there, and the link goes to the same lines at the repository with
+ * rel noopener noreferrer. That the lines equal the contract's own is the drift test's (scripts/test/rule.test.ts).
+ */
+export function ruleProblems(body: string): string[] {
+  const rule = buildRule();
+  const section = /<div class="rule"[\s\S]*?<div class="trust-still"/.exec(body)?.[0];
+  if (section === undefined) return ['the trust section has no "The whole rule" panel'];
+  const problems: string[] = [];
+  const text = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  if (/\sstyle=/.test(section)) problems.push('the rule panel has a style attribute');
+  if (!section.includes(`<figcaption>${rule.caption}</figcaption>`)) problems.push('the rule panel\'s caption does not name the file and the lines');
+  const rows = [...section.matchAll(/<span class="rl" data-n="(\d+)">([\s\S]*?)<\/span>(?=<span class="rl"|<\/code>)/g)];
+  if (rows.length !== rule.lines.length) problems.push(`the rule panel shows ${rows.length} lines, expected ${rule.lines.length}`);
+  rule.lines.forEach((line, i) => {
+    const row = rows[i];
+    if (row === undefined) return;
+    if (Number(row[1]) !== line.n) problems.push(`line ${i + 1} of the panel is numbered ${row[1]}, expected ${line.n}`);
+    if (text(row[2] ?? '') !== `${line.pieces.map((p) => p.text).join('')}\n`) problems.push(`line ${line.n} of the panel differs from the source`);
+  });
+  if (!new RegExp(`<b class="rule-count">${rule.proofs}</b>`).test(section)) problems.push('the rule panel does not show the proof count');
+  if (!section.includes(RULE_WORDS.review)) problems.push('the rule panel lacks the no-outside-review line');
+  if (!section.includes(`href="${rule.href}" rel="noopener noreferrer" target="_blank"`)) problems.push('the rule panel does not link to the same lines at the repository');
   return problems;
 }
 
@@ -268,7 +342,8 @@ export function trustProblems(body: string, trust: Trust | undefined): string[] 
     });
     if (items.some((li) => /\sstyle=/.test(li))) problems.push('a dependency card has a style attribute');
   }
-  const links = [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)];
+  // the rule panel's own link to the source is checked by ruleProblems; here it is not one of the section's links
+  const links = [...html.replace(/<div class="rule"[\s\S]*?(?=<div class="trust-still")/, '').matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)];
   if (links.length !== 1 || links[0]?.[1] !== CHECK_HREF || text(links[0]?.[2] ?? '') !== trust.still.link.text) problems.push(`the trust section should have the one link "${trust.still.link.text}" to ${CHECK_HREF}`);
   if (/\sstyle=/.test(html)) problems.push('the trust section has a style attribute');
   if (/<script\b/.test(html)) problems.push('the trust section holds a script tag');
@@ -630,6 +705,8 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
       if (request.landing !== undefined && response.status === 200) {
         problems.push(...landingProblems(body, request.landing === 'debug'));
         problems.push(...storyProblems(body, storyOfRecord()));
+        problems.push(...verifyProblems(body, verifyOfRecord()));
+        problems.push(...ruleProblems(body));
         problems.push(...trustProblems(body, trustOfRecord()));
         problems.push(...howProblems(body));
         problems.push(...liveProblems(body));

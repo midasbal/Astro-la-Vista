@@ -1,5 +1,6 @@
 import { NOTE_PLACE, PARTS, indexText } from '../landing/trust.ts';
 import type { GlyphId, MarkedHeading, PartId, Trust as TrustData } from '../landing/trust.ts';
+import { RulePanel } from './RulePanel.tsx';
 import { TrustController } from './TrustController.tsx';
 
 /** Where each note stands from the top of the card: the order its line draws in. */
@@ -127,6 +128,7 @@ export function Trust({ trust }: { trust: TrustData }) {
             </div>
           ))}
         </div>
+        <RulePanel />
         <div className="trust-still" data-trust-still="" role="group" aria-labelledby="still-title">
           <div className="trust-still-head">
             <div>

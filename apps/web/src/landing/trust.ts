@@ -96,7 +96,7 @@ export const TRUST_WORDS = {
   alarmLabel: 'Alarm',
   alarm: 'Quiet',
   captionTail: 'from the recorded rescue, as it stood before the alarm tripped.',
-  passkey: { title: 'Your passkey', text: 'Only your passkey can sign for this wallet. There is no seed phrase, and no key of yours on our servers.' },
+  passkey: { title: 'Your passkey', text: "Only your passkey, your device's own unlock, can sign for this wallet. There is no seed phrase, and no key of yours on our servers." },
   rule: { title: 'Your exit rule', text: 'Fixed once armed, even by us. It allows one move only: your own supply, back to your wallet, and only while an exit alarm is on. Only your passkey can remove it or arm it again.' },
   anyone: { title: 'Anyone can send it', lead: 'When an exit alarm trips, anyone may send that move, and the sender pays its fee. Our bot watches for it.' },
   cannot: { title: 'What it cannot do', text: 'Send your money anywhere else, borrow, or change your rule. The only call it accepts is a withdrawal of your own supply to your own wallet.' },
@@ -105,11 +105,11 @@ export const TRUST_WORDS = {
   stillItems: [
     { id: 'cash', title: 'Cash in the pool', text: 'A rescue works only while the pool still has cash. After a borrow takes it, a withdrawal can take no more than what is left.' },
     { id: 'blend', title: "Blend's contracts", text: 'They hold the pool and everything in it. The exit only asks them to pay you back.' },
-    { id: 'feeds', title: 'The price feeds', text: "The alarms read the pool's own prices and an independent feed from Reflector. If a feed is wrong, the alarms can be wrong with it." },
+    { id: 'feeds', title: 'The price feeds', text: "The alarms read the pool's own prices and an independent price feed from Reflector. If a feed is wrong, the alarms can be wrong with it." },
     {
       id: 'code',
       title: 'The code, not yet reviewed',
-      text: 'The wallet is an OpenZeppelin smart account, and the exit rule is ours. No outside reviewer has gone over the code yet. Machine-checked proofs cover the rule\'s decision: which single call it lets through.',
+      text: 'The wallet is an OpenZeppelin smart account, an open-source wallet contract, and the exit rule is ours. No outside reviewer has gone over the code yet. Machine-checked proofs cover the rule\'s decision: which single call it lets through.',
     },
     { id: 'network', title: 'The test network', text: 'Everything here runs on testnet, with play money.' },
     { id: 'sender', title: 'Someone sending the exit', text: 'Our bot sends it, and anyone can. If no one does, nothing moves.' },

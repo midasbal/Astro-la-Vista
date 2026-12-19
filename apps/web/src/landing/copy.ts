@@ -4,8 +4,10 @@ export const HERO = {
   lineOne: 'Out before',
   lineTwo: 'the borrow.',
   sentence:
-    "Your savings sit in a Blend lending pool. When one of your wallet's exit alarms trips, anyone may send one move, and it can only bring your money back to your wallet. Our bot sends it within seconds.",
+    'Your savings sit in a Blend lending pool, a pot others borrow from. If an exit alarm trips, anyone may send one move, only back to your wallet.',
+  /** In plain words, for a saver with no DeFi background: what it is and the bad thing it guards against, said as a hope with its limit (never "will save"). */
+  plain: 'A smoke alarm for the pool: if an attack shows in time, your money can leave first. It may be late.',
   primary: 'Enter the app',
   quiet: 'Watch the recorded rescue',
-  note: 'Test network and play money only. The rescue shown on this site is a staged replay, recorded on chain.',
+  note: 'In the recorded rescue, our bot was out within seconds. Test network, play money; the rescue is a staged replay, recorded on chain.',
 } as const;

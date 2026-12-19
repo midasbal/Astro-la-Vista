@@ -7,7 +7,7 @@ import { replayFraming } from '@astro/chain/replay-check';
 import { HERO } from '../../apps/web/src/landing/copy.ts';
 import { COLOUR_STEPS, PARAMS, canvasAlpha, fillFrame, makePlan, newFrame, progressOf, sampleCells, scrollAt, sourceAlpha, targetAlpha, visibilityAt } from '../../apps/web/src/landing/dissolve-math.ts';
 import type { Cell } from '../../apps/web/src/landing/dissolve-math.ts';
-import { countWord, revealCopy, windowFacts } from '../../apps/web/src/landing/facts.ts';
+import { LEDGER_GLOSS, countWord, revealCopy, windowFacts } from '../../apps/web/src/landing/facts.ts';
 import { GLYPHS, GLYPH_UPM } from '../../apps/web/src/landing/glyph-data.ts';
 import { formatDebug, traceLine } from '../../apps/web/src/landing/scene-debug.ts';
 import { advanceOf, directionOf, fitReason, needsFrame, pitchReport, placeAfterSwitch, stickyState } from '../../apps/web/src/landing/scene-logic.ts';
@@ -141,8 +141,8 @@ test('the second section: the numbers come from the record, and the heading says
   assert.ok(!/\bone\b/.test(text.heading) && text.line.startsWith('About 15 seconds'));
   const twelve = revealCopy({ ledgers: 12, seconds: 60 });
   assert.equal(twelve.heading, 'The window was 12 ledgers.');
-  assert.equal(twelve.line, "About 60 seconds passed between the pool accepting a manipulated price and the attacker's borrow.", 'no lead, no second sentence');
-  assert.equal(revealCopy({ ledgers: 1, seconds: 5, lead: { ledgers: 1, wallets: 1 } }).line.endsWith('The bot had the armed wallet out 1 ledger before the pool accepted that price.'), true);
+  assert.equal(twelve.line, `About 60 seconds passed between the pool accepting a manipulated price and the attacker's borrow. ${LEDGER_GLOSS}`, 'no lead, no second sentence, and the word ledger explained');
+  assert.equal(revealCopy({ ledgers: 1, seconds: 5, lead: { ledgers: 1, wallets: 1 } }).line.endsWith(`The bot had the armed wallet out 1 ledger before the pool accepted that price. ${LEDGER_GLOSS}`), true);
   // no window in the record, or no bot exit: nothing is claimed
   assert.equal(windowFacts({ ...base, window: undefined }), undefined);
   const noBot = windowFacts({ ...base, exits: base.exits.map((e) => ({ ...e, by: 'owner' as const })) });

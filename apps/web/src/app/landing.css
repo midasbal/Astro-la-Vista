@@ -71,7 +71,7 @@
 .hero-sentence {
   max-width: 36rem;
   margin: 0 0 var(--space-5);
-  font-size: clamp(1.0625rem, 0.95rem + 0.6vw, 1.375rem);
+  font-size: clamp(1rem, 0.92rem + 0.7vw, 1.375rem); /* 16px on a phone, so that the sentence and the plain line below it fit the height the hero had before the plain line */
   line-height: 1.5;
   color: var(--read);
 }
@@ -2253,5 +2253,309 @@ button.to-top:hover .to-top-arrow {
   .to-top-frame rect,
   .to-top-arrow {
     transition: none;
+  }
+}
+
+/* the plain-words line under the hero sentence: a smaller line, so that the hero grows by little */
+.hero-plain {
+  max-width: 48rem;
+  margin: calc(-1 * var(--space-3)) 0 var(--space-5);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--accent);
+  font-size: var(--step--1);
+  line-height: 1.5;
+  color: var(--text);
+}
+
+/*
+ * "Check it yourself": the band after the recorded rescue. Three oxblood cards, stacked first and in a row from 48rem: a crimson number, a title, one line, the hash
+ * or address in mono and a link. Plain markup, no script. Compact on purpose: the landing is already long.
+ */
+.verify {
+  padding-top: clamp(3rem, 8svh, 5rem);
+}
+.verify-inner {
+  width: min(100%, var(--wide-width));
+  margin-inline: auto;
+  padding-inline: var(--wide-pad);
+}
+.verify-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.verify-label::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--accent);
+}
+.verify-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+.verify h2 {
+  max-width: none;
+  margin: 0;
+  font-size: clamp(1.75rem, 1.2rem + 2.2vw, 2.75rem);
+  line-height: 1.1;
+  text-wrap: balance;
+}
+.verify-intro {
+  margin: 0;
+  max-width: 34rem;
+  font-size: var(--step-0);
+  line-height: 1.5;
+  color: var(--read);
+}
+.verify-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.verify-check {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 1rem 1.1rem 1.1rem;
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+  border-top: 3px solid var(--oxblood-line);
+}
+.verify-index {
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  line-height: 1.5rem;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+.verify-check h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--display-tracking);
+  line-height: 1.1;
+  font-size: clamp(1.2rem, 1.05rem + 0.5vw, 1.45rem);
+  text-wrap: balance;
+}
+.verify-check p {
+  margin: 0;
+  max-width: none;
+  font-size: var(--step--1);
+  line-height: 1.6;
+  color: var(--read);
+}
+.verify-code {
+  display: block;
+  max-width: 100%;
+  padding: 0.35rem 0.6rem;
+  background: var(--ground);
+  border: 1px solid var(--oxblood-line);
+  font-size: var(--step--1);
+  letter-spacing: 0.02em;
+  color: var(--text);
+  overflow-wrap: normal;
+}
+.verify-link {
+  margin-top: auto;
+  padding-top: var(--space-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  min-height: 2.75rem;
+}
+.verify-link::after {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  background: var(--accent);
+}
+.verify-note {
+  margin: var(--space-4) 0 0;
+  max-width: 40rem;
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+
+/*
+ * "The whole rule": the exit policy's decision as real source, in the trust section. Stacked first (the lead, the code, the facts); from 64rem the code stands
+ * on the right with the lead and the facts beside it. The code box is as wide as the column and scrolls sideways inside itself, never the page; its colours
+ * are tokens on the oxblood surface (all pass the contrast test): keywords crimson, types sage, comments muted, the rest paper.
+ */
+.rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  margin: 0 0 var(--section-gap);
+}
+.rule-head {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+}
+.rule h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--display-tracking);
+  line-height: 1.1;
+  font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.4rem);
+}
+.rule-lead {
+  margin: 0;
+  max-width: 34rem;
+  font-size: var(--step--1);
+  line-height: 1.6;
+  color: var(--read);
+}
+.rule-code {
+  margin: 0;
+  min-width: 0;
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+  border-top: 3px solid var(--oxblood-line);
+}
+.rule-code figcaption {
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--oxblood-line);
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.rule-code pre {
+  margin: 0;
+  padding: 0.9rem 1rem 1rem 0;
+  background: none;
+  border: 0;
+  overflow-x: auto;
+  font-size: 0.75rem;
+  line-height: 1.65;
+  tab-size: 4;
+  color: var(--text);
+}
+.rule-code code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0;
+  background: none;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-size: inherit;
+}
+.rl::before {
+  content: attr(data-n);
+  display: inline-block;
+  width: 2.75rem;
+  padding-right: 1rem;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+.rc-keyword {
+  color: var(--accent);
+}
+.rc-type {
+  color: var(--sage);
+}
+.rc-comment {
+  color: var(--muted);
+}
+.rc-string,
+.rc-number {
+  color: var(--read);
+}
+.rule-facts {
+  display: grid;
+  gap: var(--space-3);
+  align-content: start;
+}
+.rule-facts p {
+  margin: 0;
+  max-width: 34rem;
+  font-size: var(--step--1);
+  line-height: 1.6;
+  color: var(--read);
+}
+.rule-count {
+  font-family: var(--font-mono);
+  font-size: var(--step-2);
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text);
+}
+.rule-review {
+  color: var(--text);
+}
+.rule-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 600;
+  min-height: 2.75rem;
+  width: fit-content;
+}
+.rule-link::after {
+  content: '';
+  width: 0.4rem;
+  height: 0.4rem;
+  background: var(--accent);
+}
+
+@media (min-width: 48rem) {
+  .verify-checks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5);
+  }
+  .verify-head {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 28rem);
+    align-items: end;
+    column-gap: var(--space-7);
+  }
+  .verify-label {
+    grid-column: 1 / -1;
+  }
+  .rule-code pre {
+    font-size: 0.8125rem;
+  }
+}
+@media (min-width: 64rem) {
+  .rule {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'head code'
+      'facts code';
+    column-gap: var(--space-7);
+    align-items: start;
+  }
+  .rule-head {
+    grid-area: head;
+  }
+  .rule-code {
+    grid-area: code;
+  }
+  .rule-facts {
+    grid-area: facts;
   }
 }

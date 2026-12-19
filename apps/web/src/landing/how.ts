@@ -30,22 +30,22 @@ export const HOW: How = {
     {
       id: 'key',
       title: 'Make a passkey wallet',
-      text: 'Tap Create wallet and approve one passkey prompt, on your device or in your password manager. No seed phrase, and nothing to pay: a throwaway account in your browser covers the fees. Then tap Send 100 test lumens.',
+      text: "Tap Create wallet and approve one passkey prompt: your device's own unlock, or your password manager's. No seed phrase, and nothing to pay: a throwaway account in your browser covers the fees. Then tap Send 100 test lumens.",
     },
     {
       id: 'supply',
       title: 'Supply and arm',
-      text: 'Put play money into a Blend pool and arm your exit rule, in one passkey signature. Once armed the rule is fixed: it can only ever bring your own supply back to your wallet.',
+      text: 'Put play money into a Blend pool, a pot that others borrow from, and arm your exit rule, in one passkey signature. Once armed the rule is fixed: it can only ever bring your own supply back to your wallet.',
     },
     {
       id: 'alarm',
       title: 'Trip an exit alarm',
-      text: 'Under Practice controls, tap Move the practice price (Stack 1) or Pull the cover (Stack 2). Within a minute the alarm turns on for every wallet armed in that practice pool, other people\'s too.',
+      text: "Under Practice controls, tap Move the practice price (Stack 1, Blend's own test pool with our practice market) or Pull the cover (Stack 2, our own copy of Blend with practice tokens). Within a minute the alarm turns on for every wallet armed in that practice pool, other people's too.",
     },
     {
       id: 'exit',
       title: 'Watch it come back',
-      text: 'Our bot sends the exit within a few ledgers of the alarm, and your money returns to your wallet, and only there. Watch it on your wallet\'s status page, then tap Put the price back, or Put the cover back on Stack 2, so the pool is quiet for the next visitor.',
+      text: "In our practice runs the bot has sent the exit within a few ledgers of the alarm, and anyone can send it. Your money returns to your wallet, and only there. Watch it on your wallet's status page, then tap Put the price back, or Put the cover back on Stack 2, so the pool is quiet for the next visitor.",
     },
   ],
   primary: { text: 'Try it yourself', href: '/w' },

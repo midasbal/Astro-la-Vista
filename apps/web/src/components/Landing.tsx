@@ -40,6 +40,7 @@ export function Landing({ reveal, story, debug = false }: { reveal: RevealCopy |
               </h1>
               <div className="hero-rest" data-fade="rest">
                 <p className="hero-sentence">{HERO.sentence}</p>
+                <p className="hero-plain">{HERO.plain}</p>
                 <p className="hero-actions">
                   <a className="button primary" href="/w" data-magnetic="">
                     <span className="button-label" data-magnetic-label="">
@@ -88,7 +89,6 @@ export function Landing({ reveal, story, debug = false }: { reveal: RevealCopy |
                       <p className="story-scope">{story.scope}</p>
                       <p className="story-links">
                         <a href={story.links.all.href}>{story.links.all.text}</a>
-                        <a href={story.links.check.href}>{story.links.check.text}</a>
                       </p>
                     </div>
                     <p className="story-progress" aria-hidden="true">

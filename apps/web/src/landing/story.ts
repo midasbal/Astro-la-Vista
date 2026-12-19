@@ -23,7 +23,8 @@ export interface Story {
   readonly sub: string;
   readonly steps: readonly StoryStep[];
   readonly scope: string;
-  readonly links: { readonly all: { readonly text: string; readonly href: string }; readonly check: { readonly text: string; readonly href: string } };
+  /** the one link inside the scene; the checks are the band after it (landing/verify.ts) */
+  readonly links: { readonly all: { readonly text: string; readonly href: string } };
   readonly timeline: Timeline;
   /** the number of texts the scroll walks through: the introduction under the heading, then the steps */
   readonly slots: number;
@@ -35,8 +36,8 @@ export interface Story {
 export const STORY_WORDS = {
   label: 'The recorded rescue',
   allLink: 'Every ledger, every transaction',
-  checkLink: 'Check it yourself',
-  checkHref: '/replay#verify',
+  playMoney: 'play dollars',
+  collateral: 'the collateral token of the practice pool',
   scopeLead: 'A staged replay on our own practice pool, on the test network.',
   scopeTail: 'Every figure here is read from the recorded run.',
   markers: { armed: 'armed', pump: 'pump', alarm: 'alarm readable', exits: 'bot exits', accepted: 'price accepted', borrow: 'borrow' },
@@ -46,6 +47,8 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 /** An amount for a sentence: whole units to two decimals, the decimals dropped when they are zero. */
 export const amountText = (stroops: string): string => unitsText(stroops).replace(/\.00$/, '');
 const upper = (id: string): string => id.toUpperCase();
+/** The alarms that read the price, so that they can trip before a borrow; the others (2, 6, 7) read the pool's cash and debt, and may trip after it. */
+export const EARLY_ALARMS: readonly number[] = [3, 4, 5];
 
 /** The wallets named in a sentence: "W", "W and W2", "W, W2 and W4". */
 export function listOf(names: readonly string[]): string {
@@ -118,17 +121,18 @@ export function buildStory(replay: PublicReplay): Story | undefined {
   const returnedByArmed = arming[0]?.wallet?.returned ?? '0';
   const sameReturn = arming.every((a) => a.wallet?.returned === returnedByArmed);
 
-  const alarmText = `alarm ${f(alarmNumber)}, no usable price`;
+  // the early alarms (3, 4, 5) read the price before any borrow; the late ones (2, 6, 7) read the pool's cash and debt, and can come after the cash is gone
+  const alarmText = `alarm ${f(alarmNumber)}, ${EARLY_ALARMS.includes(alarmNumber) ? 'an early one: ' : ''}no usable price`;
   const steps: StoryStep[] = [
     {
       id: 'armed',
       title: `${capital(countWord(arming.length))} wallet${arming.length === 1 ? '' : 's'} armed. One did not.`,
-      text: `${listOf(names)} ${same ? `each put in ${money(supplied[0] as string)} and ` : ''}armed the exit rule. ${unarmed.wallet} put in the same, ${money(unarmed.supplied)}, and did not arm.`,
+      text: `${listOf(names)} ${same ? `each put in ${money(supplied[0] as string)}${symbol === undefined ? '' : ` (${STORY_WORDS.playMoney})`} and ` : ''}armed the exit rule, which lets anyone move their supply back to their wallet while an alarm is on. ${unarmed.wallet} put in the same, ${money(unarmed.supplied)}, and did not arm.`,
     },
     {
       id: 'pump',
       title: 'A thin market is pumped.',
-      text: `The attacker pushed the price of ${asset ?? 'the collateral'}${level === undefined ? '' : ` to ${f(level)}`} on a thin market of ours. The pool did not take that price yet.`,
+      text: `The attacker pushed the price of ${asset === undefined ? 'the collateral' : `${asset} (${STORY_WORDS.collateral})`}${level === undefined ? '' : ` to ${f(level)}`} on a thin market of ours, one with so few trades that a single buyer can move the price. The pool did not take that price yet.`,
     },
     {
       id: 'bot',
@@ -200,7 +204,7 @@ export function buildStory(replay: PublicReplay): Story | undefined {
     sub: `Run ${f(replay.run)}`,
     steps,
     scope: `${STORY_WORDS.scopeLead} ${STORY_WORDS.scopeTail}`,
-    links: { all: { text: STORY_WORDS.allLink, href: '/replay' }, check: { text: STORY_WORDS.checkLink, href: STORY_WORDS.checkHref } },
+    links: { all: { text: STORY_WORDS.allLink, href: '/replay' } },
     timeline,
     slots: steps.length + 1,
     figures,

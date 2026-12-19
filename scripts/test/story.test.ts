@@ -49,7 +49,7 @@ test('every figure in the text is the record\'s, and the words around the figure
 test('the typed words of the section (the labels, links and scope line) hold no digit', () => {
   assert.ok(!/\d/.test(JSON.stringify(STORY_WORDS)));
   assert.equal(story.links.all.href, '/replay');
-  assert.equal(story.links.check.href, '/replay#verify');
+  assert.ok(!('check' in story.links), 'the check link is the band after the rescue (verify.test.ts), not a second one here');
   assert.match(story.scope, /staged replay on our own practice pool, on the test network/);
 });
 
@@ -285,14 +285,14 @@ test('the static state shows everything: every label, every bar, both accents', 
 
 test('the section\'s served markup is checked against the record: a good page passes and each kind of damage is named', () => {
   const li = story.steps.map((s) => `<li class="story-step" data-step=""><h3>${s.title}</h3><p>${s.text}</p></li>`).join('');
-  const good = `<div class="scene" id="landing-scene" data-dissolve="off" data-story=""><section class="reveal"><p class="story-label" data-story-label="">x</p><ol class="story-steps">${li}</ol><div class="story-end"><p class="story-scope">${story.scope}</p><p class="story-links"><a href="${story.links.all.href}">x</a><a href="${story.links.check.href}">y</a></p></div><div class="story-visual" aria-hidden="true"><svg></svg><canvas></canvas></div></section></div>`;
+  const good = `<div class="scene" id="landing-scene" data-dissolve="off" data-story=""><section class="reveal"><p class="story-label" data-story-label="">x</p><ol class="story-steps">${li}</ol><div class="story-end"><p class="story-scope">${story.scope}</p><p class="story-links"><a href="${story.links.all.href}">x</a></p></div><div class="story-visual" aria-hidden="true"><svg></svg><canvas></canvas></div></section></div>`;
   assert.deepEqual(storyProblems(good, story), []);
   assert.match(storyProblems(good.replace('data-dissolve="off"', 'data-dissolve="on"'), story).join(), /plain state/);
   assert.match(storyProblems(good.replace('aria-hidden="true"', ''), story).join(), /not hidden/);
   assert.match(storyProblems(good.replace(story.steps[2]?.title ?? '', 'Changed'), story).join(), /step 3 is titled/);
   assert.match(storyProblems(good.replace('<li class="story-step" data-step="">', '<li class="story-step" data-step=""><span style="x"></span>'), story).join(), /style attribute/);
   assert.match(storyProblems(good.replace(`href="${story.links.all.href}"`, 'href="/x"'), story).join(), /does not link to \/replay/);
-  assert.match(storyProblems(good.replace(`href="${story.links.check.href}"`, 'href="https://example.org/"'), story).join(), /verify block/);
+  assert.match(storyProblems(good.replace('</p></div><div class="story-visual"', '<a href="/replay#verify">y</a></p></div><div class="story-visual"'), story).join(), /band after it replaces it/);
   assert.match(storyProblems(good.replace(story.scope, 'nothing'), story).join(), /staged replay/);
   assert.match(storyProblems(good.replace('<canvas></canvas>', ''), story).join(), /one drawing and one canvas/);
   assert.match(storyProblems('<main></main>', story).join(), /no recorded rescue/);

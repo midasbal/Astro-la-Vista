@@ -49,7 +49,7 @@ export function commitOf(build: string): { short: string; url: string } | undefi
 
 export const FOOTER = {
   statement: 'Your exit is waiting.',
-  sentence: 'A passkey wallet whose exit rule lets anyone pull your savings out of a lending pool when an alarm trips, on the test network with play money.',
+  sentence: 'A passkey wallet whose exit rule lets anyone move your savings out of a lending pool and back to your wallet when an alarm trips, on the test network with play money.',
   columns: [
     {
       label: 'Product',
