@@ -19,12 +19,12 @@
   --button-text: #0f0c0c; /* the label of a primary button: ink on paper */
 
   /* supporting colours, all derived from the palette above (rules for using them: notes/66). Contrast of text on each, from tokens.css by scripts/test/contrast.test.ts:
-     paper (--text) on --oxblood 14.2, on --oxblood-raised 13.2, on --crimson-block 4.9; --read on --oxblood 9.9; --muted on --oxblood 6.4;
+     paper (--text) on --oxblood 14.2, on --oxblood-raised 13.2, on --crimson-block 5.6; --read on --oxblood 9.9; --muted on --oxblood 6.4;
      crimson (--accent) text on --oxblood 5.0, on --oxblood-raised 4.7, on --ground 5.6; ink (--button-text) on crimson 5.6; sage on --sage-deep 7.3 and on --ground 8.7 */
   --oxblood: #2b1115; /* a surface: the trust card, the dependency cards */
   --oxblood-raised: #381419; /* a surface one step up: a card on a card, a hover */
   --oxblood-line: #4d1f26; /* hairlines on those surfaces (not text) */
-  --crimson-block: #b82d3b; /* the solid block behind a heading's key word, a deeper step of the accent so that paper text on it passes AA; paper text on it */
+  --crimson-block: #a42d39; /* the solid block behind a heading's key word, a deeper step of the accent so that paper text on it passes AA; paper text on it */
   --sage: var(--state-quiet); /* the quiet state: its square and its word */
   --sage-deep: #16221e; /* a surface for something quiet */
   --mark-bg: var(--crimson-block); /* the one treatment of a heading's key word, on every section heading below the hero */

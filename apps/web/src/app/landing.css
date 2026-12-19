@@ -569,18 +569,22 @@
  * The block encloses the whole word: its ascenders, its descenders and a full stop that ends it. Measured in the heading font (Anybody 800,
  * 125 percent wide) on a line of height 1: the baseline is 0.767em from the top of the line, the face's tallest ink (the ascender of l and d)
  * rises 0.797em above it and its lowest (the descender of g and y) falls 0.25em under it, so the ink runs from 0.03em above the line to 0.017em
- * under it. The block reaches --mark-pad (0.075em) past that ink at the top and the bottom, and the sides are padded the same distance from the
- * ink (the letters' own side bearings are about 0.03em, so the padding is 0.045em). Every word gets the same block height, whatever its letters.
+ * under it. The block reaches --mark-pad (0.085em) past that ink at the top and the bottom, and the sides are padded the same distance from the
+ * ink (the letters' own side bearings are about 0.03em, so the padding is 0.06em on the left and 0.07em on the right, where the stop is). The corners are rounded
+ * by 0.1em. Every word gets the same block height, whatever its letters.
  * The block is a pseudo-element: it takes no room, so the line's height and the lines around it do not move. Paper on --mark-bg passes AA (tokens.css).
  */
 .mark {
-  --mark-pad: 0.075em;
+  --mark-pad: 0.085em; /* beyond the ink, above and below */
+  --mark-pad-l: 0.06em; /* at the sides (the letters' own bearings, about 0.03em, come on top); a little more on the right, where a full stop or question mark ends the word */
+  --mark-pad-r: 0.07em;
+  --mark-r: 0.1em; /* the block's corner radius: about a twelfth of its height, enough to soften it without making it a pill */
   position: relative;
   display: inline-block;
   isolation: isolate;
   white-space: nowrap;
-  padding: 0 0.045em;
-  margin: 0 -0.045em; /* the word keeps its place in the line; the block reaches out of it on both sides */
+  padding: 0 var(--mark-pad-r) 0 var(--mark-pad-l);
+  margin: 0 calc(-1 * var(--mark-pad-r)) 0 calc(-1 * var(--mark-pad-l)); /* the word keeps its place in the line; the block reaches out of it on both sides */
   line-height: 1;
 }
 .mark::before {
@@ -588,12 +592,12 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: -0.105em;
-  bottom: -0.092em;
+  top: calc(-0.03em - var(--mark-pad));
+  bottom: calc(-0.017em - var(--mark-pad));
   z-index: -1;
   background: var(--mark-bg);
-  transform-origin: left center;
-  transform: scaleX(var(--mark-p, 1));
+  /* drawn in from the left by clipping, not by scaling, so the corners keep their radius and the edge that is drawing is as soft as the finished one */
+  clip-path: inset(0 calc((1 - var(--mark-p, 1)) * 100%) 0 0 round var(--mark-r));
 }
 .mark-word,
 .mark-stop {
@@ -1498,16 +1502,39 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-2) var(--space-5);
+  min-height: clamp(2.4rem, 1.4rem + 3.4vw, 3.8rem);
 }
 .live-num {
   margin: 0;
   max-width: none;
   font-family: var(--font-mono);
   font-size: clamp(2rem, 1.2rem + 3.2vw, 3.5rem);
-  line-height: 1;
+  line-height: 1.1;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   color: var(--text);
+  white-space: nowrap;
+}
+/* one digit: the old one rolls up and out while the new one rolls up and in; the box clips them */
+.live-digit {
+  position: relative;
+  display: inline-block;
+  width: 1ch;
+  height: 1.1em;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.live-digit-in {
+  display: block;
+}
+.live-digit-in[data-roll] {
+  animation: live-roll-in 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.live-digit-out {
+  position: absolute;
+  left: 0;
+  top: 0;
+  animation: live-roll-out 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 .live-cap,
 .live-key {
@@ -1529,89 +1556,142 @@
 .live-panel[data-stale] .live-cap {
   color: var(--read);
 }
+/*
+ * The row: one square for each ledger of the last --count (the script sets it: 120 on a wide screen, 48 on a phone). The squares sit still on a track; the track
+ * moves left by one place for each ledger that arrives, so the newest slides in from the right. Pitch is the row's width over the count. The row clips what
+ * slides past either edge; it is the only thing here that clips.
+ */
 .live-row {
-  --sq: 0.75rem;
+  --y: 2.9rem;
   position: relative;
   container-type: inline-size;
-  height: 6.25rem;
-  margin: var(--space-5) 0 var(--space-3);
+  height: 6.4rem;
+  margin: var(--space-4) 0 0;
   overflow: hidden;
 }
-.live-axis {
+.live-track {
+  --pitch: calc(100cqw / var(--count));
+  --sq: calc(var(--pitch) * 0.74);
   position: absolute;
-  left: 0;
-  right: 0;
-  top: 4rem;
-  height: 1px;
-  background: var(--hairline);
-}
-.live-read,
-.live-exit {
-  position: absolute;
-  left: 0;
-  width: var(--sq);
-  height: var(--sq);
-  transform: translateX(calc(var(--x) * (100cqw - var(--sq))));
-  transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
-  animation: live-in 0.7s ease-out both;
-}
-.live-read {
-  top: calc(4rem - var(--sq) / 2);
-}
-.live-exit {
-  top: 0.25rem;
-}
-.live-sq,
-.live-exit-sq {
-  display: block;
-  width: 100%;
-  height: 100%;
+  inset: 0;
+  transform: translateX(calc(var(--shift) * var(--pitch) * -1));
+  transition: transform 0.9s cubic-bezier(0.25, 0.7, 0.2, 1);
 }
 .live-sq {
+  position: absolute;
+  left: 0;
+  top: var(--y);
+  width: var(--sq);
+  height: var(--sq);
   background: var(--muted);
+  opacity: var(--o, 1);
+  transform: translateX(calc(var(--i) * var(--pitch)));
+  transition: opacity 0.9s ease, background-color 0.6s ease;
+  animation: live-in 0.6s ease-out both;
+  animation-delay: calc(var(--n, 0) * 6ms);
 }
-.live-read[data-latest] .live-sq {
+.live-sq[data-newest] {
   background: var(--text);
+  opacity: 1;
 }
-.live-exit-sq {
+.live-sq[data-kind='checkin'],
+.live-swatch[data-kind='checkin'] {
+  background: var(--sage);
+  opacity: 1;
+}
+.live-sq[data-kind='exit'],
+.live-swatch[data-kind='exit'] {
   background: var(--accent);
+  opacity: 1;
 }
-.live-exit::after {
+/* the newest ledger and the marked ones stand out of the row: the same square, one and two thirds larger */
+.live-sq[data-newest],
+.live-sq[data-kind] {
+  transform: translateX(calc(var(--i) * var(--pitch))) scale(1.7);
+}
+/* a mark on the row: a hairline from the square to its label, the label above for an exit and below for a check-in */
+.live-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--sq);
+  height: 100%;
+  transform: translateX(calc(var(--i) * var(--pitch)));
+  animation: live-in 0.6s ease-out both;
+}
+.live-pin::before {
   content: '';
   position: absolute;
   left: calc(50% - 0.5px);
-  top: var(--sq);
   width: 1px;
-  height: calc(3.75rem - var(--sq) - var(--sq) / 2);
-  background: var(--accent);
-  opacity: 0.55;
+  background: var(--hairline);
 }
-.live-exit-label,
-.live-jump {
+.live-pin[data-kind='exit']::before {
+  top: 1.5rem;
+  height: calc(var(--y) - 1.5rem);
+  background: var(--accent);
+  opacity: 0.6;
+}
+.live-pin[data-kind='checkin']::before {
+  top: calc(var(--y) + var(--sq));
+  height: 1rem;
+  background: var(--sage);
+  opacity: 0.6;
+}
+.live-pin-label {
   position: absolute;
+  left: 0;
   font-family: var(--font-mono);
   font-size: var(--step--2);
   line-height: 1;
   white-space: nowrap;
-}
-.live-exit-label {
-  top: 0.1rem;
-  left: calc(var(--sq) + 0.4rem);
   color: var(--read);
 }
-.live-exit[data-end] .live-exit-label {
-  left: auto;
-  right: calc(var(--sq) + 0.4rem);
+.live-pin[data-kind='exit'] .live-pin-label {
+  top: 0.2rem;
 }
-.live-jump {
-  top: calc(var(--sq) + 0.3rem);
-  left: 50%;
-  transform: translateX(-50%);
+.live-pin[data-kind='checkin'] .live-pin-label {
+  top: calc(var(--y) + var(--sq) + 1.2rem);
+}
+.live-pin[data-end] .live-pin-label {
+  left: auto;
+  right: 0;
+}
+.live-ends {
+  display: flex;
+  justify-content: space-between;
+  margin: var(--space-2) 0 var(--space-4);
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--muted);
+}
+.live-swatch {
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin: 0 0.15rem 0 0.4rem;
+  vertical-align: baseline;
+  background: var(--muted);
+}
+@media (max-width: 39.99rem) {
+  .live-key-item {
+    display: block;
+  }
+  .live-key-item + .live-key-item {
+    margin-top: var(--space-1);
+  }
 }
 @keyframes live-in {
   from { opacity: 0; }
-  to { opacity: 1; }
+}
+@keyframes live-roll-in {
+  from { opacity: 0; transform: translateY(70%); }
+}
+@keyframes live-roll-out {
+  to { opacity: 0; transform: translateY(-70%); }
 }
 .live-facts {
   display: grid;
@@ -1692,11 +1772,6 @@
   font-size: var(--step--1);
   color: var(--read);
 }
-@media (max-width: 39.99rem) {
-  .live-jump {
-    display: none;
-  }
-}
 @media (min-width: 48rem) {
   .live-facts {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1713,9 +1788,15 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .live-read,
-  .live-exit {
+  .live-track,
+  .live-sq,
+  .live-pin,
+  .live-digit-in,
+  .live-digit-out {
     transition: none;
     animation: none;
+  }
+  .live-digit-out {
+    display: none;
   }
 }

@@ -321,12 +321,13 @@ export function howProblems(body: string): string[] {
 
 /**
  * The live strip as the server sends it, before the browser has read anything: its label, its heading with exactly one word on the colour block, its sentence, the
- * visual (the row of ledgers) hidden from a screen reader, the three facts as real text (a label and a plain "not read yet" each, never a number that was not read),
- * the message for a browser without scripts, and its one link, to the full board further down. No style attribute and no script tag.
+ * row of ledgers hidden from a screen reader and carrying no style, the key line, the three facts as real text (a label and a plain "not read yet" each, never a number
+ * that was not read), the message for a browser without scripts, and its one link, to the full board further down. No style attribute and no script tag.
  */
 export function liveProblems(body: string): string[] {
   const text = (html: string): string =>
     html
+      .replace(/<!--[\s\S]*?-->/g, '')
       .replace(/<[^>]*>/g, ' ')
       .replace(/&#x27;|&#39;/g, "'")
       .replace(/&quot;/g, '"')
@@ -348,6 +349,9 @@ export function liveProblems(body: string): string[] {
   if (((heading?.[1] ?? '').match(/data-trust-mark/g) ?? []).length !== 1) problems.push('the live heading should have exactly one word on the colour block');
   if (!text(html).includes(LIVE.intro)) problems.push('the live strip lacks its sentence');
   if (!/class="live-row" aria-hidden="true"/.test(html)) problems.push('the row of ledgers is not hidden from a screen reader');
+  if (/class="live-sq"/.test(html)) problems.push('the server sent a square: no ledger may be drawn before the page has read one');
+  const key = text(/<p class="live-key">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? '');
+  for (const part of [LIVE.key.ledger, `Sage: ${LIVE.key.checkin}.`, `Crimson: ${LIVE.key.exit}.`]) if (!key.includes(part)) problems.push(`the key line lacks "${part}"`);
   const facts = [...html.matchAll(/<div class="live-fact"[^>]*>([\s\S]*?)<\/div>/g)].map((m) => m[1] ?? '');
   const labels = [LIVE.facts.bot, LIVE.facts.pools, LIVE.facts.exit];
   if (facts.length !== 3) problems.push(`the live strip has ${facts.length} facts, expected 3`);

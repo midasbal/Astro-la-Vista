@@ -107,39 +107,39 @@ test('the landing\'s sections are one space apart: the scene hands over into the
   assert.match(story, /--scene-tail/);
 });
 
-test('the heading block encloses the whole word: ink of the tallest ascender to the lowest descender, with the same padding on all four sides, taking no room', () => {
+test('the heading block encloses the whole word: ink of the tallest ascender to the lowest descender, even padding, a soft corner, taking no room', () => {
   const band = declarationsOf(landing, '.mark::before').join(' ');
-  const top = Number(/top:\s*(-[0-9.]+)em/.exec(band)?.[1]);
-  const bottom = Number(/bottom:\s*(-[0-9.]+)em/.exec(band)?.[1]);
+  const mark = declarationsOf(landing, '.mark').join(' ');
+  const em = (name: string): number => Number(new RegExp(`${name}:\\s*([0-9.]+)em`).exec(mark)?.[1]);
+  const pad = em('--mark-pad');
+  const padL = em('--mark-pad-l');
+  const padR = em('--mark-pad-r');
+  const radius = em('--mark-r');
   // measured in the heading font (Anybody 800, 125 percent wide) on a line of height 1 (notes/69): the baseline is 0.767em from the top, the face's tallest ink
-  // (l, d) 0.797em above it, its lowest (g, y) 0.25em under it
-  const baseline = 0.767;
+  // (l, d) 0.797em above it, its lowest (g, y) 0.25em under it, so the ink runs from 0.03em above the line to 0.017em under it
   const ascender = 0.797;
   const descender = 0.25;
-  const inkTop = baseline - ascender; // from the top of the line, negative: above it
-  const inkBottom = baseline + descender - 1; // from the bottom of the line, positive: under it
-  const padTop = inkTop - top;
-  const padBottom = -bottom - inkBottom;
-  assert.ok(padTop > 0.06 && padTop < 0.09, `${padTop.toFixed(3)}em above the tallest ink`);
-  assert.ok(padBottom > 0.06 && padBottom < 0.09, `${padBottom.toFixed(3)}em under the lowest ink`);
-  assert.ok(Math.abs(padTop - padBottom) < 0.006, 'the same above and below');
-  const mark = declarationsOf(landing, '.mark').join(' ');
-  const side = Number(/padding:\s*0\s+([0-9.]+)em/.exec(mark)?.[1]);
-  const pad = Number(/--mark-pad:\s*([0-9.]+)em/.exec(mark)?.[1]);
-  assert.ok(Math.abs(padTop - pad) < 0.006, 'the custom property says the padding the offsets give');
-  // the letters' own side bearings are about 0.03em on each side: ink padding at the side is the padding plus that
-  assert.ok(Math.abs(side + 0.03 - padTop) < 0.012, `side padding ${side}em plus the bearings is the padding above and below`);
-  assert.match(mark, new RegExp(`margin:\\s*0\\s+-${side}em`), 'the word keeps its place: the margin takes back the padding');
-  assert.ok(!/(^|[^-])(padding|margin)[^;]*[0-9]em/.test(band), 'the block is positioned only, it takes no room');
-  // the block reaches 0.075em past the ink, so a heading that carries one needs a line pitch of at least ink + padding = 1.047 + 0.075 for it not to touch a neighbouring line
+  const baseline = 0.767;
+  assert.match(band, /top:\s*calc\(-0\.03em - var\(--mark-pad\)\)/, 'the block starts the padding above the tallest ink');
+  assert.match(band, /bottom:\s*calc\(-0\.017em - var\(--mark-pad\)\)/, 'and ends it under the lowest');
+  assert.ok(Math.abs(baseline - ascender + 0.03) < 1e-9 && Math.abs(baseline + descender - 1 - 0.017) < 1e-9, 'the offsets are the measured ink');
+  assert.ok(pad >= 0.07 && pad <= 0.1, `padding of ${pad}em above and below the ink`);
+  // the sides: the padding plus the letters' bearings (about 0.03em) is near the vertical padding, a little more on the right for the stop
+  assert.ok(padL + 0.03 >= pad - 0.06 && padL + 0.03 <= pad + 0.03, `left ${padL}`);
+  assert.ok(padR >= padL, 'at least as much room on the right, where a full stop or question mark ends the word');
+  assert.ok(radius >= 0.06 && radius <= 0.14, `a corner of ${radius}em: soft, not a pill`);
+  assert.match(mark, /padding:\s*0 var\(--mark-pad-r\) 0 var\(--mark-pad-l\)/);
+  assert.match(mark, /margin:\s*0 calc\(-1 \* var\(--mark-pad-r\)\) 0 calc\(-1 \* var\(--mark-pad-l\)\)/, 'the word keeps its place: the margin takes back the padding');
+  // a heading that carries a block needs a line pitch of at least ink + padding for the block not to touch a neighbouring line
   for (const selector of ['.trust h2', '.how h2', '.live h2']) {
     const lh = Number(/line-height:\s*([0-9.]+)/.exec(declarationsOf(landing, selector).join(' '))?.[1]);
-    assert.ok(lh >= ascender + descender + 0.017 - 0.03 + padTop + 0.0, `${selector} has a line height of ${lh}`);
-    assert.ok(lh >= 1.12, `${selector} has a line height of ${lh}`);
+    assert.ok(lh >= 0.03 + 1 + 0.017 + pad, `${selector} has a line height of ${lh}`);
   }
+  assert.ok(!/(^|[^-])(padding|margin)[^;]*[0-9]em/.test(band), 'the block is positioned only, it takes no room');
   assert.match(band, /position:\s*absolute/);
-  assert.match(band, /transform:\s*scaleX\(var\(--mark-p, 1\)\)/, 'it still draws in from the left');
-  assert.match(band, /transform-origin:\s*left center/);
+  // drawn in from the left by clipping, so that the radius stays and the drawing edge is as soft as the finished one
+  assert.match(band, /clip-path:\s*inset\(0 calc\(\(1 - var\(--mark-p, 1\)\) \* 100%\) 0 0 round var\(--mark-r\)\)/);
+  assert.ok(!/transform/.test(band), 'no scaling: a scaled corner is a squashed corner');
   assert.ok(declarationsOf(landing, '.mark').some((d) => /line-height:\s*1;/.test(d)), 'the band is measured for a line height of 1');
   assert.ok(declarationsOf(landing, '.mark-stop').some((d) => /color:\s*var\(--mark-ink\)/.test(d)), 'the full stop is paper over the band, like the word');
   assert.ok(declarationsOf(landing, '.mark').some((d) => /white-space:\s*nowrap/.test(d)), 'a word and its stop are never split across lines');
