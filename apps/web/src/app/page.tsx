@@ -5,6 +5,7 @@ import { isPublicReplay } from '@astro/chain/replay';
 import { replayFraming } from '@astro/chain/replay-check';
 import { How } from '../components/How.tsx';
 import { Landing } from '../components/Landing.tsx';
+import { Live } from '../components/Live.tsx';
 import { Trust } from '../components/Trust.tsx';
 import { HERO } from '../landing/copy.ts';
 import { revealCopy, windowFacts } from '../landing/facts.ts';
@@ -29,6 +30,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       <Landing reveal={facts !== undefined ? revealCopy(facts) : undefined} story={facts !== undefined ? story : undefined} debug={debug} />
       {trust !== undefined && <Trust trust={trust} />}
       <How />
+      <Live />
       <div className="home-rest">
         <div className="home-rest-inner">
           <HostPanel />

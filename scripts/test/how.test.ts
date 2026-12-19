@@ -25,7 +25,7 @@ function declarationsOf(source: string, selector: string): string[] {
   return out;
 }
 
-const allWords = (): string[] => [HOW.label, HOW.headingParts.text, HOW.intro, ...HOW.steps.flatMap((s) => [s.title, s.text]), HOW.primary.text, HOW.quiet.text];
+const allWords = (): string[] => [HOW.label, HOW.headingParts.text, HOW.intro, ...HOW.steps.flatMap((s) => [s.title, s.text]), HOW.primary.text];
 
 test('the words hold no digit and no dash, say four steps in order, and match the heading', () => {
   for (const w of allWords()) {
@@ -37,9 +37,9 @@ test('the words hold no digit and no dash, say four steps in order, and match th
   assert.deepEqual(HOW.steps.map((s) => s.id), ['key', 'supply', 'alarm', 'exit']);
   assert.equal(HOW.headingParts.before + HOW.headingParts.mark + HOW.headingParts.after, HOW.headingParts.text);
   assert.equal(HOW.headingParts.mark, 'rescue');
-  assert.deepEqual([HOW.primary.href, HOW.quiet.href], ['/w', '/s']);
+  assert.equal(HOW.primary.href, '/w');
+  assert.ok(!('quiet' in HOW), 'the section ends on its one action: the trust section above already has the link to check a wallet');
   assert.equal(HOW.primary.text, 'Try it yourself');
-  assert.equal(HOW.quiet.text, 'Check any wallet');
   assert.ok(!/minutes? , start to finish|five minutes/.test(HOW.intro), 'no timing claim that was not measured');
 });
 
@@ -55,7 +55,7 @@ test('every button and section the words name is in the app, under that name', (
   for (const name of APP_NAMES) assert.ok(app.includes(name), `the app has no "${name}"`);
   // the words use the ones they need: a name in APP_NAMES that no step says would be a claim nobody made
   const said = HOW.steps.map((s) => s.text).join(' ');
-  for (const name of ['Create wallet', 'Send 100 test lumens', 'Practice controls', 'Move the practice price', 'Pull the cover', 'Put the price back']) assert.ok(said.includes(name), `no step says "${name}"`);
+  for (const name of ['Create wallet', 'Send 100 test lumens', 'Practice controls', 'Move the practice price', 'Pull the cover', 'Put the price back', 'Put the cover back']) assert.ok(said.includes(name), `no step says "${name}"`);
   assert.ok(HOW.steps.some((s) => s.title === 'Supply and arm'), 'the step is titled with the app\'s name for it');
   // the status page of a wallet is where the exit is read
   assert.ok(HOW.steps[3]?.text.includes('status page'));
@@ -205,7 +205,7 @@ test('the heading carries one key word on the same band as the other headings, t
   assert.match(section, /<Marked parts=\{HOW\.headingParts\} \/>/);
   assert.ok(declarationsOf(howCss, '.how-index').some((d) => /color:\s*var\(--accent\)/.test(d)));
   assert.match(section, /className="button primary"/);
-  assert.match(section, /className="quiet-link"/);
+  assert.ok(!/quiet-link|href="\/s"|CHECK_HREF/.test(section), 'one action only');
   assert.equal(HOW.steps.map((_, i) => indexText(i)).join(' '), '01 02 03 04');
 });
 
@@ -227,7 +227,7 @@ function howHtml(): string {
     `<section class="how" id="how" aria-labelledby="how-title"><div class="how-inner"><p class="how-label">${HOW.label}</p><div class="how-head">` +
     `<h2 id="how-title">${esc(before)}<span class="mark" data-trust-mark=""><span class="mark-word">${mark}</span></span>${esc(after)}</h2>` +
     `<p class="how-intro">${esc(HOW.intro)}</p></div><ol class="how-steps" data-how-steps="">${steps}</ol>` +
-    `<p class="how-actions" data-how-actions=""><a class="button primary" href="${HOW.primary.href}">${HOW.primary.text}</a><a class="quiet-link" href="${HOW.quiet.href}">${HOW.quiet.text}</a></p></div></section>`
+    `<p class="how-actions" data-how-actions=""><a class="button primary" href="${HOW.primary.href}">${HOW.primary.text}</a></p></div></section>`
   );
 }
 
@@ -242,10 +242,32 @@ test('the page check accepts the section as the server sends it and names what i
   assert.match(howProblems(good.replace(esc(HOW.steps[2]?.text ?? ''), 'Nothing.')).join(), /step 3 does not hold/);
   assert.match(howProblems(good.replace('<span class="how-index" data-how-index="">03<', '<span class="how-index" data-how-index="">30<')).join(), /step 3 has no index 03/);
   assert.match(howProblems(good.replace('class="how-art" data-how-art="" data-scene="exit" aria-hidden="true"', 'class="how-art" data-how-art="" data-scene="exit"')).join(), /step 4 is not hidden/);
-  assert.match(howProblems(good.replace('href="/s"', 'href="/x"')).join(), /second link/);
-  assert.match(howProblems(good.replace('href="/w"', 'href="/x"')).join(), /first link/);
+  assert.match(howProblems(good.replace('</p></div></section>', '<a class="quiet-link" href="/s">Check any wallet</a></p></div></section>')).join(), /one link/);
+  assert.match(howProblems(good.replace('href="/w"', 'href="/x"')).join(), /primary button/);
   assert.match(howProblems(good.replace('<h3 data-how-title="">', '<h3 style="color:red" data-how-title="">')).join(), /style attribute/);
   assert.match(howProblems(good.replace('</ol>', '</ol><script>x</script>')).join(), /script tag/);
   const four = good.replace(/<li class="how-step"[\s\S]*?<\/li>/, '');
   assert.match(howProblems(four).join(), /3 steps, expected 4/);
+});
+
+test('the words that Midas\'s own runs corrected: within a minute, and both restore buttons named, each as the app names it', () => {
+  assert.match(HOW.steps[2]?.text ?? '', /Within a minute the alarm turns on/);
+  assert.ok(!/minute or two/.test(allWords().join(' ')));
+  const last = HOW.steps[3]?.text ?? '';
+  assert.match(last, /then tap Put the price back, or Put the cover back on Stack 2, so the pool is quiet for the next visitor\.$/);
+  const app = appSources('../../apps/web/src/app/w');
+  assert.ok(app.includes('Put the price back') && app.includes('Put the cover back'));
+});
+
+test('scene four: the alarm stays crimson while the money returns and goes sage only in the loop\'s last part', () => {
+  const rules = stripComments(howCss);
+  const frames = /@keyframes how-hot-off\s*\{([^@]*?)\n\}/.exec(rules)?.[1] ?? '';
+  const steps = [...frames.matchAll(/([\d%,\s]+)\{\s*opacity:\s*([01])/g)].map((m) => ({ at: (m[1] ?? '').split(',').map((s) => parseFloat(s)), opacity: Number(m[2]) }));
+  const onUntil = Math.max(...(steps.find((s) => s.opacity === 1)?.at ?? [0]));
+  const offFrom = Math.min(...(steps.find((s) => s.opacity === 0)?.at ?? [100]));
+  // the last returning square lands where its window ends
+  const lands = Math.max(...[...rules.matchAll(/@keyframes how-back-[abcd]\s*\{[^@]*?(\d+)%,\s*100%/g)].map((m) => Number(m[1])));
+  assert.ok(lands >= 40 && lands <= 55, `the last square lands at ${lands}`);
+  assert.ok(onUntil >= lands + 15, `the alarm is still on ${onUntil - lands} points after the last square lands`);
+  assert.ok(offFrom >= 75 && offFrom <= 90, `it is quiet by ${offFrom} percent: in the last part`);
 });

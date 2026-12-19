@@ -9,6 +9,7 @@ import { isPublicReplay } from '@astro/chain/replay';
 import { HERO } from '../apps/web/src/landing/copy.ts';
 import { buildStory } from '../apps/web/src/landing/story.ts';
 import { HOW } from '../apps/web/src/landing/how.ts';
+import { LIVE } from '../apps/web/src/landing/live.ts';
 import { buildTrust, CHECK_HREF, indexText } from '../apps/web/src/landing/trust.ts';
 import type { Trust } from '../apps/web/src/landing/trust.ts';
 import type { Story } from '../apps/web/src/landing/story.ts';
@@ -273,8 +274,8 @@ export function trustProblems(body: string, trust: Trust | undefined): string[] 
 
 /**
  * The "How it works" section as the server sends it: its label, its heading with exactly one word on the colour band, one sentence, the four steps in order
- * (each with its number, a hidden scene, its title and its text, nothing hidden before the script runs), and the two links: the primary "Try it yourself" to
- * /w and the quiet "Check any wallet" to /s. No style attribute and no script tag.
+ * (each with its number, a hidden scene, its title and its text, nothing hidden before the script runs), and its one link: the primary "Try it yourself" to
+ * /w. No style attribute and no script tag.
  */
 export function howProblems(body: string): string[] {
   const text = (html: string): string =>
@@ -310,12 +311,56 @@ export function howProblems(body: string): string[] {
     if (/<canvas\b/.test(li)) problems.push(`the scene of step ${i + 1} is a canvas, not markup`);
   });
   const links = [...html.matchAll(/<a\b([^>]*)href="([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g)];
-  const [primary, quiet] = links;
-  if (links.length !== 2) problems.push(`the how section should have two links, it has ${links.length}`);
-  if (primary?.[2] !== HOW.primary.href || text(primary?.[4] ?? '') !== HOW.primary.text || !/class="button primary"/.test(`${primary?.[1] ?? ''}${primary?.[3] ?? ''}`)) problems.push(`the first link should be the primary button "${HOW.primary.text}" to ${HOW.primary.href}`);
-  if (quiet?.[2] !== HOW.quiet.href || text(quiet?.[4] ?? '') !== HOW.quiet.text || !/class="quiet-link"/.test(`${quiet?.[1] ?? ''}${quiet?.[3] ?? ''}`)) problems.push(`the second link should be the quiet link "${HOW.quiet.text}" to ${HOW.quiet.href}`);
+  const [primary] = links;
+  if (links.length !== 1) problems.push(`the how section should have one link, it has ${links.length}`);
+  if (primary?.[2] !== HOW.primary.href || text(primary?.[4] ?? '') !== HOW.primary.text || !/class="button primary"/.test(`${primary?.[1] ?? ''}${primary?.[3] ?? ''}`)) problems.push(`the link should be the primary button "${HOW.primary.text}" to ${HOW.primary.href}`);
   if (/\sstyle=/.test(html)) problems.push('the how section has a style attribute');
   if (/<script\b/.test(html)) problems.push('the how section holds a script tag');
+  return problems;
+}
+
+/**
+ * The live strip as the server sends it, before the browser has read anything: its label, its heading with exactly one word on the colour block, its sentence, the
+ * visual (the row of ledgers) hidden from a screen reader, the three facts as real text (a label and a plain "not read yet" each, never a number that was not read),
+ * the message for a browser without scripts, and its one link, to the full board further down. No style attribute and no script tag.
+ */
+export function liveProblems(body: string): string[] {
+  const text = (html: string): string =>
+    html
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&#x27;|&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const start = body.indexOf('<section class="live"');
+  const end = start < 0 ? -1 : body.indexOf('</section>', start);
+  if (start < 0 || end < 0) return ['the home page has no live strip'];
+  const html = body.slice(start, end);
+  const problems: string[] = [];
+  if (!/<section class="live" id="live" aria-labelledby="live-title"/.test(html)) problems.push('the live strip is not named by its heading');
+  if (!new RegExp(`class="live-label"[^>]*>\\s*${LIVE.label}\\s*<`).test(html)) problems.push(`the live strip has no "${LIVE.label}" label`);
+  const heading = /<h2\b[^>]*id="live-title"[^>]*>([\s\S]*?)<\/h2>/.exec(html);
+  const headingText = text((heading?.[1] ?? '').replace(/<[^>]*>/g, ''));
+  if (headingText !== LIVE.headingParts.text) problems.push(`the live heading is "${headingText}", expected "${LIVE.headingParts.text}"`);
+  if (((heading?.[1] ?? '').match(/data-trust-mark/g) ?? []).length !== 1) problems.push('the live heading should have exactly one word on the colour block');
+  if (!text(html).includes(LIVE.intro)) problems.push('the live strip lacks its sentence');
+  if (!/class="live-row" aria-hidden="true"/.test(html)) problems.push('the row of ledgers is not hidden from a screen reader');
+  const facts = [...html.matchAll(/<div class="live-fact"[^>]*>([\s\S]*?)<\/div>/g)].map((m) => m[1] ?? '');
+  const labels = [LIVE.facts.bot, LIVE.facts.pools, LIVE.facts.exit];
+  if (facts.length !== 3) problems.push(`the live strip has ${facts.length} facts, expected 3`);
+  labels.forEach((label, i) => {
+    const fact = facts[i] ?? '';
+    if (text(/<dt\b[^>]*>([\s\S]*?)<\/dt>/.exec(fact)?.[1] ?? '') !== label) problems.push(`fact ${i + 1} is not labelled "${label}"`);
+    if (!text(/<dd\b[^>]*>([\s\S]*?)<\/dd>/.exec(fact)?.[1] ?? '').includes(LIVE.waiting)) problems.push(`fact ${i + 1} should say "${LIVE.waiting}" until the page has read the chain`);
+  });
+  if (!text(/<noscript>([\s\S]*?)<\/noscript>/.exec(html)?.[1] ?? '').includes(LIVE.noScript)) problems.push('the live strip does not say what it does without a script');
+  const links = [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)];
+  if (links.length !== 1 || links[0]?.[1] !== LIVE.link.href || text(links[0]?.[2] ?? '') !== LIVE.link.text) problems.push(`the live strip should have the one link "${LIVE.link.text}" to ${LIVE.link.href}`);
+  if (/\sstyle=/.test(html)) problems.push('the live strip has a style attribute');
+  if (/<script\b/.test(html)) problems.push('the live strip holds a script tag');
   return problems;
 }
 
@@ -406,6 +451,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
         problems.push(...storyProblems(body, storyOfRecord()));
         problems.push(...trustProblems(body, trustOfRecord()));
         problems.push(...howProblems(body));
+        problems.push(...liveProblems(body));
       }
       if (response.status === 200 && request.headers === undefined) for (const url of scriptUrls(body, base)) chunkUrls.add(url);
     }

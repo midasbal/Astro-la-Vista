@@ -29,7 +29,7 @@ export function BoardPanel({ framing }: { framing?: string }) {
     };
   }, []);
   return (
-    <section>
+    <section id="live-board">
       <h2>Live board</h2>
       <p>Read from the chain a moment ago, not from a record of ours. Where a reading does not come back, it says so; where a record is too old or missing, it says the condition is not judged.</p>
       {report === undefined && <p>Reading the chain.</p>}

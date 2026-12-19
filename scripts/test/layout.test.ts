@@ -107,20 +107,39 @@ test('the landing\'s sections are one space apart: the scene hands over into the
   assert.match(story, /--scene-tail/);
 });
 
-test('the heading band runs through the body of the letters: from a little above the x-height to a little under the baseline, so ascenders and descenders pass beyond it', () => {
+test('the heading block encloses the whole word: ink of the tallest ascender to the lowest descender, with the same padding on all four sides, taking no room', () => {
   const band = declarationsOf(landing, '.mark::before').join(' ');
-  const top = Number(/top:\s*([0-9.]+)em/.exec(band)?.[1]);
-  const bottom = Number(/bottom:\s*([0-9.]+)em/.exec(band)?.[1]);
-  // measured in the heading font (Anybody 800, 125 percent wide) with a line height of 1: the baseline is 0.767em from the top, the x-height 0.60em, an ascender
-  // (l) 0.80em and a descender (g) 0.24em
+  const top = Number(/top:\s*(-[0-9.]+)em/.exec(band)?.[1]);
+  const bottom = Number(/bottom:\s*(-[0-9.]+)em/.exec(band)?.[1]);
+  // measured in the heading font (Anybody 800, 125 percent wide) on a line of height 1 (notes/69): the baseline is 0.767em from the top, the face's tallest ink
+  // (l, d) 0.797em above it, its lowest (g, y) 0.25em under it
   const baseline = 0.767;
-  const xHeight = 0.6;
-  assert.ok(top > baseline - xHeight - 0.1 && top < baseline - xHeight, `the band starts ${top}em from the top: above the x-height line (${(baseline - xHeight).toFixed(3)}em) by up to 0.1em`);
-  const under = 1 - bottom - baseline;
-  assert.ok(under > 0.02 && under < 0.12, `the band reaches ${under.toFixed(3)}em under the baseline`);
-  // a descender (0.24em) passes below the band, and an ascender (0.80em) above it
-  assert.ok(under < 0.24);
-  assert.ok(baseline - top < 0.8);
+  const ascender = 0.797;
+  const descender = 0.25;
+  const inkTop = baseline - ascender; // from the top of the line, negative: above it
+  const inkBottom = baseline + descender - 1; // from the bottom of the line, positive: under it
+  const padTop = inkTop - top;
+  const padBottom = -bottom - inkBottom;
+  assert.ok(padTop > 0.06 && padTop < 0.09, `${padTop.toFixed(3)}em above the tallest ink`);
+  assert.ok(padBottom > 0.06 && padBottom < 0.09, `${padBottom.toFixed(3)}em under the lowest ink`);
+  assert.ok(Math.abs(padTop - padBottom) < 0.006, 'the same above and below');
+  const mark = declarationsOf(landing, '.mark').join(' ');
+  const side = Number(/padding:\s*0\s+([0-9.]+)em/.exec(mark)?.[1]);
+  const pad = Number(/--mark-pad:\s*([0-9.]+)em/.exec(mark)?.[1]);
+  assert.ok(Math.abs(padTop - pad) < 0.006, 'the custom property says the padding the offsets give');
+  // the letters' own side bearings are about 0.03em on each side: ink padding at the side is the padding plus that
+  assert.ok(Math.abs(side + 0.03 - padTop) < 0.012, `side padding ${side}em plus the bearings is the padding above and below`);
+  assert.match(mark, new RegExp(`margin:\\s*0\\s+-${side}em`), 'the word keeps its place: the margin takes back the padding');
+  assert.ok(!/(^|[^-])(padding|margin)[^;]*[0-9]em/.test(band), 'the block is positioned only, it takes no room');
+  // the block reaches 0.075em past the ink, so a heading that carries one needs a line pitch of at least ink + padding = 1.047 + 0.075 for it not to touch a neighbouring line
+  for (const selector of ['.trust h2', '.how h2', '.live h2']) {
+    const lh = Number(/line-height:\s*([0-9.]+)/.exec(declarationsOf(landing, selector).join(' '))?.[1]);
+    assert.ok(lh >= ascender + descender + 0.017 - 0.03 + padTop + 0.0, `${selector} has a line height of ${lh}`);
+    assert.ok(lh >= 1.12, `${selector} has a line height of ${lh}`);
+  }
+  assert.match(band, /position:\s*absolute/);
+  assert.match(band, /transform:\s*scaleX\(var\(--mark-p, 1\)\)/, 'it still draws in from the left');
+  assert.match(band, /transform-origin:\s*left center/);
   assert.ok(declarationsOf(landing, '.mark').some((d) => /line-height:\s*1;/.test(d)), 'the band is measured for a line height of 1');
   assert.ok(declarationsOf(landing, '.mark-stop').some((d) => /color:\s*var\(--mark-ink\)/.test(d)), 'the full stop is paper over the band, like the word');
   assert.ok(declarationsOf(landing, '.mark').some((d) => /white-space:\s*nowrap/.test(d)), 'a word and its stop are never split across lines');

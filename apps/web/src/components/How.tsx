@@ -41,9 +41,6 @@ export function How() {
           <a className="button primary" href={HOW.primary.href}>
             {HOW.primary.text}
           </a>
-          <a className="quiet-link" href={HOW.quiet.href}>
-            {HOW.quiet.text}
-          </a>
         </p>
       </div>
       <HowController />

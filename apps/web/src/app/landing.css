@@ -561,22 +561,26 @@
   max-width: none;
   margin: 0.9rem 0 0;
   font-size: clamp(2.1rem, 1.2rem + 3.8vw, 4.4rem);
-  line-height: 1.05;
+  line-height: 1.16; /* room for the heading block: the face's ink is 1.047em tall, so the block (0.075em past it) needs a line pitch of 1.12em or more not to touch the neighbouring lines */
   text-wrap: balance;
 }
 /*
- * the one key word of a heading, on a solid band drawn behind it (the script sets --mark-p from 0 to 1; without it the band is whole).
- * The band runs through the body of the letters: from a little above the x-height (0.60em in this font) to a little under the baseline
- * (0.77em from the top of a line of height 1), so the ascenders of t, l and the descender of g pass beyond its edges. The text over the band
- * is paper on --mark-bg, which passes AA (tokens.css); the parts that pass beyond are paper on the ground. A full stop ending the word is inside.
+ * the one key word of a heading, on a solid block drawn behind it (the script sets --mark-p from 0 to 1; without it the block is whole).
+ * The block encloses the whole word: its ascenders, its descenders and a full stop that ends it. Measured in the heading font (Anybody 800,
+ * 125 percent wide) on a line of height 1: the baseline is 0.767em from the top of the line, the face's tallest ink (the ascender of l and d)
+ * rises 0.797em above it and its lowest (the descender of g and y) falls 0.25em under it, so the ink runs from 0.03em above the line to 0.017em
+ * under it. The block reaches --mark-pad (0.075em) past that ink at the top and the bottom, and the sides are padded the same distance from the
+ * ink (the letters' own side bearings are about 0.03em, so the padding is 0.045em). Every word gets the same block height, whatever its letters.
+ * The block is a pseudo-element: it takes no room, so the line's height and the lines around it do not move. Paper on --mark-bg passes AA (tokens.css).
  */
 .mark {
+  --mark-pad: 0.075em;
   position: relative;
   display: inline-block;
   isolation: isolate;
   white-space: nowrap;
-  padding: 0 0.15em;
-  margin: 0 -0.15em; /* the word keeps its place in the line; the band reaches out of it on both sides */
+  padding: 0 0.045em;
+  margin: 0 -0.045em; /* the word keeps its place in the line; the block reaches out of it on both sides */
   line-height: 1;
 }
 .mark::before {
@@ -584,8 +588,8 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: 0.105em;
-  bottom: 0.17em;
+  top: -0.105em;
+  bottom: -0.092em;
   z-index: -1;
   background: var(--mark-bg);
   transform-origin: left center;
@@ -1000,7 +1004,7 @@
   max-width: none;
   margin: 0.9rem 0 0;
   font-size: clamp(2.1rem, 1.2rem + 3.8vw, 4.4rem);
-  line-height: 1.05;
+  line-height: 1.16; /* room for the heading block: the face's ink is 1.047em tall, so the block (0.075em past it) needs a line pitch of 1.12em or more not to touch the neighbouring lines */
   text-wrap: balance;
 }
 .how-head {
@@ -1356,9 +1360,10 @@
   54%, 100% { opacity: 1; }
 }
 
+/* the alarm stays on while the money comes back (the last square lands at 50 percent) and goes quiet only in the loop's last part: putting the price or the cover back is what quiets it */
 @keyframes how-hot-off {
-  0%, 56% { opacity: 1; }
-  68%, 100% { opacity: 0; }
+  0%, 70% { opacity: 1; }
+  82%, 100% { opacity: 0; }
 }
 
 @keyframes how-ping {
@@ -1427,5 +1432,290 @@
   .how-steps {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--space-5);
+  }
+}
+
+/*
+ * The live strip: is the system running while the visitor watches. A panel with the newest ledger this page has read (in the number face) and a row of squares,
+ * one for each ledger it read (placed by ledger number, so a gap is ledgers it did not look at), an exit in crimson where one falls inside the row; under it the
+ * three facts. Nothing in it is a gradient, a glow or a literal colour. The row clips what slides past its left edge; nothing else here is clipped.
+ */
+.live {
+  padding-top: var(--section-gap);
+}
+.live-inner {
+  width: min(100%, var(--wide-width));
+  margin-inline: auto;
+  padding-inline: var(--wide-pad);
+}
+.live-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.live-label::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--accent);
+}
+.live h2 {
+  max-width: none;
+  margin: 0.9rem 0 0;
+  font-size: clamp(2.1rem, 1.2rem + 3.8vw, 4.4rem);
+  line-height: 1.16; /* room for the heading block: the face's ink is 1.047em tall, so the block (0.075em past it) needs a line pitch of 1.12em or more not to touch the neighbouring lines */
+  text-wrap: balance;
+}
+.live-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: end;
+  margin-bottom: clamp(2rem, 5svh, 3.5rem);
+}
+.live-intro {
+  margin: 0;
+  max-width: 28rem;
+  font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.25rem);
+  line-height: 1.5;
+  color: var(--read);
+}
+.live-panel {
+  min-width: 0;
+  padding: var(--space-5);
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+}
+.live-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-5);
+}
+.live-num {
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: clamp(2rem, 1.2rem + 3.2vw, 3.5rem);
+  line-height: 1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.live-cap,
+.live-key {
+  margin: 0;
+  max-width: none;
+  font-size: var(--step--1);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.live-wait {
+  margin: 0;
+  max-width: none;
+  font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.25rem);
+  color: var(--read);
+}
+.live-panel[data-stale] .live-num {
+  color: var(--muted);
+}
+.live-panel[data-stale] .live-cap {
+  color: var(--read);
+}
+.live-row {
+  --sq: 0.75rem;
+  position: relative;
+  container-type: inline-size;
+  height: 6.25rem;
+  margin: var(--space-5) 0 var(--space-3);
+  overflow: hidden;
+}
+.live-axis {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 4rem;
+  height: 1px;
+  background: var(--hairline);
+}
+.live-read,
+.live-exit {
+  position: absolute;
+  left: 0;
+  width: var(--sq);
+  height: var(--sq);
+  transform: translateX(calc(var(--x) * (100cqw - var(--sq))));
+  transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+  animation: live-in 0.7s ease-out both;
+}
+.live-read {
+  top: calc(4rem - var(--sq) / 2);
+}
+.live-exit {
+  top: 0.25rem;
+}
+.live-sq,
+.live-exit-sq {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.live-sq {
+  background: var(--muted);
+}
+.live-read[data-latest] .live-sq {
+  background: var(--text);
+}
+.live-exit-sq {
+  background: var(--accent);
+}
+.live-exit::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 0.5px);
+  top: var(--sq);
+  width: 1px;
+  height: calc(3.75rem - var(--sq) - var(--sq) / 2);
+  background: var(--accent);
+  opacity: 0.55;
+}
+.live-exit-label,
+.live-jump {
+  position: absolute;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  line-height: 1;
+  white-space: nowrap;
+}
+.live-exit-label {
+  top: 0.1rem;
+  left: calc(var(--sq) + 0.4rem);
+  color: var(--read);
+}
+.live-exit[data-end] .live-exit-label {
+  left: auto;
+  right: calc(var(--sq) + 0.4rem);
+}
+.live-jump {
+  top: calc(var(--sq) + 0.3rem);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--muted);
+}
+@keyframes live-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.live-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  max-width: none;
+  margin: var(--space-6) 0 0;
+}
+.live-fact {
+  min-width: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--hairline);
+}
+.live-fact dt {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.live-fact dd {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0;
+  font-size: var(--step--1);
+  line-height: 1.5;
+  color: var(--read);
+  overflow-wrap: anywhere;
+}
+.live-facts[data-stale] dd {
+  color: var(--muted);
+}
+.live-list {
+  display: grid;
+  gap: var(--space-3);
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.live-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.live-list li + li {
+  margin-top: 0;
+}
+.live-list li > span,
+.live-fact dd > span {
+  min-width: 0;
+}
+.live-state {
+  flex: none;
+  box-sizing: border-box;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-top: 0.4em;
+  background: var(--state-quiet);
+}
+.live-state[data-state='alarm'] {
+  background: var(--accent);
+}
+.live-state[data-state='unread'] {
+  background: transparent;
+  border: 1px dashed var(--state-unread);
+}
+.live-actions {
+  max-width: none;
+  margin: var(--space-6) 0 0;
+}
+.live-noscript {
+  margin: var(--space-3) 0 0;
+  max-width: none;
+  font-size: var(--step--1);
+  color: var(--read);
+}
+@media (max-width: 39.99rem) {
+  .live-jump {
+    display: none;
+  }
+}
+@media (min-width: 48rem) {
+  .live-facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-6);
+  }
+}
+@media (min-width: 64rem) {
+  .live-head {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+    gap: var(--space-7);
+  }
+  .live-panel {
+    padding: var(--space-6);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-read,
+  .live-exit {
+    transition: none;
+    animation: none;
   }
 }
