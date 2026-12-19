@@ -961,3 +961,471 @@
     min-height: 13rem;
   }
 }
+
+/*
+ * How it works: the visitor's path in four steps, each with a small looping scene made of squares. Not pinned. Stacked first (what loads, what a phone keeps,
+ * what no script and reduced motion keep): the heading, one sentence, then the four steps one under the other, each a scene, a crimson number with a line, a
+ * title and a text; then the two buttons. From 40rem the steps are two to a row, from 64rem four. The scenes show their last frame by default; with the script
+ * a scene runs its loop only while it is on screen (data-live), and the loop moves squares by transform and opacity only, so no layout is done per frame.
+ * Colour: paper squares on the raised ground, crimson for the exit rule's ring and the alarm when it is on, sage for the quiet alarm, oxblood for the cards
+ * of wallet and pool. No gradient, glow, blur or shadow.
+ */
+.how {
+  padding-top: var(--section-gap);
+}
+.how-inner {
+  width: min(100%, var(--wide-width));
+  margin-inline: auto;
+  padding-inline: var(--wide-pad);
+}
+.how-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.how-label::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--accent);
+}
+.how h2 {
+  max-width: none;
+  margin: 0.9rem 0 0;
+  font-size: clamp(2.1rem, 1.2rem + 3.8vw, 4.4rem);
+  line-height: 1.05;
+  text-wrap: balance;
+}
+.how-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: end;
+  margin-bottom: clamp(2.5rem, 7svh, 4.5rem);
+}
+.how-intro {
+  margin: 0;
+  max-width: 28rem;
+  font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.25rem);
+  line-height: 1.5;
+  color: var(--read);
+}
+.how-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-7) var(--space-5);
+}
+.how-step {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.how-art {
+  aspect-ratio: 2 / 1;
+  width: 100%;
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+}
+.how-head-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+.how-index {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  line-height: 1.5rem;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+.how-rule {
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--oxblood-line);
+  transform-origin: left center;
+}
+.how-step h3 {
+  margin: var(--space-3) 0 var(--space-2);
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--display-tracking);
+  line-height: 1.1;
+  font-size: clamp(1.2rem, 1.05rem + 0.5vw, 1.45rem);
+  text-wrap: balance;
+}
+.how-step p {
+  margin: 0;
+  max-width: none;
+  font-size: var(--step--1);
+  line-height: 1.6;
+  color: var(--read);
+}
+.how-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-6);
+  max-width: none;
+  margin: clamp(2.5rem, 7svh, 4rem) 0 0;
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--hairline);
+}
+.how-actions .button {
+  margin: 0;
+}
+
+/* the scenes: the markup is the last frame of each */
+.how-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.how-card {
+  fill: var(--oxblood);
+  stroke: var(--oxblood-line);
+  stroke-width: 1;
+}
+.how-cell {
+  fill: none;
+  stroke: var(--muted);
+  stroke-opacity: 0.45;
+  stroke-width: 1;
+}
+.how-sq,
+.how-line,
+.how-key-paper {
+  fill: var(--text);
+}
+.how-ring {
+  fill: none;
+}
+.how-ring-rule {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+.how-ring-quiet {
+  stroke: var(--muted);
+  stroke-opacity: 0.55;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.how-link {
+  fill: var(--muted);
+  opacity: 0.6;
+}
+.how-anchor {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.8;
+}
+.how-alarm-sage {
+  fill: var(--sage);
+}
+.how-alarm-hot {
+  fill: var(--accent);
+  opacity: 0;
+}
+.how-alarm-hot[data-on] {
+  opacity: 1;
+}
+.how-alarm-ping {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.how-key-hot {
+  fill: var(--accent);
+  opacity: 0;
+}
+.how-out-a,
+.how-out-b,
+.how-out-c,
+.how-out-d,
+.how-back-a,
+.how-back-b,
+.how-back-c,
+.how-back-d {
+  --dx: 132px;
+}
+.how-out-a,
+.how-out-b,
+.how-out-c,
+.how-out-d {
+  transform: translate(var(--dx), 0);
+}
+.how-drop {
+  transform: translateY(32px);
+}
+.how-riser {
+  transform-box: fill-box;
+  transform-origin: top center;
+}
+.how-key-card {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* the loops, only while the script says the scene is on screen */
+.how-art[data-live] .how-svg * {
+  animation-duration: var(--t);
+  animation-iteration-count: infinite;
+  animation-timing-function: cubic-bezier(0.45, 0, 0.2, 1);
+  animation-fill-mode: both;
+}
+.how-art[data-live='paused'] .how-svg * {
+  animation-play-state: paused;
+}
+.how-art[data-scene='key'] {
+  --t: 6.8s;
+}
+.how-art[data-scene='supply'] {
+  --t: 7.2s;
+}
+.how-art[data-scene='alarm'] {
+  --t: 7.6s;
+}
+.how-art[data-scene='exit'] {
+  --t: 7.6s;
+}
+.how-art[data-live] .how-dyn {
+  animation-name: how-dyn;
+  animation-timing-function: linear;
+}
+.how-art[data-live] .how-out-a {
+  animation-name: how-out-a;
+}
+.how-art[data-live] .how-out-b {
+  animation-name: how-out-b;
+}
+.how-art[data-live] .how-out-c {
+  animation-name: how-out-c;
+}
+.how-art[data-live] .how-out-d {
+  animation-name: how-out-d;
+}
+.how-art[data-live] .how-back-a {
+  animation-name: how-back-a;
+}
+.how-art[data-live] .how-back-b {
+  animation-name: how-back-b;
+}
+.how-art[data-live] .how-back-c {
+  animation-name: how-back-c;
+}
+.how-art[data-live] .how-back-d {
+  animation-name: how-back-d;
+}
+.how-art[data-live] .how-ring-rule {
+  animation-name: how-ring;
+}
+.how-art[data-live] .how-drop {
+  animation-name: how-wobble;
+  animation-timing-function: cubic-bezier(0.6, 0, 0.1, 1);
+}
+.how-art[data-live] .how-riser {
+  animation-name: how-riser;
+  animation-timing-function: cubic-bezier(0.6, 0, 0.1, 1);
+}
+.how-art[data-live='on'] .how-alarm-hot[data-on],
+.how-art[data-live='paused'] .how-alarm-hot[data-on] {
+  animation-name: how-hot-on;
+  animation-timing-function: linear;
+}
+.how-art[data-scene='exit'][data-live] .how-alarm-hot {
+  animation-name: how-hot-off;
+  animation-timing-function: linear;
+}
+.how-art[data-live] .how-alarm-ping {
+  animation-name: how-ping;
+  animation-timing-function: cubic-bezier(0.2, 0.6, 0.3, 1);
+}
+.how-art[data-scene='supply'] .how-alarm-ping,
+.how-art[data-scene='exit'] .how-alarm-ping {
+  animation: none;
+}
+.how-art[data-live] .how-key-hot {
+  animation-name: how-key-move, how-key-hot;
+  animation-timing-function: cubic-bezier(0.45, 0, 0.2, 1), linear;
+}
+.how-art[data-live] .how-key-paper {
+  animation-name: how-key-move, how-key-paper;
+  animation-timing-function: cubic-bezier(0.45, 0, 0.2, 1), linear;
+}
+.how-art[data-live] .how-key-card {
+  animation-name: how-key-card;
+}
+.how-art[data-live] .how-key-cell-a {
+  animation-name: how-fade-a;
+  animation-timing-function: linear;
+}
+.how-art[data-live] .how-key-cell-b {
+  animation-name: how-fade-b;
+  animation-timing-function: linear;
+}
+.how-art[data-live] .how-key-cell-c {
+  animation-name: how-fade-c;
+  animation-timing-function: linear;
+}
+@keyframes how-dyn {
+  0% { opacity: 0; }
+  5%, 88% { opacity: 1; }
+  95%, 100% { opacity: 0; }
+}
+
+@keyframes how-out-a {
+  0%, 14% { transform: translate(0, 0); }
+  34%, 100% { transform: translate(var(--dx), 0); }
+}
+
+@keyframes how-out-b {
+  0%, 20% { transform: translate(0, 0); }
+  40%, 100% { transform: translate(var(--dx), 0); }
+}
+
+@keyframes how-out-c {
+  0%, 26% { transform: translate(0, 0); }
+  46%, 100% { transform: translate(var(--dx), 0); }
+}
+
+@keyframes how-out-d {
+  0%, 32% { transform: translate(0, 0); }
+  52%, 100% { transform: translate(var(--dx), 0); }
+}
+
+@keyframes how-back-a {
+  0%, 12% { transform: translate(var(--dx), 0); }
+  32%, 100% { transform: translate(0, 0); }
+}
+
+@keyframes how-back-b {
+  0%, 18% { transform: translate(var(--dx), 0); }
+  38%, 100% { transform: translate(0, 0); }
+}
+
+@keyframes how-back-c {
+  0%, 24% { transform: translate(var(--dx), 0); }
+  44%, 100% { transform: translate(0, 0); }
+}
+
+@keyframes how-back-d {
+  0%, 30% { transform: translate(var(--dx), 0); }
+  50%, 100% { transform: translate(0, 0); }
+}
+
+@keyframes how-ring {
+  0%, 54% { stroke-dashoffset: 1; }
+  74%, 100% { stroke-dashoffset: 0; }
+}
+
+@keyframes how-wobble {
+  0%, 4% { transform: translateY(0); }
+  10% { transform: translateY(-3px); }
+  16% { transform: translateY(2px); }
+  22% { transform: translateY(-1px); }
+  27%, 30% { transform: translateY(0); }
+  38%, 100% { transform: translateY(32px); }
+}
+
+@keyframes how-riser {
+  0%, 30% { transform: scaleY(0); }
+  38%, 100% { transform: scaleY(1); }
+}
+
+@keyframes how-hot-on {
+  0%, 46% { opacity: 0; }
+  54%, 100% { opacity: 1; }
+}
+
+@keyframes how-hot-off {
+  0%, 56% { opacity: 1; }
+  68%, 100% { opacity: 0; }
+}
+
+@keyframes how-ping {
+  0%, 45.9% { opacity: 0; transform: scale(1); }
+  46% { opacity: 0.9; transform: scale(1); }
+  76%, 100% { opacity: 0; transform: scale(1.8); }
+}
+
+@keyframes how-key-move {
+  0%, 6% { transform: translate(16px, -74px); }
+  28%, 50% { transform: translate(16px, 20px); }
+  64%, 100% { transform: translate(0, 0); }
+}
+
+@keyframes how-key-hot {
+  0%, 4% { opacity: 0; }
+  10%, 52% { opacity: 1; }
+  64%, 100% { opacity: 0; }
+}
+
+@keyframes how-key-paper {
+  0%, 52% { opacity: 0; }
+  64%, 100% { opacity: 1; }
+}
+
+@keyframes how-key-card {
+  0%, 26% { opacity: 0; transform: scale(0.92); }
+  40%, 100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes how-fade-a {
+  0%, 40% { opacity: 0; }
+  50%, 100% { opacity: 1; }
+}
+
+@keyframes how-fade-b {
+  0%, 46% { opacity: 0; }
+  56%, 100% { opacity: 1; }
+}
+
+@keyframes how-fade-c {
+  0%, 52% { opacity: 0; }
+  62%, 100% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .how-svg * {
+    animation: none !important;
+  }
+}
+
+@media (min-width: 40rem) {
+  .how-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .how-step h3 {
+    min-height: 2.2em; /* two lines, so the four texts start at one height */
+  }
+  .how-head {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+    gap: var(--space-7);
+  }
+  .how-steps {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-5);
+  }
+}

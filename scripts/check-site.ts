@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { isPublicReplay } from '@astro/chain/replay';
 import { HERO } from '../apps/web/src/landing/copy.ts';
 import { buildStory } from '../apps/web/src/landing/story.ts';
+import { HOW } from '../apps/web/src/landing/how.ts';
 import { buildTrust, CHECK_HREF, indexText } from '../apps/web/src/landing/trust.ts';
 import type { Trust } from '../apps/web/src/landing/trust.ts';
 import type { Story } from '../apps/web/src/landing/story.ts';
@@ -271,6 +272,54 @@ export function trustProblems(body: string, trust: Trust | undefined): string[] 
 }
 
 /**
+ * The "How it works" section as the server sends it: its label, its heading with exactly one word on the colour band, one sentence, the four steps in order
+ * (each with its number, a hidden scene, its title and its text, nothing hidden before the script runs), and the two links: the primary "Try it yourself" to
+ * /w and the quiet "Check any wallet" to /s. No style attribute and no script tag.
+ */
+export function howProblems(body: string): string[] {
+  const text = (html: string): string =>
+    html
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&#x27;|&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const start = body.indexOf('<section class="how"');
+  const end = start < 0 ? -1 : body.indexOf('</section>', start);
+  if (start < 0 || end < 0) return ['the home page has no "How it works" section'];
+  const html = body.slice(start, end);
+  const problems: string[] = [];
+  if (!/<section class="how" id="how" aria-labelledby="how-title"/.test(html)) problems.push('the how section is not named by its heading');
+  if (!new RegExp(`class="how-label"[^>]*>\\s*${HOW.label}\\s*<`).test(html)) problems.push(`the how section has no "${HOW.label}" label`);
+  const heading = /<h2\b[^>]*id="how-title"[^>]*>([\s\S]*?)<\/h2>/.exec(html);
+  if (text(heading?.[1] ?? '') !== HOW.headingParts.text) problems.push(`the how heading is "${text(heading?.[1] ?? '')}", expected "${HOW.headingParts.text}"`);
+  if (((heading?.[1] ?? '').match(/data-trust-mark/g) ?? []).length !== 1) problems.push('the how heading should have exactly one word on the colour block');
+  if (!text(html).includes(HOW.intro)) problems.push('the how section lacks its sentence');
+  const steps = [...html.matchAll(/<li\b[^>]*data-how-step[^>]*>([\s\S]*?)<\/li>/g)].map((m) => m[0]);
+  if (steps.length !== HOW.steps.length) problems.push(`the how section has ${steps.length} steps, expected ${HOW.steps.length}`);
+  HOW.steps.forEach((step, i) => {
+    const li = steps[i] ?? '';
+    if (!new RegExp(`data-scene="${step.id}"`).test(li)) problems.push(`step ${i + 1} is not the "${step.id}" step`);
+    if (!new RegExp(`class="how-index"[^>]*>${indexText(i)}<`).test(li)) problems.push(`step ${i + 1} has no index ${indexText(i)}`);
+    if (text(/<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(li)?.[1] ?? '') !== step.title) problems.push(`step ${i + 1} is not titled "${step.title}"`);
+    if (text(/<p\b[^>]*>([\s\S]*?)<\/p>/.exec(li)?.[1] ?? '') !== step.text) problems.push(`step ${i + 1} does not hold its sentences`);
+    if (!/class="how-art"[^>]*aria-hidden="true"/.test(li) || !/<svg\b[^>]*aria-hidden="true"/.test(li)) problems.push(`the scene of step ${i + 1} is not hidden from a screen reader`);
+    if (/<canvas\b/.test(li)) problems.push(`the scene of step ${i + 1} is a canvas, not markup`);
+  });
+  const links = [...html.matchAll(/<a\b([^>]*)href="([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g)];
+  const [primary, quiet] = links;
+  if (links.length !== 2) problems.push(`the how section should have two links, it has ${links.length}`);
+  if (primary?.[2] !== HOW.primary.href || text(primary?.[4] ?? '') !== HOW.primary.text || !/class="button primary"/.test(`${primary?.[1] ?? ''}${primary?.[3] ?? ''}`)) problems.push(`the first link should be the primary button "${HOW.primary.text}" to ${HOW.primary.href}`);
+  if (quiet?.[2] !== HOW.quiet.href || text(quiet?.[4] ?? '') !== HOW.quiet.text || !/class="quiet-link"/.test(`${quiet?.[1] ?? ''}${quiet?.[3] ?? ''}`)) problems.push(`the second link should be the quiet link "${HOW.quiet.text}" to ${HOW.quiet.href}`);
+  if (/\sstyle=/.test(html)) problems.push('the how section has a style attribute');
+  if (/<script\b/.test(html)) problems.push('the how section holds a script tag');
+  return problems;
+}
+
+/**
  * The icons and fonts a page asks for must be there, from this origin, and be what they claim to be: the page names an icon and an Apple touch icon, each answers 200 with an
  * image type; every stylesheet it loads declares its fonts with a font-display that never hides text (swap or optional), and each font file answers 200 as font/woff2.
  */
@@ -356,6 +405,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
         problems.push(...landingProblems(body, request.landing === 'debug'));
         problems.push(...storyProblems(body, storyOfRecord()));
         problems.push(...trustProblems(body, trustOfRecord()));
+        problems.push(...howProblems(body));
       }
       if (response.status === 200 && request.headers === undefined) for (const url of scriptUrls(body, base)) chunkUrls.add(url);
     }
