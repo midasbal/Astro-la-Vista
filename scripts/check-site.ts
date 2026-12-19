@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 import { isPublicReplay } from '@astro/chain/replay';
 import { HERO } from '../apps/web/src/landing/copy.ts';
 import { buildStory } from '../apps/web/src/landing/story.ts';
+import { buildTrust, CHECK_HREF } from '../apps/web/src/landing/trust.ts';
+import type { Trust } from '../apps/web/src/landing/trust.ts';
 import type { Story } from '../apps/web/src/landing/story.ts';
 import { cspProblems, nonceOf, STATIC_HEADERS } from '@astro/chain';
 import { bundleProblems, clientProblems, hostRuleVerdict } from './check-bundle.ts';
@@ -189,6 +191,67 @@ export function storyProblems(body: string, story: Story | undefined): string[] 
   return problems;
 }
 
+function trustOfRecord(): Trust | undefined {
+  const replay = publishedReplay();
+  return replay === undefined ? undefined : buildTrust(replay);
+}
+
+/**
+ * The trust section as the server sends it: its label and heading, the card (the wallet, the supplied amount, the exit rule, the alarm) with the caption
+ * that says it is a recorded wallet, the four notes as real text in reading order, the block of what the owner still relies on with its items and its one
+ * link, nothing in it as a style attribute, and the section complete in the served markup (the reveal is script's, so nothing is hidden before it runs).
+ */
+export function trustProblems(body: string, trust: Trust | undefined): string[] {
+  if (trust === undefined) return ['the committed record gives no trust section, so there is nothing to check the page against'];
+  const text = (html: string): string =>
+    html
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&#x27;|&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const start = body.indexOf('<section class="trust"');
+  const end = start < 0 ? -1 : body.indexOf('</section>', start);
+  if (start < 0 || end < 0) return ['the home page has no trust section'];
+  const html = body.slice(start, end);
+  const problems: string[] = [];
+  const words = text(html);
+  if (!/<section class="trust" id="trust" aria-labelledby="trust-title"/.test(html)) problems.push('the trust section is not named by its heading');
+  const heading = /<h2\b[^>]*id="trust-title"[^>]*>([\s\S]*?)<\/h2>/.exec(html);
+  if (text(heading?.[1] ?? '') !== trust.heading) problems.push(`the trust heading is "${text(heading?.[1] ?? '')}", expected "${trust.heading}"`);
+  if (!/class="trust-label"[^>]*>\s*Trust\s*</.test(html)) problems.push('the trust section has no "Trust" label');
+  const cardWords = text(/<dl\b[^>]*data-trust-card[^>]*>([\s\S]*?)<\/dl>/.exec(html)?.[1] ?? '');
+  const cardParts = [trust.card.walletLabel, trust.card.wallet, trust.card.suppliedLabel, trust.card.amount, trust.card.ruleLabel, trust.card.rule, trust.card.level, trust.card.alarmLabel, trust.card.alarm];
+  if (trust.card.unit !== undefined) cardParts.push(trust.card.unit);
+  for (const part of cardParts) {
+    if (!` ${cardWords} `.includes(part.length < 3 ? ` ${part} ` : part)) problems.push(`the card lacks "${part}"`);
+  }
+  if (!/<p class="trust-caption">([^<]*)<\/p>/.test(html) || !words.includes(trust.card.caption)) problems.push('the card has no caption saying where its wallet is from');
+  const notes = [...html.matchAll(/<div\b[^>]*data-trust-note[^>]*>([\s\S]*?)<\/div><\/div>/g)];
+  if (notes.length !== trust.notes.length) problems.push(`the trust section has ${notes.length} notes, expected ${trust.notes.length}`);
+  trust.notes.forEach((note, i) => {
+    const item = notes[i]?.[1] ?? '';
+    const title = /<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(item);
+    if (text(title?.[1] ?? '') !== note.title) problems.push(`note ${i + 1} is titled "${text(title?.[1] ?? '')}", expected "${note.title}"`);
+    if (!text(item).includes(note.text)) problems.push(`note ${i + 1} does not hold its sentences`);
+  });
+  const still = /<div class="trust-still"[^>]*>([\s\S]*?)<\/div><\/div>/.exec(html);
+  if (still === null) problems.push('the trust section has no block of what is still trusted');
+  else {
+    if (text(/<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(still[1] ?? '')?.[1] ?? '') !== trust.still.title) problems.push('the block of what is still trusted has the wrong title');
+    const items = [...(still[1] ?? '').matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => text(m[1] ?? ''));
+    if (items.length !== trust.still.items.length || trust.still.items.some((item, i) => items[i] !== item)) problems.push('the block of what is still trusted does not list the items in order');
+  }
+  const links = [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)];
+  if (links.length !== 1 || links[0]?.[1] !== CHECK_HREF || text(links[0]?.[2] ?? '') !== trust.still.link.text) problems.push(`the trust section should have the one link "${trust.still.link.text}" to ${CHECK_HREF}`);
+  if (/\sstyle=/.test(html)) problems.push('the trust section has a style attribute');
+  if (/<script\b/.test(html)) problems.push('the trust section holds a script tag');
+  return problems;
+}
+
 /**
  * The icons and fonts a page asks for must be there, from this origin, and be what they claim to be: the page names an icon and an Apple touch icon, each answers 200 with an
  * image type; every stylesheet it loads declares its fonts with a font-display that never hides text (swap or optional), and each font file answers 200 as font/woff2.
@@ -274,6 +337,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
       if (request.landing !== undefined && response.status === 200) {
         problems.push(...landingProblems(body, request.landing === 'debug'));
         problems.push(...storyProblems(body, storyOfRecord()));
+        problems.push(...trustProblems(body, trustOfRecord()));
       }
       if (response.status === 200 && request.headers === undefined) for (const url of scriptUrls(body, base)) chunkUrls.add(url);
     }

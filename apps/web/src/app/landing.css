@@ -513,3 +513,351 @@
     border-top: 1px solid var(--hairline);
   }
 }
+
+/*
+ * What you are trusting: a wallet card of the recorded rescue's wallet, four notes joined to its parts by thin lines, and under it what the owner still
+ * relies on. Not pinned. Stacked first (what loads, what a phone keeps, what no script and reduced motion keep): the card, then the four notes, each
+ * with a numbered mark that matches a mark on the card, then the block. From 64rem the notes stand beside the card, two on each side at the height of
+ * the part they point at, and each line is a straight horizontal hairline from its part out to its note, so no line can cross text or another line.
+ * Complete and still by default: the script only moves it in (opacity and transform), never changes where anything sits.
+ */
+.trust {
+  --trust-row: 7rem; /* the height of one part of the card, and so the step between a note and the next one on its side */
+  --trust-anchor: 1.75rem; /* how far below the top of its part the card's small label, its line and its note's title all sit */
+  --trust-gutter: clamp(2.5rem, 5vw, 4.5rem); /* the length of a line plus its gap */
+  --trust-gap: 0.9rem; /* between a note's text and the start of its line */
+  padding-block: clamp(5rem, 14svh, 9rem) var(--space-6);
+}
+.trust-inner {
+  width: min(100%, var(--wide-width));
+  margin-inline: auto;
+  padding-inline: var(--wide-pad);
+}
+.trust-label {
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.trust h2 {
+  max-width: none;
+  margin: 0.8rem 0 clamp(2.5rem, 7svh, 4.5rem);
+  font-size: clamp(2.1rem, 1.2rem + 3.8vw, 4.4rem);
+  line-height: 0.98;
+  text-wrap: balance;
+}
+.trust-figure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-6);
+  margin-bottom: clamp(3.5rem, 9svh, 6rem);
+}
+
+/* the card */
+.trust-cardwrap {
+  width: 100%;
+  max-width: 26rem;
+  margin-inline: auto;
+}
+.trust-card {
+  margin: 0;
+  display: grid;
+  grid-template-rows: repeat(4, minmax(5.25rem, auto)); /* a little tighter than beside the notes, where a part is one row of the notes' grid */
+  box-sizing: border-box;
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+}
+.trust-part {
+  position: relative;
+  padding: calc(var(--trust-anchor) - 0.5625rem) 1.25rem 1.25rem;
+  min-width: 0;
+}
+.trust-part + .trust-part {
+  border-top: 1px solid var(--hairline);
+}
+.trust-part dt {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  line-height: 1.125rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.trust-part dd {
+  margin: 0.6rem 0 0;
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--display-tracking);
+  line-height: 1.1;
+  font-size: clamp(1.4rem, 1.2rem + 0.8vw, 1.7rem);
+  color: var(--text);
+}
+.trust-amount {
+  font-variant-numeric: tabular-nums;
+}
+.trust-unit,
+.trust-sub {
+  font-family: var(--font-mono);
+  font-weight: 400;
+  font-stretch: 100%;
+  letter-spacing: 0;
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.trust-light {
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.7rem;
+  background: var(--state-quiet);
+}
+.trust-caption {
+  margin: var(--space-4) 0 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+}
+/* the numbered marks that tie a note to its part when the notes are stacked under the card */
+.trust-tag,
+.trust-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--text);
+}
+.trust-tag {
+  position: absolute;
+  top: calc(var(--trust-anchor) - 0.75rem);
+  right: 1.25rem;
+}
+
+/* the notes, stacked */
+.trust-note {
+  position: relative;
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr);
+  column-gap: var(--space-4);
+  max-width: 36rem;
+  margin-inline: auto;
+  width: 100%;
+}
+.trust-line {
+  position: relative;
+  grid-column: 1;
+  grid-row: 1;
+  height: 1.5rem;
+  margin-top: -0.125rem;
+}
+.trust-dot {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.trust-rule {
+  position: absolute;
+  left: 1.5rem;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--muted);
+  transform-origin: left center;
+}
+.trust-text {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+.trust-text h3 {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--display-tracking);
+  font-size: 1.0625rem;
+  line-height: 1.25rem;
+}
+.trust-text p {
+  margin: 0;
+  max-width: none;
+  font-size: var(--step--1);
+  line-height: 1.6;
+  color: var(--read);
+}
+
+/* what the owner still relies on */
+.trust-still {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--hairline);
+}
+.trust-still h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  letter-spacing: var(--display-tracking);
+  line-height: var(--display-leading);
+  font-size: clamp(1.5rem, 1.1rem + 1.4vw, 2.25rem);
+  text-wrap: balance;
+}
+.trust-still ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: 40rem;
+}
+.trust-still li {
+  position: relative;
+  padding: 0.85rem 0 0.85rem 1.5rem;
+  border-bottom: 1px solid var(--hairline);
+  font-size: var(--step-0);
+  line-height: 1.5;
+  color: var(--read);
+}
+.trust-still li:first-child {
+  padding-top: 0;
+}
+.trust-still li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 1.25rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  background: var(--muted);
+}
+.trust-still li:first-child::before {
+  top: 0.4rem;
+}
+.trust-check {
+  margin: var(--space-5) 0 0;
+  max-width: none;
+}
+.trust-check a {
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  letter-spacing: 0.04em;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+  text-decoration-thickness: 1px;
+}
+
+/* the notes beside the card */
+@media (min-width: 64rem) {
+  .trust-figure {
+    grid-template-columns: minmax(0, 1fr) minmax(19rem, 22rem) minmax(0, 1fr);
+    grid-template-rows: repeat(4, var(--trust-row)) auto;
+    column-gap: var(--trust-gutter);
+    row-gap: 0;
+  }
+  .trust-cardwrap {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    max-width: none;
+  }
+  .trust-card {
+    height: calc(4 * var(--trust-row));
+    grid-template-rows: repeat(4, 1fr);
+  }
+  .trust-tag {
+    display: none;
+  }
+  .trust-note {
+    display: block;
+    max-width: none;
+    margin: 0;
+    padding-top: calc(var(--trust-anchor) - 0.625rem);
+  }
+  .trust-note[data-note='passkey'] {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .trust-note[data-note='cannot'] {
+    grid-column: 3;
+    grid-row: 2 / span 2;
+  }
+  .trust-note[data-note='rule'] {
+    grid-column: 1;
+    grid-row: 3 / span 2;
+  }
+  .trust-note[data-note='anyone'] {
+    grid-column: 3;
+    grid-row: 4 / span 2;
+  }
+  .trust-note[data-side='left'] {
+    text-align: right;
+  }
+  .trust-note[data-side='left'] .trust-text {
+    margin-left: auto;
+  }
+  .trust-text {
+    max-width: 19rem;
+  }
+  .trust-text h3 {
+    margin-bottom: var(--space-2);
+  }
+  /* a line runs level from the middle of the note's title, across the gutter, to the card's edge */
+  .trust-line {
+    position: absolute;
+    top: var(--trust-anchor);
+    width: calc(var(--trust-gutter) - var(--trust-gap));
+    height: 1px;
+    margin: 0;
+  }
+  .trust-note[data-side='left'] .trust-line {
+    left: calc(100% + var(--trust-gap));
+  }
+  .trust-note[data-side='right'] .trust-line {
+    right: calc(100% + var(--trust-gap));
+  }
+  .trust-rule {
+    left: 0;
+    right: 0;
+    top: 0;
+  }
+  .trust-note[data-side='left'] .trust-rule {
+    transform-origin: right center;
+  }
+  .trust-note[data-side='right'] .trust-rule {
+    transform-origin: left center;
+  }
+  /* the small square where the line meets the card; its number belongs to the stacked layout */
+  .trust-dot {
+    width: 0.4rem;
+    height: 0.4rem;
+    border: 0;
+    background: var(--text);
+    font-size: 0;
+    top: -0.2rem;
+  }
+  .trust-note[data-side='left'] .trust-dot {
+    right: -0.2rem;
+    left: auto;
+  }
+  .trust-note[data-side='right'] .trust-dot {
+    left: -0.2rem;
+  }
+  .trust-still {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: var(--space-7);
+  }
+}

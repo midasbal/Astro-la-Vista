@@ -57,3 +57,36 @@ test('the recorded rescue fits any width from 320: one shrinking column, a pictu
     assert.ok(m[1] === 'width' ? px <= 320 : px <= 280, `a fixed ${m[1]} of ${m[2]}${m[3]} in the recorded rescue`);
   }
 });
+
+test('the trust section fits any width from 320: one shrinking column, a card never wider than its box, notes that wrap, lines only where there is room', () => {
+  const trustCss = landing.slice(landing.indexOf('What you are trusting: a wallet card'));
+  const beside = trustCss.indexOf('@media (min-width: 64rem)');
+  assert.ok(beside > 0, 'there is a beside layout');
+  const stacked = trustCss.slice(0, beside);
+  // stacked: one column that may shrink, a card at most as wide as its box
+  assert.match(declarationsOf(stacked, '.trust-figure').join(' '), /grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(declarationsOf(stacked, '.trust-still').join(' '), /grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.ok(declarationsOf(stacked, '.trust-cardwrap').some((d) => /width:\s*100%/.test(d) && /max-width:\s*26rem/.test(d)));
+  assert.match(declarationsOf(stacked, '.trust-note').join(' '), /grid-template-columns:\s*3\.25rem minmax\(0,\s*1fr\)/);
+  assert.ok(declarationsOf(stacked, '.trust-text').some((d) => /min-width:\s*0/.test(d)), 'a note\'s text column may shrink');
+  assert.ok(declarationsOf(stacked, '.trust-part').some((d) => /min-width:\s*0/.test(d)));
+  // nothing is fixed wider than a 320 screen leaves (320 less the page's side space), and no text is kept from wrapping
+  for (const m of stacked.matchAll(/(?<![-\w(])(width|min-width):\s*(\d+(?:\.\d+)?)(px|rem)/g)) {
+    const px = Number(m[2]) * (m[3] === 'rem' ? 16 : 1);
+    assert.ok(px <= 240, `a fixed ${m[1]} of ${m[2]}${m[3]} in the stacked trust section`);
+  }
+  for (const selector of ['.trust-text', '.trust-text h3', '.trust-text p', '.trust-still li', '.trust-part dd', '.trust-caption', '.trust-check a', '.trust h2']) {
+    for (const d of declarationsOf(trustCss, selector)) assert.ok(!/white-space:\s*nowrap|text-wrap:\s*nowrap/.test(d), `${selector} stops wrapping`);
+  }
+  // beside: columns that shrink, lines level and short, the stacked marks hidden, and every fixed size small enough for 1024
+  const besideCss = trustCss.slice(beside);
+  assert.match(besideCss, /grid-template-columns:\s*minmax\(0,\s*1fr\) minmax\(19rem,\s*22rem\) minmax\(0,\s*1fr\)/);
+  assert.ok(declarationsOf(besideCss, '.trust-tag').some((d) => /display:\s*none/.test(d)));
+  assert.ok(declarationsOf(besideCss, '.trust-line').some((d) => /height:\s*1px/.test(d)), 'a line is a hairline');
+  // the section and its parts keep the page's rules: no overflow, no containment, no transform in the stylesheet (the script writes the moving ones)
+  for (const selector of ['.trust', '.trust-inner', '.trust-figure', '.trust-cardwrap', '.trust-card', '.trust-note', '.trust-still']) {
+    for (const d of declarationsOf(trustCss, selector)) assert.ok(!/overflow|transform|contain:|will-change|filter|backdrop|gradient|box-shadow|text-shadow/.test(d), `${selector} has: ${d.trim()}`);
+  }
+  assert.ok(!/gradient|box-shadow|text-shadow|filter:|backdrop-filter/.test(trustCss), 'no gradient, glow or blur in the trust section');
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(trustCss.replace(/\/\*[\s\S]*?\*\//g, '')), 'no colour literal in the trust section');
+});
