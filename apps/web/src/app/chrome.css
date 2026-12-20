@@ -14,6 +14,9 @@
   /* the wordmark in the pill: its width, and that width over the full header's wordmark (12.83rem, 1.5rem tall) */
   --wm-w: 9.5rem;
   --wm-k: 0.74;
+  /* the network chip at rest (header only) and the space after it, in the full header */
+  --net-w: 9.5rem;
+  --net-gap: 1.25rem;
 }
 
 .skip-link {
@@ -108,6 +111,12 @@
 }
 .site-header[data-pill='true'] .hdr-nav {
   visibility: hidden;
+}
+/* from 64rem to 72rem the links fade by hp 0.31 and not 0.42: the wordmark, narrowing from its left, would meet the first link while the links are still faintly there (measured at 1024) */
+@media (min-width: 64rem) and (max-width: 71.99rem) {
+  .hdr-nav {
+    opacity: calc(1 - var(--hp) * 3.2);
+  }
 }
 .hdr-nav ul {
   display: flex;
@@ -885,7 +894,26 @@ button.to-top:hover .to-top-arrow {
 .hdr-net {
   display: none;
   position: relative;
-  opacity: calc(1 - var(--hp) * 2.4);
+  flex: none;
+  /* The chip takes room in the row only as far as the header is the full one: its box shrinks to nothing by hp 0.42 (the links' own curve), so that in the pill (and on the way to it)
+     the wordmark and the button are all that is left in the row. The chip itself is anchored to the right edge of this box and never leaves its resting width, so nothing moves in the full header. */
+  --net-k: max(0, calc(1 - var(--hp) * 2.4));
+  width: calc(var(--net-k) * var(--net-w));
+  margin-right: calc(var(--net-k) * var(--net-gap));
+  /* the chip is gone almost at once (by hp 0.025): the bar narrows from both sides while the links stay centred, so within a few frames the links would meet it (measured at 1152: its gap to the
+     links is 14 px and closes by 7 px for every 0.025 of the morph) */
+  opacity: calc(1 - var(--hp) * 40);
+}
+.hdr-net .net {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.hdr-net .net-chip {
+  min-width: var(--net-w);
+  box-sizing: border-box;
+  justify-content: space-between;
 }
 .hdr-net .net-why {
   position: absolute;
@@ -920,7 +948,7 @@ button.to-top:hover .to-top-arrow {
     display: block;
   }
   .hdr-actions {
-    gap: 1.25rem;
+    gap: 0;
   }
 }
 
