@@ -304,7 +304,7 @@ Rendered from this repository's own production build, with the network blocked, 
 |---|---|
 | MacBook | The full path on both stacks, and signing in from the passkey alone |
 | iPhone, Safari | Stack 2: create, fund, supply and arm, alarm 2 and the bot's exit, Supply more, Disarm, Exit now, sign in again |
-| Android, Chrome (Samsung Galaxy A53) | Stack 1: the same path with alarm 3, and signing in from the passkey alone after clearing the site's data |
+| Android, Chrome | Stack 1: the same path with alarm 3, and signing in from the passkey alone after clearing the site's data |
 | Windows, Chrome | Signing in with a passkey synced through Google Password Manager from the Android, and the full path on Stack 2 |
 
 These were run by hand by the team on the live site. They are not automated tests, and each ran once.
