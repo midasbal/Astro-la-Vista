@@ -21,7 +21,7 @@ export default function LivePage() {
   return (
     <>
       <main id="main" className="ap-page">
-        <Opening label={LIVE_PAGE.label} heading={LIVE_PAGE.headingParts} lead={LIVE_PAGE.lead} small={LIVE_PAGE.small} />
+        <Opening label={LIVE_PAGE.label} heading={LIVE_PAGE.headingParts} lead={LIVE_PAGE.lead} />
         <LiveBoard {...(framing !== undefined ? { framing } : {})} build={{ commit: appConfig.build.commit, builtAt: appConfig.build.builtAt, network: appConfig.network.name }} />
       </main>
       <BackToTop />

@@ -7,7 +7,8 @@ import { test } from 'node:test';
 const read = (path: string): string => readFileSync(new URL(`../../apps/web/src/${path}`, import.meta.url), 'utf8');
 const wallet = read('app/w/WalletClient.tsx');
 const pool = read('app/w/PoolPanel.tsx');
-const status = read('app/s/[address]/StatusClient.tsx');
+const statusClient = read('app/s/[address]/StatusClient.tsx');
+const status = statusClient + read('app/s/[address]/StatusView.tsx');
 const ask = read('app/s/[address]/StrangerAsk.tsx');
 const practice = read('app/w/PracticePanel.tsx');
 const cover = read('app/w/CoverPanel.tsx');
@@ -18,6 +19,8 @@ test('one snapshot: the wallet block, its rules and the pool of the chosen stack
   assert.match(wallet, /ledgerLine\(snapshot\.ledger, snapshot\.consistent\)/);
   assert.match(pool, /ledgerLine\(state\.ledger, state\.consistent\)/);
   assert.match(status, /ledgerLine\(status\.ledger, status\.consistent !== false\)/);
+  // the status page reads every stack of the site at once, each as one snapshot (readPoolStatus), and shows the one the wallet is on
+  assert.match(statusClient, /Promise\.allSettled\(ids\.map\(\(id\) => readPoolStatus\(poolRead\(chain, id\), address\)\)\)/);
   // the pool panel reads nothing of its own: what it shows is what the page read
   assert.ok(!/heldAssets\(|readRule\(|suppliedSymbols\(/.test(pool));
 });
@@ -53,7 +56,7 @@ test('Disarm ends with a Done line and its transaction, kept where the page goes
 test('an emptied pool says so in one sentence in every box, and a trace of dust is not shown as a position', () => {
   assert.equal((pool.match(/Nothing is supplied in this pool\./g) ?? []).length, 1, 'Withdraw says it in one sentence');
   assert.match(pool, /Nothing is supplied in this pool, so there is nothing to take out\./);
-  assert.match(status, /status\.position === undefined \|\| status\.position\.value < EXIT_DUST/);
+  assert.match(status, /status\.position !== undefined && status\.position\.value >= EXIT_DUST/);
 });
 
 test('the stranger\'s answer is cleared when the status it was asked on changes, and a new answer says the ledger it was asked at', () => {
@@ -62,12 +65,13 @@ test('the stranger\'s answer is cleared when the status it was asked on changes,
   assert.match(ask, /Asked on the status read at ledger/);
 });
 
-test('the status page explains only the alarm that is on, and shows what it is reading while it reads', () => {
+test('the status page explains only the alarm that is on, and says what it is reading while it reads', () => {
   assert.ok(!/About alarm 3/.test(status));
-  assert.match(status, /\{alarm === 2 && <p>\{ALARM_2_NOTE\}<\/p>\}/);
-  assert.match(status, /\{alarm === 3 && <p>\{ALARM_3_NOTE\}<\/p>\}/);
-  assert.match(status, /\{alarm === 6 && <p>\{ALARM_6_NOTE\}<\/p>\}/);
-  assert.match(status, /onStage: \(line\) => mine === newest\.current/);
+  assert.match(status, /alarmNote\(status\?\.alarm\)/);
+  const words = read('landing/wallet-status.ts');
+  assert.match(words, /alarm === 2 \? ALARM_2_NOTE : alarm === 3 \? ALARM_3_NOTE : alarm === 6 \? ALARM_6_NOTE : undefined/);
+  assert.match(status, /STATUS_PAGE\.reading\(names\)/);
+  assert.match(statusClient, /only the newest read may write to the screen/);
 });
 
 test('the practice panels word their next step from the wallet\'s state', () => {

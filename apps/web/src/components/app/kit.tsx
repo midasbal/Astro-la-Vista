@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { StatView, Tone } from '../../landing/app-types.ts';
 import type { MarkedHeading } from '../../landing/trust.ts';
 import { Marked } from '../Trust.tsx';
 
@@ -7,7 +8,7 @@ import { Marked } from '../Trust.tsx';
  * data and no script, so a page can use them from the server or from the browser. The rules for using them are written in notes/78 and pinned by scripts/test/appkit.test.ts; the
  * styles are in app/app.css and use only the site's tokens.
  */
-export type Tone = 'quiet' | 'alarm' | 'unread' | 'back' | 'none';
+export type { Tone, StatView } from '../../landing/app-types.ts';
 
 /** The small square that says a state. The state is always also said in words next to it: the square is the colour, not the message. */
 export function Mark({ tone }: { tone: Tone }) {
@@ -94,5 +95,51 @@ export function Entry({ tone, title, tag, text, fields, children }: { tone: Tone
       <Facts rows={fields} />
       {children}
     </li>
+  );
+}
+
+/** The sentence that answers the page's question, in large type, with its mark. `tight` leaves room for a line of plain words right under it. */
+export function Verdict({ tone, tight = false, children }: { tone: Tone; tight?: boolean; children: ReactNode }) {
+  return (
+    <p className={tight ? 'ap-verdict ap-verdict-tight' : 'ap-verdict'} data-tone={tone} aria-live="polite">
+      <Mark tone={tone} />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** The figures of a summary, on one oxblood surface: two on a phone's width up, four from a desktop's. */
+export function Stats({ stats }: { stats: readonly StatView[] }) {
+  return (
+    <dl className="ap-stats">
+      {stats.map((stat) => (
+        <div className="ap-stat" data-tone={stat.state} key={stat.id}>
+          <dt>{stat.label}</dt>
+          <dd>
+            <span className={/^[\d,.]+$/.test(stat.value) ? 'ap-figure' : stat.state === 'unread' ? 'ap-figure ap-figure-word' : 'ap-figure ap-figure-label'} key={stat.value}>
+              {stat.value}
+            </span>
+            {stat.unit !== undefined && <span className="ap-unit">{stat.unit}</span>}
+            {stat.text !== '' && (
+              <span className="ap-stat-text">
+                <Mark tone={stat.state} />
+                <span>{stat.text}</span>
+              </span>
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** A short list of plain sentences, each with a small square. */
+export function Bullets({ items }: { items: readonly ReactNode[] }) {
+  return (
+    <ul className="ap-list">
+      {items.map((item, i) => (
+        <li key={i}>{item}</li>
+      ))}
+    </ul>
   );
 }

@@ -21,10 +21,10 @@ const chromeCss = read('apps/web/src/app/chrome.css');
 
 const served =
   '<html><body><main id="main" class="ap-page"><header class="ap-open">' +
-  `<p class="ap-label">${LIVE_PAGE.label}</p><h1 class="ap-title">The <span class="mark" data-trust-mark=""><span class="mark-word">live</span></span> board.</h1><p class="ap-lead">${LIVE_PAGE.lead}</p><p class="ap-small">${LIVE_PAGE.small}</p></header>` +
+  `<p class="ap-label">${LIVE_PAGE.label}</p><h1 class="ap-title">The <span class="mark" data-trust-mark=""><span class="mark-word">live</span></span> board.</h1><p class="ap-lead">${LIVE_PAGE.lead}</p></header>` +
   '<section class="ap-summary" aria-labelledby="now-title"><p class="ap-label" id="now-title">Right now</p><p class="ap-verdict" data-tone="unread" aria-live="polite"><i class="ap-mark" data-tone="unread" aria-hidden="true"></i><span>Reading the chain.</span></p><dl class="ap-stats">' +
   ['Latest ledger', 'Last recorded look', 'Pools read', 'Alarms on'].map((l) => `<div class="ap-stat" data-tone="unread"><dt>${l}</dt><dd><span class="ap-figure ap-figure-word">Not read yet.</span></dd></div>`).join('') +
-  '</dl></section>' +
+  `</dl><p class="ap-small">${LIVE_PAGE.small}</p></section>` +
   [LIVE_PAGE.pools, LIVE_PAGE.exits, LIVE_PAGE.services, LIVE_PAGE.about]
     .map((s) => `<section class="ap-section" id="${s.id}" aria-labelledby="${s.id}-title"><header class="ap-section-head"><p class="ap-label">${s.label}</p><h2 class="ap-section-title" id="${s.id}-title">${s.title}</h2></header><div class="ap-section-body">${s.id === 'about' ? '<p class="ap-status">Checking the host.</p><dl class="ap-facts"><div class="ap-fact"><dt>Commit</dt><dd>abc</dd></div><div class="ap-fact"><dt>Built at</dt><dd>now</dd></div><div class="ap-fact"><dt>Network</dt><dd>testnet</dd></div></dl>' : '<p class="ap-status">Reading the chain.</p>'}</div></section>`)
     .join('') +
@@ -103,6 +103,10 @@ test('the page check: accepts the page as served, names what is missing, and the
   assert.match(livePageProblems(served.replace('<a href="/s">', '<a href="/gate">')).join(), /closing block links/);
   assert.match(livePageProblems(served.replace('class="ap-lead"', 'class="ap-lead" style="x"')).join(), /style attribute/);
   assert.match(livePageProblems(served.replace(LIVE_PAGE.small, 'It is running.')).join(), /ap-small/);
+  // the small print is not in the opening (a phone's first screen holds the sentence and the figures)
+  assert.match(livePageProblems(served.replace('</header>', `<p class="ap-small">${LIVE_PAGE.small}</p></header>`)).join(), /small print is in the opening/);
+  // and the bot's recorded look is said once in the exits, as a pointer to where it is
+  assert.match(LIVE_PAGE.exits.botLook, /under Right now and under Our services/);
   assert.deepEqual(homeWithoutLivePanels('<main><section class="closing"></section></main>'), []);
   assert.equal(homeWithoutLivePanels('<section id="live-board"></section><p>Checking the host.</p><h2>Health</h2><div class="home-rest"></div>').length, 4);
 });

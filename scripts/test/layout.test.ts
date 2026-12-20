@@ -38,10 +38,10 @@ test('no rule makes the page itself scroll sideways or hides its overflow (that 
   for (const d of [...declarationsOf(landing, '.scene')]) assert.ok(!/overflow|transform|contain:|will-change/.test(d), `an ancestor of the stage has: ${d.trim()}`);
 });
 
-test('the pages that show a table put it in a box that scrolls', () => {
-  for (const file of ['../../apps/web/src/app/replay/page.tsx', '../../apps/web/src/app/s/[address]/StatusClient.tsx']) {
+test('the pages built on the app kit show no table at all: a record stacks on a phone, and any table left is in a box that scrolls', () => {
+  for (const file of ['../../apps/web/src/app/replay/page.tsx', '../../apps/web/src/app/replay/VerifyReplay.tsx', '../../apps/web/src/app/s/[address]/StatusView.tsx', '../../apps/web/src/app/s/[address]/StatusClient.tsx', '../../apps/web/src/app/s/page.tsx']) {
     const source = readFileSync(new URL(file, import.meta.url), 'utf8');
-    assert.ok(/<div className="table-scroll">\s*<table>/.test(source), `${file} has a bare table`);
+    assert.ok(!/<table/.test(source), `${file} has a table`);
   }
 });
 

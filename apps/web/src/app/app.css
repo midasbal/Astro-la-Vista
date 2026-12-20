@@ -377,11 +377,17 @@
 }
 .ap-entry-head {
   display: flex;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
   align-items: baseline;
 }
+.ap-entry-head .ap-row-tag {
+  flex: 0 1 auto;
+  white-space: normal;
+  margin-left: auto;
+}
 .ap-entry-title {
-  flex: 1 1 auto;
+  flex: 1 1 9rem;
   min-width: 0;
   margin: 0;
   font-size: var(--step-0);
@@ -402,7 +408,7 @@
 }
 .ap-entry .ap-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
   gap: var(--space-4) var(--space-5);
   margin-top: var(--space-4);
 }
@@ -472,7 +478,361 @@
   text-decoration-color: currentColor;
 }
 
+/* a lookup: one field with its label above and its hint below, the button beside the field from 40rem */
+.ap-lookup {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 46rem;
+  margin: 0;
+}
+.ap-field-label {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ap-lookup-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+.ap-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3.25rem;
+  font-family: var(--font-mono);
+  font-size: var(--step-0);
+  padding: 0.6em 0.85em;
+}
+.ap-lookup-row button {
+  justify-content: center;
+  margin: 0;
+  min-height: 3.25rem;
+}
+.ap-hint {
+  margin: 0;
+  max-width: none;
+  font-size: var(--step--1);
+  line-height: 1.55;
+  color: var(--muted);
+}
+.ap-lookup .ap-notice {
+  margin: var(--space-3) 0 0;
+}
+
+/* the answer to the page's question: the wallet it is about, the sentence, what it means, the figures */
+.ap-address {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
+  max-width: none;
+  margin: var(--space-3) 0 0;
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.ap-addr-short {
+  display: inline;
+}
+.ap-addr-full {
+  display: none;
+}
+.ap-address-label {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.ap-address code {
+  min-width: 0;
+  background: none;
+  padding: 0;
+  color: var(--read);
+  overflow-wrap: anywhere;
+}
+.ap-verdict-tight {
+  margin-bottom: var(--space-4);
+}
+.ap-next {
+  max-width: 46rem;
+  margin: 0 0 var(--space-4);
+  font-size: var(--step-0);
+  line-height: 1.5;
+  color: var(--read);
+}
+.ap-summary .ap-stats {
+  margin-top: var(--space-6);
+}
+.ap-figure-label {
+  font-family: var(--font-display);
+  font-size: clamp(1.4rem, 1.1rem + 1.1vw, 2rem);
+  letter-spacing: 0;
+}
+.ap-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  margin-top: var(--space-5);
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.ap-meta button {
+  margin: 0;
+}
+.ap-refreshing {
+  min-width: 6rem;
+}
+.ap-stackline {
+  max-width: 46rem;
+  margin: var(--space-3) 0 0;
+  font-size: var(--step--1);
+  line-height: 1.6;
+  color: var(--read);
+}
+.ap-switch {
+  margin: var(--space-1) 0 0;
+  font-size: var(--step--1);
+}
+.ap-summary .ap-notice {
+  margin: var(--space-5) 0 0;
+}
+
+/* a small title inside a section body */
+.ap-sub {
+  margin: var(--space-7) 0 var(--space-2);
+  font-size: var(--step-1);
+  line-height: 1.3;
+}
+.ap-section-body > .ap-sub:first-child,
+.ap-alarm-group:first-child .ap-sub {
+  margin-top: 0;
+}
+.ap-sub-text {
+  margin: 0 0 var(--space-4);
+}
+.ap-alarm-group + .ap-alarm-group {
+  margin-top: var(--space-7);
+}
+.ap-exit-line {
+  max-width: 46rem;
+  margin: var(--space-3) 0 0;
+  color: var(--read);
+}
+
+/* the stranger check: the question, the button, the answer under it */
+.ap-stranger {
+  margin-top: var(--space-6);
+}
+.ap-stranger-about {
+  max-width: 46rem;
+  margin: 0;
+  color: var(--read);
+}
+.ap-stranger-action {
+  margin: var(--space-4) 0 0;
+}
+.ap-answer {
+  max-width: 46rem;
+  margin-top: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+}
+.ap-answer p {
+  margin: 0;
+  max-width: none;
+}
+.ap-answer .ap-answer-head {
+  margin-bottom: var(--space-2);
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+/* a short list of plain sentences, each with a small square */
+.ap-list {
+  margin: 0;
+  padding: 0;
+  max-width: 46rem;
+  list-style: none;
+}
+.ap-list li {
+  position: relative;
+  margin: 0;
+  padding: var(--space-2) 0 var(--space-2) 1.6rem;
+  color: var(--read);
+}
+.ap-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 1.05em;
+  width: 0.45rem;
+  height: 0.45rem;
+  background: var(--accent);
+}
+
+/* the replay: the steps ledger by ledger, in groups that open and close */
+.ap-groups {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+.ap-group {
+  margin: 0;
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+}
+.ap-group > summary {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-7) var(--space-4) var(--space-5);
+  cursor: pointer;
+  list-style: none;
+}
+.ap-group > summary::-webkit-details-marker {
+  display: none;
+}
+.ap-group > summary::before {
+  content: '+';
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-5);
+  font-family: var(--font-mono);
+  color: var(--muted);
+}
+.ap-group[open] > summary::before {
+  content: '\2212';
+}
+.ap-group-title {
+  font-family: var(--font-display);
+  font-size: var(--step-1);
+  line-height: 1.3;
+  color: var(--text);
+}
+.ap-group-span {
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  font-weight: 400;
+  color: var(--muted);
+}
+.ap-group-intro {
+  max-width: 46rem;
+  margin: 0;
+  padding: 0 var(--space-5) var(--space-3);
+  color: var(--read);
+}
+.ap-steps {
+  margin: 0;
+  padding: 0 var(--space-5);
+  max-width: none;
+  list-style: none;
+}
+.ap-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4) 0;
+  border-top: 1px solid var(--oxblood-line);
+}
+.ap-step-when {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.ap-step-when .ap-mark {
+  align-self: center;
+}
+.ap-step-ledger {
+  display: block;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.ap-step-time {
+  display: block;
+}
+.ap-step-body {
+  min-width: 0;
+}
+.ap-step-body p {
+  margin: 0;
+  max-width: none;
+}
+.ap-step-body .ap-step-facts,
+.ap-step-body .ap-step-txs {
+  margin-top: var(--space-2);
+}
+.ap-step-title {
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text);
+}
+.ap-step-facts,
+.ap-step-txs {
+  margin-top: var(--space-2);
+  font-size: var(--step--1);
+  line-height: 1.55;
+  color: var(--read);
+}
+.ap-step-facts::first-letter {
+  text-transform: uppercase;
+}
+.ap-step-note {
+  color: var(--muted);
+}
+.ap-exits-intro {
+  max-width: 46rem;
+  margin: 0 0 var(--space-4);
+  color: var(--read);
+}
+.ap-verify-text {
+  max-width: 46rem;
+  margin: 0 0 var(--space-4);
+  color: var(--read);
+}
+.ap-button-row {
+  margin: var(--space-5) 0 0;
+}
+.ap-verify-summary {
+  max-width: 46rem;
+  margin: var(--space-5) 0 0;
+  font-size: var(--step-1);
+  font-weight: 500;
+  color: var(--text);
+}
+
 @media (min-width: 40rem) {
+  .ap-addr-short {
+    display: none;
+  }
+  .ap-addr-full {
+    display: inline;
+  }
+  .ap-next {
+    font-size: var(--step-1);
+  }
+  .ap-step {
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+    gap: var(--space-5);
+  }
+  .ap-lookup-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
   /* a row: the label in its own narrow column beside the sentence, so a list reads as one tidy table */
   .ap-row {
     grid-template-columns: 0.7rem 5.5rem minmax(0, 1fr) auto;

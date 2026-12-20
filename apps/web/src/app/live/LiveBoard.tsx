@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CANONICAL_HOST, canonicalUrl, hostMode, rpIdFor, type HostMode } from '@astro/chain/host';
 import type { HealthReport } from '@astro/chain';
-import { Entry, Facts, Mark, Notice, Row, Section } from '../../components/app/kit.tsx';
-import { boardLook, healthLook, ledgerText } from '../../landing/live.ts';
+import { Entry, Facts, Mark, Notice, Row, Section, Stats, Verdict } from '../../components/app/kit.tsx';
+import { healthLook, ledgerText } from '../../landing/live.ts';
 import { HEALTH_STATE, HEALTH_WORD, exitRecord, poolState, stackName, summarise } from '../../landing/live-board.ts';
 import type { Board, BoardRead, HealthRead } from '../../landing/live-board.ts';
 import { LIVE_PAGE } from '../../landing/live-page.ts';
@@ -48,36 +48,17 @@ function Waiting({ children }: { children: ReactNode }) {
 }
 
 /** The first thing on the page: one plain sentence on whether anything is wrong, and four figures, each with its mark and its words. */
-function Summary({ board }: { board: BoardRead }) {
+function Summary({ board, children }: { board: BoardRead; children?: ReactNode }) {
   const summary = summarise(board);
   return (
     <section className="ap-summary" aria-labelledby="now-title">
       <p className="ap-label" id="now-title">
         {LIVE_PAGE.now.label}
       </p>
-      <p className="ap-verdict" data-tone={summary.verdict.state} aria-live="polite">
-        <Mark tone={summary.verdict.state} />
-        <span>{summary.verdict.text}</span>
-      </p>
-      <dl className="ap-stats">
-        {summary.stats.map((stat) => (
-          <div className="ap-stat" data-tone={stat.state} key={stat.id}>
-            <dt>{stat.label}</dt>
-            <dd>
-              <span className={/^[\d,]+$/.test(stat.value) ? 'ap-figure' : 'ap-figure ap-figure-word'} key={stat.value}>
-                {stat.value}
-              </span>
-              {stat.unit !== undefined && <span className="ap-unit">{stat.unit}</span>}
-              {stat.text !== '' && (
-                <span className="ap-stat-text">
-                  <Mark tone={stat.state} />
-                  <span>{stat.text}</span>
-                </span>
-              )}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <Verdict tone={summary.verdict.state}>{summary.verdict.text}</Verdict>
+      <Stats stats={summary.stats} />
+      <p className="ap-small">{LIVE_PAGE.small}</p>
+      {children}
     </section>
   );
 }
@@ -154,19 +135,16 @@ function Exits({ board }: { board: BoardRead }) {
 
 function ExitBody({ board }: { board: Board }) {
   const words = LIVE_PAGE.exits;
-  const look = boardLook(board.bot);
   return (
     <>
-      <ul className="ap-rows">
-        <Row tone={board.bot.state === 'ok' ? 'quiet' : board.bot.state === 'bad' ? 'alarm' : 'unread'} label="Exit bot" tag={look.word}>
-          {look.text}
-        </Row>
-        {board.armed !== undefined && (
+      {board.armed !== undefined && (
+        <ul className="ap-rows">
           <Row tone="none" label="Armed">
             {board.armed.text}
           </Row>
-        )}
-      </ul>
+        </ul>
+      )}
+      <p className="ap-small ap-note">{words.botLook}</p>
       {board.exits === undefined ? (
         <Notice tone="warning">
           <p>{words.unread}</p>
@@ -282,14 +260,15 @@ export function LiveBoard({ framing, build }: { framing?: string; build: { commi
   const host = useHost();
   return (
     <>
-      {host !== undefined && host.mode === 'other' && (
-        <Notice tone="readonly" alert>
-          <p>
-            Read only. This is not the official host, so passkeys and wallets are switched off here. Use <a href={canonicalUrl()}>{canonicalUrl()}</a>.
-          </p>
-        </Notice>
-      )}
-      <Summary board={board} />
+      <Summary board={board}>
+        {host !== undefined && host.mode === 'other' && (
+          <Notice tone="readonly" alert>
+            <p>
+              Read only. This is not the official host, so passkeys and wallets are switched off here. Use <a href={canonicalUrl()}>{canonicalUrl()}</a>.
+            </p>
+          </Notice>
+        )}
+      </Summary>
       <Pools board={board} />
       <Exits board={board} />
       <Services health={health} />

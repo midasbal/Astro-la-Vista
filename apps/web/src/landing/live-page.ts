@@ -21,6 +21,7 @@ export const LIVE_PAGE = {
     id: 'exits',
     label: 'Exits',
     title: 'The bot and the exits',
+    botLook: "The bot's recorded look is under Right now and under Our services.",
     unread: 'Recent exits: could not be read, the events did not come back. They may read on the next refresh.',
     none: 'Nothing to list. The recorded rescue is on the',
     distance: 'The chain records an exit and the alarm it was under, not the ledger at which the alarm first became readable, so the distance from the alarm is shown for the recorded rescue only.',

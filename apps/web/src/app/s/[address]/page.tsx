@@ -1,6 +1,11 @@
 import { isPublicReplay } from '@astro/chain/replay';
 import { replayReaction } from '@astro/chain/replay-check';
+import { BackToTop } from '../../../components/BackToTop.tsx';
+import { Notice, Opening } from '../../../components/app/kit.tsx';
+import { STATUS_PAGE, namedStack } from '../../../landing/wallet-status.ts';
 import published from '../../../replay/published.json';
+import '../../app.css';
+import { StatusLookup } from '../StatusLookup.tsx';
 import { StatusClient } from './StatusClient.tsx';
 
 const CONTRACT = /^C[A-Z2-7]{55}$/;
@@ -12,22 +17,31 @@ export default async function StatusPage({ params, searchParams }: { params: Pro
   const { stack } = await searchParams;
   if (!CONTRACT.test(address)) {
     return (
-      <main id="main">
-        <h1>Wallet status</h1>
-        <p role="alert" className="alert">
-          That is not a wallet address. A wallet address starts with C and is 56 characters long.
-        </p>
-      </main>
+      <>
+        <main id="main" className="ap-page">
+          <Opening label={STATUS_PAGE.label} heading={STATUS_PAGE.invalidHeading} lead={STATUS_PAGE.invalidNext} />
+          <Notice tone="error" alert>
+            <p>{STATUS_PAGE.lookup.invalid}</p>
+          </Notice>
+          <StatusLookup />
+        </main>
+        <BackToTop />
+      </>
     );
   }
-  const chosen = stack === 'stack2' ? 'stack2' : 'stack1';
   const record: unknown = published;
   const reaction = isPublicReplay(record) ? replayReaction(record) : undefined;
+  const named = namedStack(stack);
+  const recordedWallet = isPublicReplay(record) ? record.wallets.find((w) => w.address === address) : undefined;
+  const recordedExit = isPublicReplay(record) && recordedWallet !== undefined ? record.exits.find((e) => e.wallet.toLowerCase() === recordedWallet.wallet.toLowerCase() && e.by !== 'owner' && e.tx !== undefined) : undefined;
+  const recorded = recordedWallet !== undefined ? { name: recordedWallet.wallet.toUpperCase(), ledger: recordedExit?.ledger, tx: recordedExit?.tx } : undefined;
   return (
-    <main id="main">
-      <h1>Wallet status</h1>
-      <p>Testnet only. Anyone who has the address can read this page; nothing here is signed with your wallet. The practice buttons at the bottom are sent by a practice account of this site, not by your wallet.</p>
-      <StatusClient address={address} initialStack={chosen} {...(reaction !== undefined ? { reaction } : {})} />
-    </main>
+    <>
+      <main id="main" className="ap-page">
+        <Opening label={STATUS_PAGE.label} heading={STATUS_PAGE.statusHeadingParts} lead={STATUS_PAGE.statusLead} />
+        <StatusClient address={address} {...(named !== undefined ? { named } : {})} {...(reaction !== undefined ? { reaction } : {})} {...(recorded !== undefined ? { recorded } : {})} />
+      </main>
+      <BackToTop />
+    </>
   );
 }

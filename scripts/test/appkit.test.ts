@@ -79,7 +79,7 @@ test('contrast: every text colour the app pages use passes 4.5 on the ground and
 test('crimson is for an alarm, a small mark or a key word: no surface, no button and no heading in it', () => {
   for (const d of rules.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     const body = d[2] ?? '';
-    if (/background(-color)?:\s*var\(--(accent|crimson-block|state-alarm)\)/.test(body)) assert.match(d[1] ?? '', /\.ap-mark\[data-tone='alarm'\]|\.ap-label::before/, `a crimson fill on ${d[1]}`);
+    if (/background(-color)?:\s*var\(--(accent|crimson-block|state-alarm)\)/.test(body)) assert.match(d[1] ?? '', /\.ap-mark\[data-tone='alarm'\]|\.ap-label::before|\.ap-list li::before/, `a crimson fill on ${d[1]}`);
   }
   assert.ok(declarationsOf(rules, '.ap-title').every((d) => !/color:/.test(d)), 'the title is paper');
 });
@@ -197,4 +197,23 @@ test('the seam: fixed squares, thicker toward the footer, a whole last row, an o
   assert.ok(!declarationsOf(chrome, '.site-footer').some((d) => /margin-top/.test(d)), 'no plain band between the last section and the footer');
   assert.ok(declarationsOf(read('apps/web/src/app/base.css'), 'main:not(.landing)').some((d) => /padding-bottom:\s*calc\(var\(--section-gap\) \+ 2rem\)/.test(d)), 'every page ends clear of the seam');
   assert.ok(!/animation|transition/.test(declarationsOf(chrome, '.seam').join('') + declarationsOf(chrome, '.seam-svg').join('') + declarationsOf(chrome, '.seam-sq').join('')), 'nothing moves');
+});
+
+test('round 7.1 kit parts: Verdict, Stats figure classes and Bullets are in the kit with the classes the css styles; the new css uses tokens only and guards the phone', () => {
+  const kit = read('apps/web/src/components/app/kit.tsx');
+  assert.match(kit, /export function Verdict/);
+  assert.match(kit, /ap-verdict-tight/);
+  assert.match(kit, /aria-live="polite"/);
+  assert.match(kit, /ap-figure-word/);
+  assert.match(kit, /ap-figure-label/);
+  assert.match(kit, /\/\^\[\\d,\.\]\+\$\//, 'a figure is a number only when it is all digits, commas and dots');
+  assert.match(kit, /export function Bullets/);
+  assert.match(kit, /className="ap-list"/);
+  assert.ok(!/style=/.test(kit), 'no style attribute in the kit');
+  for (const cls of ['.ap-lookup-row', '.ap-input', '.ap-addr-short', '.ap-addr-full', '.ap-group', '.ap-steps', '.ap-step', '.ap-stranger', '.ap-answer', '.ap-list', '.ap-verdict-tight']) assert.ok(css.includes(cls), `${cls} is styled`);
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(css), 'tokens only: no colour literal in app.css');
+  assert.ok(!/gradient|box-shadow|text-shadow|filter:|backdrop|will-change|!important/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')));
+  // a long address never forces a sideways scroll, and a lookup row is one column until there is room for two
+  assert.ok(declarationsOf(css, '.ap-lookup-row').some((d) => /grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(d)) || /\.ap-lookup-row[\s\S]*?minmax\(0,\s*1fr\)/.test(css));
+  assert.ok(declarationsOf(css, '.ap-entry-head').some((d) => /flex-wrap:\s*wrap/.test(d)), 'an entry head wraps its state word instead of squeezing the title');
 });
