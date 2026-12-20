@@ -322,7 +322,7 @@ export async function fundBackstop(chain: Chain, depositor: Keypair, pool: strin
   }
   if (lp < UNIT) {
     if (allocated.includes(account)) {
-      throw new UserError(`${account} has already had its one faucet allocation and holds no LP. Not asking again. A second allocation, or moving LP between our accounts, is Midas's decision.`);
+      throw new UserError(`${account} has already had its one faucet allocation and holds no LP. Not asking again. A second allocation, or moving LP between our accounts, is the owner's decision.`);
     }
     say('  no LP held: one faucet allocation for this account (server side, its own trustlines only)');
     const hash = await requestFaucetAllocation(chain, depositor);

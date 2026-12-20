@@ -74,8 +74,8 @@ test('no page formats an amount with toFixed, fmt or its own padding: the app pa
   assert.deepEqual(offenders.filter((f) => !['/components/LiveFeed.tsx', '/components/app/Notices.tsx'].includes(f)), []);
 });
 
-test('the wallet page formats a status with the same words as the landing and /s (one formatter)', () => {
-  for (const file of ['app/s/[address]/StatusView.tsx', 'app/w/PoolPanel.tsx', 'app/w/WalletClient.tsx', 'app/w/PracticePanel.tsx']) {
+test('the wallet page formats a status with the same words as the landing and /check (one formatter)', () => {
+  for (const file of ['app/check/[address]/StatusView.tsx', 'app/wallet/PoolPanel.tsx', 'app/wallet/WalletClient.tsx', 'app/wallet/PracticePanel.tsx']) {
     const text = readFileSync(join(WEB, file), 'utf8');
     assert.doesNotMatch(text, /from '@astro\/chain'[^;]*\bfmt\b/, file);
   }

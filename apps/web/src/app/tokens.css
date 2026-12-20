@@ -18,7 +18,7 @@
   --paper: var(--text); /* the fill of a primary button */
   --button-text: #0f0c0c; /* the label of a primary button: ink on paper */
 
-  /* supporting colours, all derived from the palette above (rules for using them: notes/66). Contrast of text on each, from tokens.css by scripts/test/contrast.test.ts:
+  /* supporting colours, all derived from the palette above (rules for using them are pinned by scripts/test/contrast.test.ts). Contrast of text on each, from tokens.css by scripts/test/contrast.test.ts:
      paper (--text) on --oxblood 14.2, on --oxblood-raised 13.2, on --crimson-block 5.6; --read on --oxblood 9.9; --muted on --oxblood 6.4;
      crimson (--accent) text on --oxblood 5.0, on --oxblood-raised 4.7, on --ground 5.6; ink (--button-text) on crimson 5.6; sage on --sage-deep 7.3 and on --ground 8.7 */
   --oxblood: #2b1115; /* a surface: the trust card, the dependency cards */

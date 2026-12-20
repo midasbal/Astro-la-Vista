@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { isPublicReplay } from '@astro/chain/replay';
 import type { PublicReplay } from '@astro/chain/replay';
 import { amountText } from '../../apps/web/src/landing/story.ts';
+import { walletName } from '../../apps/web/src/lib/wallet-names.ts';
 import { ARMED_LEVEL_NAME, CHECK_HREF, NOTE_PLACE, PARTS, TRUST_WORDS, buildTrust, indexText } from '../../apps/web/src/landing/trust.ts';
 import { FOLLOW_MS, FOLLOW_TOUCH_MS, SETTLED_AT, WIDE_QUERY, depsStacked, depsWide, markState, phase, stackedState, wideState, windowProgress } from '../../apps/web/src/landing/trust-math.ts';
 import { trustProblems } from '../check-site.ts';
@@ -32,13 +33,13 @@ const allText = (): string =>
   ].join('\n');
 
 test('the card shows a wallet of the record: its name, its supplied amount and the lent symbol, as the record gives them', () => {
-  const w = replay.wallets.find((x) => x.wallet === trust.card.wallet);
+  const w = replay.wallets.find((x) => walletName(x.wallet) === trust.card.wallet);
   assert.ok(w !== undefined && w.role === 'armed', 'the card wallet is an armed wallet of the record');
-  assert.equal(trust.card.wallet, 'W');
+  assert.equal(trust.card.wallet, 'Armed wallet A', 'the record\'s W is shown by its plain name');
   assert.equal(trust.card.amount, amountText(w.supplied));
   assert.equal(trust.card.unit, 'PUSDC');
   assert.ok(replay.steps.some((s) => s.id === 'arm-w'), 'the record has the step that armed it');
-  assert.equal(trust.card.caption, 'Wallet W from the recorded rescue, as it stood before the alarm tripped.');
+  assert.equal(trust.card.caption, 'Armed wallet A from the recorded rescue, as it stood before the alarm tripped.');
 });
 
 test('the bot figure in the third note is the record\'s: the delay of the bot exit of that wallet after the alarm could be read', () => {
@@ -80,8 +81,8 @@ test('the four notes, the six dependency cards and the headings are the ones the
   assert.deepEqual([trust.still.headingParts.before, trust.still.headingParts.mark, trust.still.headingParts.after], ['What you are ', 'still', ' trusting']);
   assert.equal(trust.still.headingParts.text, trust.still.title);
   assert.equal(trust.still.label, 'Dependencies');
-  assert.deepEqual(trust.still.link, { text: 'Check any wallet', href: '/s' });
-  assert.equal(CHECK_HREF, '/s');
+  assert.deepEqual(trust.still.link, { text: 'Check any wallet', href: '/check' });
+  assert.equal(CHECK_HREF, '/check');
   assert.deepEqual(PARTS, ['wallet', 'supplied', 'rule', 'alarm']);
   assert.deepEqual(['01', '02', '03', '04'], [0, 1, 2, 3].map(indexText));
   // two notes on each side, each at its own part
@@ -257,11 +258,11 @@ test('the section as served is checked against the record: a good page passes an
   assert.match(trustProblems(good.replace('<span class="mark" data-trust-mark="">', '<span class="mark">'), trust).join(), /exactly one word on the colour block/);
   assert.match(trustProblems(good.replace('<p class="trust-label">Dependencies</p>', '<p class="trust-label">Other</p>'), trust).join(), /no "Dependencies" label/);
   assert.match(trustProblems(good.replace(trust.still.intro, 'Hello.'), trust).join(), /introductory sentence/);
-  assert.match(trustProblems(good.replace('href="/s"', 'href="/w"'), trust).join(), /one link/);
+  assert.match(trustProblems(good.replace('href="/check"', 'href="/wallet"'), trust).join(), /one link/);
   assert.match(trustProblems(good.replace('<p class="trust-caption">', '<p class="trust-caption" style="x">'), trust).join(), /style attribute/);
   assert.match(trustProblems(good.replace('<li class="trust-dep" data-trust-dep="">', '<li class="trust-dep" data-trust-dep="" style="x">'), trust).join(), /style attribute/);
   assert.match(trustProblems(good.replace('<h3 data-trust-title="">Your exit rule</h3>', '<h3 data-trust-title="">Your exit rule</h3><script>1</script>'), trust).join(), /script tag/);
-  assert.match(trustProblems(good.replace(`>${trust.card.wallet}<`, '><'), trust).join(), /lacks "W"/);
+  assert.match(trustProblems(good.replace(`>${trust.card.wallet}<`, '><'), trust).join(), /lacks "Armed wallet A"/);
 });
 
 test('the section is not made up: without an armed wallet and a bot exit in the record there is none', () => {

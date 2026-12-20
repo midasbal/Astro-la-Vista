@@ -174,7 +174,7 @@ export const spanText = (count: number): string => `${Math.round((count * LEDGER
 /** What sits beside the big number: how current it is, in words. */
 export function beatCaption(state: BeatState): { caption: string; stale: boolean } {
   if (state.newest === undefined) return { caption: state.status === 'failed' ? LIVE.neverRead : LIVE.waiting, stale: state.status === 'failed' };
-  if (state.status === 'failed') return { caption: `The latest read did not come back. Last good ledger: ${ledgerText(state.newest)}.`, stale: true };
+  if (state.status === 'failed') return { caption: `The latest read did not come back. Last good ledger: ${ledgerId(state.newest)}. Wait a minute; it reads again on its own.`, stale: true };
   return { caption: "The newest ledger of the Stellar test network, from its public node.", stale: false };
 }
 
@@ -216,7 +216,10 @@ export interface Fact {
   text: string;
 }
 
+/** A count of ledgers is grouped like any count ("41,022 ledgers ago"). A number that names ONE ledger is an identifier and is written plain (see ledgerId). */
 export const ledgerText = (n: number): string => n.toLocaleString('en-US');
+/** The number of a ledger as an identifier, the way an explorer writes it: digits only ("6312114"). */
+export const ledgerId = (n: number): string => String(n);
 export const ledgersAgo = (n: number): string => `${ledgerText(n)} ${n === 1 ? 'ledger' : 'ledgers'} ago`;
 const stackName = (id: string): string => (id === 'stack1' ? 'Stack 1' : id === 'stack2' ? 'Stack 2' : id);
 

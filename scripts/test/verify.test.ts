@@ -25,12 +25,12 @@ test('the band\'s hash and address are the record\'s (the bot\'s exit of wallet 
   assert.equal(stack, 'stack2', 'the recorded pool belongs to Stack 2');
   // the status page looks for a wallet's exit rule on the stack's served runs (the default run first), not only on the default run, so the wallet's own run is the one it reads
   const runConfig = config.stacks.find((s) => s.id === stack)?.runs?.find((r) => r.run === replay.run);
-  assert.equal(runConfig?.served, true, 'the recorded run is served, so /s finds W\'s rule on its own run');
+  assert.equal(runConfig?.served, true, 'the recorded run is served, so /check finds W\'s rule on its own run');
   assert.ok((config.stacks.find((s) => s.id === stack)?.runs ?? []).some((r) => r.served === true && r.run !== replay.run), 'a default run that is another one: the page does not depend on it');
   assert.match(read('../../packages/wallet/src/pool.ts'), /the wallet's exit rule is looked for on every served run of the stack \(the default run first\): the page shows the run the wallet really is on/);
   assert.match(read('../../packages/wallet/src/pool.ts'), /findExitRuleAmongFast\(readCtx\(env\), wallet, servedPools\(env\.stack\), policy\)/);
-  assert.equal(verify.checks[2]?.link.href, `/s/${wallet?.address}?stack=${stack}`);
-  assert.equal(verify.checks[1]?.link.href, '/replay#verify');
+  assert.equal(verify.checks[2]?.link.href, `/check/${wallet?.address}?stack=${stack}`);
+  assert.equal(verify.checks[1]?.link.href, '/rescue#verify');
   assert.deepEqual(verify.checks.map((c) => c.id), ['explorer', 'verify', 'status']);
   assert.ok(!/[0-9a-f]{40}|C[A-Z2-7]{55}/.test(read('../../apps/web/src/landing/verify.ts')), 'no hash or address typed in the code');
   assert.ok(!/\d/.test(JSON.stringify(VERIFY_WORDS)), 'the words hold no figure');
@@ -45,7 +45,7 @@ test('what the record lacks, the band does not invent: no bot exit, no address, 
   assert.equal(buildVerify(copy((r) => r.exits.forEach((e) => (e.by = 'owner'))), config.stacks), undefined);
   assert.equal(buildVerify(copy((r) => r.wallets.forEach((w) => delete w.address)), config.stacks), undefined);
   assert.equal(buildVerify(replay, []), undefined);
-  assert.equal(buildVerify(replay, config.stacks.map((s) => ({ ...s, runs: (s.runs ?? []).map((r) => ({ ...r, served: false })) }))), undefined, 'a run that is not served would read as not armed on /s: no link');
+  assert.equal(buildVerify(replay, config.stacks.map((s) => ({ ...s, runs: (s.runs ?? []).map((r) => ({ ...r, served: false })) }))), undefined, 'a run that is not served would read as not armed on /check: no link');
   // the line about the pool is said only when the record says it
   assert.match(verify.checks[2]?.line ?? '', /Nothing is left in the pool: the money is back in the wallet\. If its alarm shows on, that is the pool now, not the rescue\.$/);
   const w = (r: PublicReplay): void => r.wallets.forEach((x) => { if (x.wallet === 'W') x.stillInPool = '5'; });
@@ -79,7 +79,7 @@ test('the markup: outside link marked, the whole values in the accessible names,
   assert.match(verifyProblems(good.replace(' rel="noopener noreferrer"', ''), verify).join(), /lacks rel/);
   assert.match(verifyProblems(good.replace('stellar.expert', 'example.org'), verify).join(), /expected https:\/\/stellar\.expert/);
   assert.match(verifyProblems(good.replace(`title="${verify.checks[0]?.code?.full}"`, ''), verify).join(), /whole value/);
-  assert.match(verifyProblems(good.replace('href="/replay#verify"', 'href="/replay"'), verify).join(), /expected \/replay#verify/);
+  assert.match(verifyProblems(good.replace('href="/rescue#verify"', 'href="/rescue"'), verify).join(), /expected \/rescue#verify/);
   assert.match(verifyProblems(good.replace('<section class="verify"', '<section class="verify" style="x"'), verify).join(), /style attribute/);
   assert.match(verifyProblems('<main></main>', verify).join(), /no "Check it yourself" band/);
   assert.match(verifyProblems(good, undefined).join(), /no band to check/);

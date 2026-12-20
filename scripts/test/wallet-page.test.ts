@@ -1,4 +1,4 @@
-// The wallet page (/w) after notes/81: its words and decisions (pure), and the rules its sources keep.
+// The wallet page (/wallet): its words and decisions (pure), and the rules its sources keep.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,8 +10,8 @@ import { feeWords, readyLine } from '../../apps/web/src/lib/format.ts';
 
 const WEB = join(import.meta.dirname, '../../apps/web/src');
 const read = (path: string): string => readFileSync(join(WEB, path), 'utf8');
-const W = (name: string): string => read(`app/w/${name}`);
-const wFiles = readdirSync(join(WEB, 'app/w')).filter((f) => /\.tsx?$/.test(f));
+const W = (name: string): string => read(`app/wallet/${name}`);
+const wFiles = readdirSync(join(WEB, 'app/wallet')).filter((f) => /\.tsx?$/.test(f));
 
 const base: Standing = { stack: 'stack1', xlm: 1_000_000_000n, held: [{ symbol: 'XLM', balance: 1_000_000_000n }], supplied: [], rule: undefined };
 
@@ -99,8 +99,8 @@ test('why moving the price sets off alarms 3 and 4, and why the alarm changes wh
   const alarm = readFileSync(join(WEB, '../../../contracts/exit-policy/src/alarm.rs'), 'utf8');
   assert.match(alarm, /Reason::NoPrice/);
   assert.match(alarm, /OutsideBand/);
-  assert.match(read('app/w/PracticePanel.tsx'), /MOVE_ALARMS_WHY\.title/);
-  assert.match(read('app/w/PracticePanel.tsx'), /SETTLING\.title/);
+  assert.match(read('app/wallet/PracticePanel.tsx'), /MOVE_ALARMS_WHY\.title/);
+  assert.match(read('app/wallet/PracticePanel.tsx'), /SETTLING\.title/);
 });
 
 test('every action says before it is confirmed what it does, how many passkey prompts, the fee in the same words, and whether it can be undone', () => {
@@ -122,7 +122,7 @@ test('the three Supply more issues (finding k)', () => {
   // 1. the wallet page never sends a visitor to "your wallet page" from itself
   assert.ok(!/on your wallet page/.test(practiceNextWords('not-armed', 'Stack 1', 'move the price', 'wallet').before + practiceNextWords('not-armed', 'Stack 1', 'move the price', 'wallet').after));
   assert.equal(practiceNextWords('not-armed', 'Stack 1', 'move the price', 'wallet').link?.href, '#protect');
-  assert.equal(practiceNextWords('not-armed', 'Stack 1', 'move the price', 'status').link?.href, '/w');
+  assert.equal(practiceNextWords('not-armed', 'Stack 1', 'move the price', 'status').link?.href, '/wallet');
   assert.equal(practiceNextWords('not-armed', 'Stack 1', 'move the price', 'status').link?.label, 'on your wallet page');
   // 2. no standalone Re-arm while step 2 of Supply more is open
   assert.match(pool, /\{moreStep2 === undefined && \(\s*<ActionCard\s+id="re-arm"/);
@@ -174,9 +174,9 @@ test('every action of the page says itself as a notice, and the Recent list is o
   assert.match(wallet, /id: 'pay'/);
   assert.match(wallet, /<RecentList \/>/);
   assert.match(W('practice-parts.tsx'), /notify\(\{ id, action: name, state: 'working'/);
-  assert.match(read('app/w/page.tsx'), /<NoticeProvider>/);
-  assert.match(read('app/s/[address]/StatusClient.tsx'), /<NoticeProvider>/);
-  for (const file of [...wFiles.map((f) => `app/w/${f}`), 'components/app/Notices.tsx', 'app/s/[address]/StatusView.tsx']) {
+  assert.match(read('app/wallet/page.tsx'), /<NoticeProvider>/);
+  assert.match(read('app/check/[address]/StatusClient.tsx'), /<NoticeProvider>/);
+  for (const file of [...wFiles.map((f) => `app/wallet/${f}`), 'components/app/Notices.tsx', 'app/check/[address]/StatusView.tsx']) {
     const text = read(file);
     assert.ok(!/style=\{|style="/.test(text), `${file}: a style attribute`);
     assert.ok(!/dangerouslySetInnerHTML|<script/.test(text), `${file}: markup the CSP would refuse`);

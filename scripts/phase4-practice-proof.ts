@@ -1,4 +1,4 @@
-// Round 4.3 live proof of the practice routes, against a running site (`next start` on this machine) and the public testnet. It uses a fresh
+// Live proof of the practice routes, against a running site (`next start` on this machine) and the public testnet. It uses a fresh
 // smart wallet of ours (a throwaway software passkey held in memory only), and calls the three routes the way a visitor's page does:
 //   drip (lumens, practice USDC), refusals of the drip, jump, refusals, the alarm turning on, the exit landing, restore, refusals.
 // It prints addresses and transaction hashes only. The two practice keys are not read here: they are variables of the site process.

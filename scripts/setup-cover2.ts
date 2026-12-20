@@ -1,6 +1,6 @@
-// Sets up the second cover provider ("cover2", Round 4.7): an ordinary testnet account with no authority over anything. It holds backstop
+// Sets up the second cover provider ("cover2"): an ordinary testnet account with no authority over anything. It holds backstop
 // shares in the default run of Stack 2 (run 4) and can queue and dequeue its own shares, which sets off and clears alarm 2 for the wallets
-// armed there (see packages/chain/src/cover.ts and notes/43). Rerunnable: every step looks at what exists first.
+// armed there (see packages/chain/src/cover.ts). Rerunnable: every step looks at what exists first.
 //
 // What it does, in order:
 //   1. the account: a key in <secrets>/cover2.secret (mode 600, never printed), funded by friendbot once (our own new account), its public key
@@ -122,7 +122,7 @@ async function main(): Promise<void> {
   say(`  a pull queues ${queue} shares = ${pct(queue, data.shares)} percent of all shares; the policy's limit is ${Number(COVER_LIMITS.queueLimit) / 1e5} percent, so the margin is ${(Number((queue * 10_000n) / data.shares) - Number(COVER_LIMITS.queueLimit) / 1e3) / 100} points`);
   say(`  after a replace the queue is 0 percent (cover2 holds ${pct(mineNow, data.shares)} percent again)`);
   if (queue === 0n || (queue * PCT) / data.shares < COVER_LIMITS.queueLimit + 500_000n) throw new UserError('A pull would not clear the limit with a margin of 5 points. Not ready.');
-  say('Done. Next: COVER2_SECRET in the site and the service (notes/43).');
+  say('Done. Next: COVER2_SECRET in the site and the service.');
 }
 
 const PCT = 10_000_000n;

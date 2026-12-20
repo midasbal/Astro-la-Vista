@@ -114,8 +114,8 @@ async function main(): Promise<void> {
   }
 
   step('Flows that need a state the pool is not in');
-  rows.push({ flow: 'withdraw, disarm', stack: 'both', ceiling: FEE_CEILING.basic, note: 'need an armed wallet with a position: measured in the live proof (notes/46)' });
-  rows.push({ flow: 'exit now, stranger exit', stack: 'both', ceiling: FEE_CEILING.exit, note: 'refused in a quiet pool (verdict not 0): last real measurements are in notes/22 and notes/25, scaled in notes/46' });
+  rows.push({ flow: 'withdraw, disarm', stack: 'both', ceiling: FEE_CEILING.basic, note: 'need an armed wallet with a position: measured in the live proof' });
+  rows.push({ flow: 'exit now, stranger exit', stack: 'both', ceiling: FEE_CEILING.exit, note: 'refused in a quiet pool (verdict not 0): the last real measurements were taken on the live deployment and scaled for the storage price' });
 
   const lines = [`storage price ${rent.perKb} stroops per kilobyte, ${rent.percentOfTarget.toFixed(1)} percent of the network's target (ceilings scaled by ${rent.scale.toFixed(2)})`, ''];
   lines.push('flow | stack | simulated fee (lumens) | ceiling (lumens) | fee as a share of the ceiling');

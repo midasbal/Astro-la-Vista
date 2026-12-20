@@ -9,7 +9,7 @@ import type { Picked, StackKey } from '../../../landing/wallet-status.ts';
 import { shorten } from '../../../landing/verify.ts';
 import { explorerUrl, txUrl } from '../../../lib/client.ts';
 import { priceText } from '../../../lib/format.ts';
-import { ReadLine } from '../../w/parts.tsx';
+import { ReadLine } from '../../wallet/parts.tsx';
 import { amountText, exactText, percentText } from '../../../lib/numbers.ts';
 import type { LastExit } from '../../../lib/last-exit.ts';
 
@@ -335,7 +335,7 @@ function StrangerSection({ status, lastExit, recorded, botNote, reaction, strang
               </a>
             </>
           )}
-          . The whole rescue is on <a href="/replay">the replay page</a>.
+          . The whole rescue is on <a href="/rescue">the replay page</a>.
         </p>
       )}
       <p className="ap-small">
@@ -346,7 +346,7 @@ function StrangerSection({ status, lastExit, recorded, botNote, reaction, strang
   );
 }
 
-/** What /s/<address> shows, from what was read. No hooks and no network: the container reads, this lays out. */
+/** What /check/<address> shows, from what was read. No hooks and no network: the container reads, this lays out. */
 export function StatusView(props: StatusViewProps) {
   const { status } = props;
   const exists = status !== undefined && status.wallet.exists;

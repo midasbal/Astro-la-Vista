@@ -1,4 +1,4 @@
-// The /replay page's pure parts: the outcome (who got out, who lost what, the window), the cast, the timeline ledger by ledger, the exits and the wallets as records. Nothing is
+// The /rescue page's pure parts: the outcome (who got out, who lost what, the window), the cast, the timeline ledger by ledger, the exits and the wallets as records. Nothing is
 // invented here: every word that states a fact about the run comes from the committed record through the one text builder (@astro/chain/replay-text), and every figure of the outcome
 // is the landing's own (landing/story.ts, landing/facts.ts), so the two pages agree number for number (scripts/test/replay-page.test.ts checks it).
 import type { PublicReplay, PublicStep } from '@astro/chain/replay';
@@ -7,9 +7,17 @@ import { GROUPS, buildReplayView, clockText, stepFacts, txHref } from '@astro/ch
 import type { Piece, ReplayView } from '@astro/chain/replay-text';
 import type { StatView, Tone } from './app-types.ts';
 import { tidy } from '../lib/numbers.ts';
-import { countWord, windowFacts } from './facts.ts';
+import { plainDeep, plainNames, walletName } from '../lib/wallet-names.ts';
+import { windowFacts } from './facts.ts';
 import { amountText, lentSymbol, listOf } from './story.ts';
 import type { MarkedHeading } from './trust.ts';
+
+/** The text builder's view of the record with the wallets' plain names in every sentence and row (the record keeps its keys; a visitor never sees them). */
+export function replayView(data: PublicReplay): ReplayView {
+  const view = plainDeep(buildReplayView(data));
+  // the first use of "alarm" on the page says what kind: the record's own sentence says only "Alarm 0 means no alarm"
+  return { ...view, about: view.about.map((line) => line.replace('Alarm 0 means no alarm.', 'An exit alarm is what the exit rule waits for; alarm 0 means no alarm.')) };
+}
 
 export const REPLAY_PAGE = {
   label: 'The recorded rescue',
@@ -21,7 +29,7 @@ export const REPLAY_PAGE = {
     id: 'cast',
     label: 'Who is who',
     title: 'The people in it',
-    lead: 'Every wallet and account in the replay is ours, on our own practice pool. A letter is a wallet; the others are accounts that play a part.',
+    lead: 'Every wallet and account in the replay is ours, on our own practice pool. Three wallets are armed (A, B and C) and one is not; the others are accounts that play a part.',
     terms: {
       title: 'Words you will meet',
       items: [
@@ -39,17 +47,17 @@ export const REPLAY_PAGE = {
     lead: 'Each step carries the ledger it landed in and its time. A green mark is an exit; a crimson mark is the attacker moving or an alarm flashing; no mark is setup or clean-up.',
     sender: 'The record names who sent a transaction only for the exits. The other steps are the staged setup and attack, run by our replay script.',
     groups: {
-      'The setup': 'The practice pool is filled: a lender supplies the cash, wallets U and W3 supply too (W3 arms), and the filler supplies collateral.',
-      'The quiet borrower (B1) and the false alarm': "A borrower's market falls. The price feed gives no price for a moment, which sets off alarm 3 for W3: the bot exits it, nothing is lost, and it is a false alarm. The rest is a liquidation and its clean-up.",
-      'The attack': 'W and W2 arm. The attacker puts up collateral and pumps a thin market, the alarm trips, the bot exits both, the pool accepts the price, and the attacker borrows.',
+      'The setup': 'The practice pool is filled: a lender supplies the cash, the unarmed wallet and Armed wallet C supply too (Armed wallet C arms), and the filler supplies collateral.',
+      'The quiet borrower (B1) and the false alarm': "A borrower's market falls. The price feed gives no price for a moment, which sets off alarm 3 for Armed wallet C: the bot exits it, nothing is lost, and it is a false alarm. The rest is a liquidation and its clean-up.",
+      'The attack': 'Armed wallets A and B arm. The attacker puts up collateral and pumps a thin market, the alarm trips, the bot exits both, the pool accepts the price, and the attacker borrows.',
       'The aftermath': 'The attacker sells back and is liquidated. The auction leaves bad debt, which goes to the backstop and then to suppliers, and the keeper reads the alarms that follow.',
       'The closing steps': 'The replay settles up and each wallet takes out what it can.',
     } as Readonly<Record<string, string>>,
   },
   exits: { id: 'exits', label: 'Who sent the exits', title: 'The exits, one by one', lead: 'An exit sends a wallet\'s supply from the pool back to the wallet. These are all of them in this run, with the ledger each landed in.' },
-  wallets: { id: 'wallets', label: 'The wallets', title: 'What each wallet ended with', lead: 'Supplied, returned and lost, in the practice token. Each name opens that wallet\'s status page, read from the chain now.' },
+  wallets: { id: 'wallets', label: 'The wallets', title: 'What each wallet ended with', lead: 'Supplied, returned and lost, in practice USDC. Each name opens that wallet\'s status page, read from the chain now.' },
   limits: { id: 'limits', label: 'Limits', title: 'What this does not show' },
-  closing: { label: 'Where next', links: [{ text: 'Check a wallet', href: '/s' }, { text: 'See the live board', href: '/live' }, { text: 'Try it yourself', href: '/w' }] },
+  closing: { label: 'Where next', links: [{ text: 'Check a wallet', href: '/check' }, { text: 'See the live board', href: '/live' }, { text: 'Try it yourself', href: '/wallet' }] },
 } as const;
 
 const upper = (id: string): string => id.toUpperCase();
@@ -67,7 +75,7 @@ export interface Outcome {
  * Who got out, who lost what, the window. "Armed wallets" are the ones the bot exited between the manipulation and the pool accepting the price, which is how the landing counts them; a
  * wallet the bot exited earlier, for a false alarm, is in the exits and the wallets but not in this sentence. Undefined when the record lacks what a sentence needs.
  */
-export function buildOutcome(data: PublicReplay, view: ReplayView = buildReplayView(data)): Outcome | undefined {
+export function buildOutcome(data: PublicReplay, view: ReplayView = replayView(data)): Outcome | undefined {
   const window = data.window;
   const facts = windowFacts(data);
   const pump = data.steps.find((s) => s.id === 'pump');
@@ -80,11 +88,18 @@ export function buildOutcome(data: PublicReplay, view: ReplayView = buildReplayV
   const returned = wallets[0]?.returned;
   const same = returned !== undefined && wallets.every((w) => w?.returned === returned);
   const symbol = lentSymbol(data);
-  const money = (stroops: string): string => `${amountText(stroops)}${symbol === undefined ? '' : ` ${symbol}`}`;
+  // the first amount on the page names the token in words; after that the symbol is enough
+  let named = false;
+  const money = (stroops: string): string => {
+    const unit = symbol === undefined ? '' : !named && symbol === 'PUSDC' ? ' practice USDC (PUSDC)' : ` ${symbol}`;
+    named = true;
+    return `${amountText(stroops)}${unit}`;
+  };
   const botExits = data.exits.filter((e) => e.by === 'bot').length;
   const strangerExits = data.exits.filter((e) => e.by !== 'owner').length;
-  const who = names.length === 1 ? 'The armed wallet was' : names.length === 2 ? 'Both armed wallets were' : `All ${countWord(names.length)} armed wallets were`;
-  const lostPart = `${unarmed.wallet}, which had not armed, lost ${money(unarmed.lost)}.`;
+  const who = `${listOf(names.map(walletName))} ${names.length === 1 ? 'was' : 'were'}`;
+  const una = walletName(unarmed.wallet).toLowerCase();
+  const lostPart = `The ${una}, which had not armed, lost ${money(unarmed.lost)}.`;
   const stats: StatView[] = [
     {
       id: 'armed',
@@ -92,15 +107,15 @@ export function buildOutcome(data: PublicReplay, view: ReplayView = buildReplayV
       value: String(names.length),
       unit: names.length === 1 ? 'wallet' : 'wallets',
       state: 'back',
-      text: `${listOf(names)} left the pool before the borrow${same && returned !== undefined ? `, each with ${money(returned)}` : ''}`,
+      text: `${listOf(names.map(walletName))} left the pool before the borrow${same && returned !== undefined ? `, each with ${money(returned)}` : ''}`,
     },
     {
       id: 'lost',
-      label: `Lost by ${unarmed.wallet}, not armed`,
+      label: `Lost by the ${una}`,
       value: amountText(unarmed.lost),
       ...(symbol !== undefined ? { unit: symbol } : {}),
       state: 'alarm',
-      text: `${unarmed.wallet} put in ${money(unarmed.supplied)} and got ${money(unarmed.returned)} back`,
+      text: `The ${una} put in ${money(unarmed.supplied)} and got ${money(unarmed.returned)} back`,
     },
     { id: 'window', label: 'The window', value: String(facts.ledgers), unit: facts.ledgers === 1 ? 'ledger' : 'ledgers', state: 'none', text: `about ${facts.seconds} seconds from the pool accepting the price to the borrow` },
     {
@@ -113,6 +128,15 @@ export function buildOutcome(data: PublicReplay, view: ReplayView = buildReplayV
     },
   ];
   return { verdict: `${who} out before the borrow. ${lostPart}`, stats, framing: replayFraming(data), window: view.window };
+}
+
+/** The "who is who" line where the names first appear on the page: which wallets have the exit rule and which does not, from the record's own roles. */
+export function whoLine(data: PublicReplay): string {
+  const armed = data.wallets.filter((w) => w.role === 'armed').map((w) => walletName(w.wallet));
+  const unarmed = data.wallets.filter((w) => w.role === 'unarmed').map((w) => walletName(w.wallet).toLowerCase());
+  const head = armed.length === 0 ? '' : `${listOf(armed)} ${armed.length === 1 ? 'has' : 'have'} the exit rule`;
+  const tail = unarmed.length === 0 ? '' : `the ${unarmed.join(' and the ')} ${unarmed.length === 1 ? 'does' : 'do'} not`;
+  return `Who is who: ${[head, tail].filter((t) => t !== '').join('; ')}. The full cast is below.`;
 }
 
 /** How the sender of an exit is said on a step: short, from the record's own `by`. */
@@ -151,10 +175,10 @@ function recordOf(step: PublicStep, data: PublicReplay): StepRecord {
   const { facts, backstop } = stepFacts(step);
   const txs: StepTx[] = step.txs.map((tx) => {
     const exit = data.exits.find((e) => e.tx === tx);
-    return { text: `${tx.slice(0, 6)}...${tx.slice(-4)}`, href: txHref(tx), ...(exit !== undefined ? { note: `${upper(exit.wallet)}'s exit, sent by ${BY_SHORT[exit.by] ?? exit.by}` } : {}) };
+    return { text: `${tx.slice(0, 6)}...${tx.slice(-4)}`, href: txHref(tx), ...(exit !== undefined ? { note: `${walletName(exit.wallet)}'s exit, sent by ${BY_SHORT[exit.by] ?? exit.by}` } : {}) };
   });
   const isExit = step.txs.some((tx) => data.exits.some((e) => e.tx === tx && e.by !== 'owner'));
-  return { id: step.id, ledger: step.ledger, time: clockText(step.time), title: step.label, facts, backstop, txs, tone: isExit ? 'back' : ATTACK_STEPS.includes(step.id) ? 'alarm' : 'none' };
+  return { id: step.id, ledger: step.ledger, time: clockText(step.time), title: plainNames(step.label), facts: facts.map(plainNames), backstop: backstop.map(plainNames), txs, tone: isExit ? 'back' : ATTACK_STEPS.includes(step.id) ? 'alarm' : 'none' };
 }
 
 /** The steps in their story groups, in the order the record has them (the same grouping the text builder uses); a step no group names joins the last group. */
@@ -210,7 +234,7 @@ export function exitRecords(data: PublicReplay, view: ReplayView, stackId: strin
     return {
       key: `${exit.wallet}-${exit.tx ?? i}`,
       name: textOf(row[0]),
-      statusHref: address === undefined ? undefined : `/s/${address}${stackId === undefined ? '' : `?stack=${stackId}`}`,
+      statusHref: address === undefined ? undefined : `/check/${address}${stackId === undefined ? '' : `?stack=${stackId}`}`,
       alarm: exit.alarm >= 0 ? `Alarm ${exit.alarm}` : 'Its own withdrawal',
       when: textOf(row[1]),
       sentBy: textOf(row[2]),
@@ -247,7 +271,7 @@ export function walletRecords(data: PublicReplay, view: ReplayView, stackId: str
       key: wallet.wallet,
       name: textOf(row[0]),
       role: textOf(row[1]),
-      statusHref: wallet.address === undefined ? undefined : `/s/${wallet.address}${stackId === undefined ? '' : `?stack=${stackId}`}`,
+      statusHref: wallet.address === undefined ? undefined : `/check/${wallet.address}${stackId === undefined ? '' : `?stack=${stackId}`}`,
       address: linkOf(row[2]),
       supplied: `${tidy(textOf(row[3]))}${unit}`,
       returned: `${tidy(textOf(row[4]))}${unit}`,
@@ -267,9 +291,10 @@ export interface CastItem {
 export function buildCast(data: PublicReplay): CastItem[] {
   const armed = data.wallets.filter((w) => w.role === 'armed').map((w) => upper(w.wallet));
   const unarmed = data.wallets.filter((w) => w.role === 'unarmed').map((w) => upper(w.wallet));
+  const sentinel = armed.includes('W3') ? walletName('W3') : undefined;
   const items: CastItem[] = [];
-  if (armed.length > 0) items.push({ name: listOf(armed), text: `Armed wallets: each supplied to the pool and armed the exit rule.${armed.includes('W3') ? ' W3 is the sentinel: it supplied first, and the bot exited it for the false alarm.' : ''}` });
-  if (unarmed.length > 0) items.push({ name: listOf(unarmed), text: 'Supplied the same as the armed ones and did not arm, so nobody may exit it while an alarm is on.' });
+  if (armed.length > 0) items.push({ name: listOf(armed.map(walletName)), text: `Each supplied to the pool and armed the exit rule.${sentinel !== undefined ? ` ${sentinel} is the sentinel: it supplied first, and the bot exited it for the false alarm.` : ''}` });
+  if (unarmed.length > 0) items.push({ name: listOf(unarmed.map(walletName)), text: 'Supplied the same as the armed ones and did not arm, so nobody may exit it while an alarm is on.' });
   items.push(
     { name: 'The attacker', text: 'Pumps a thin market of ours, then borrows as much as the pool allows.' },
     { name: 'B1', text: "A quiet borrower. Its market falls early on, which flashes the false alarm." },

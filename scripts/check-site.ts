@@ -17,10 +17,12 @@ import { LIVE_PAGE } from '../apps/web/src/landing/live-page.ts';
 import { SUMMARY_WORDS } from '../apps/web/src/landing/live-board.ts';
 import { STAT_LABELS, STAT_WAIT, STATUS_PAGE } from '../apps/web/src/landing/wallet-status.ts';
 import { canonicalUrl } from '@astro/chain/host';
+import { RENAMED } from '../apps/web/src/site/renamed.ts';
+import { NETWORK } from '../apps/web/src/site/network.ts';
 import { tidy } from '../apps/web/src/lib/numbers.ts';
-import { REPLAY_PAGE, buildCast, buildOutcome, buildTimeline } from '../apps/web/src/landing/replay-page.ts';
+import { REPLAY_PAGE, buildCast, buildOutcome, buildTimeline, replayView } from '../apps/web/src/landing/replay-page.ts';
 import { VERIFY_TEXT } from '@astro/chain/replay-check';
-import { buildReplayView } from '@astro/chain/replay-text';
+
 import type { Piece } from '@astro/chain/replay-text';
 import type { PublicReplay } from '@astro/chain/replay';
 import { buildTrust, CHECK_HREF, indexText } from '../apps/web/src/landing/trust.ts';
@@ -90,31 +92,40 @@ export function scriptUrls(body: string, base: string): string[] {
 }
 
 /**
+ * The old addresses and where each must lead: a permanent redirect (308) to the new address with the rest of the path and the query kept.
+ * Built from the list next.config.ts uses, plus a status page with its stack and a page with a query.
+ */
+export const REDIRECTS: ReadonlyArray<{ from: string; to: string }> = [
+  ...RENAMED.map(([from, to]) => ({ from, to })),
+  { from: `/s/C${'A'.repeat(55)}`, to: `/check/C${'A'.repeat(55)}` },
+  { from: `/s/C${'A'.repeat(55)}?stack=stack2`, to: `/check/C${'A'.repeat(55)}?stack=stack2` },
+  { from: '/replay?from=link', to: '/rescue?from=link' },
+];
+
+/**
  * Requests, and what each must show: the three pages (the gate twice, to see a fresh nonce), a page that does not exist, and a prefetch
  * request, which once slipped past the proxy. Every one must carry the full set of headers.
  */
-const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; assets?: true; landing?: true | 'debug'; live?: true; page?: 'lookup' | 'status' | 'invalid' | 'replay' }> = [
+const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; assets?: true; landing?: true; live?: true; page?: 'lookup' | 'status' | 'invalid' | 'replay' }> = [
   // the home page also has its icons and fonts fetched (see assetProblems) and its hero read (see landingProblems)
   { path: '/', status: 200, assets: true, landing: true },
-  // the debug readout of the scene exists only for this query (see notes/61)
-  { path: '/?scene=debug', status: 200, landing: 'debug' },
-  { path: '/gate', status: 200 },
-  { path: '/gate', status: 200 },
-  { path: '/gate', status: 200, headers: { Purpose: 'prefetch' } },
-  { path: '/gate', status: 200, headers: { 'next-router-prefetch': '1' } },
-  { path: '/w', status: 200 },
-  { path: '/w', status: 200, headers: { Purpose: 'prefetch' } },
+  { path: '/passkey-check', status: 200 },
+  { path: '/passkey-check', status: 200 },
+  { path: '/passkey-check', status: 200, headers: { Purpose: 'prefetch' } },
+  { path: '/passkey-check', status: 200, headers: { 'next-router-prefetch': '1' } },
+  { path: '/wallet', status: 200 },
+  { path: '/wallet', status: 200, headers: { Purpose: 'prefetch' } },
   // the replay page: static data from the published record, no chain read
-  { path: '/replay', status: 200, page: 'replay' },
+  { path: '/rescue', status: 200, page: 'replay' },
   // the live page: the board, health, host and build panels that the home page used to carry, served in their waiting state
   { path: '/live', status: 200, live: true },
   // the wallet lookup page the home page links to
-  { path: '/s', status: 200, page: 'lookup' },
+  { path: '/check', status: 200, page: 'lookup' },
   // the public status page: a well formed address is served (200), the page reads the chain in the browser
-  { path: `/s/C${'A'.repeat(55)}`, status: 200, page: 'status' },
-  { path: `/s/C${'A'.repeat(55)}?stack=stack2`, status: 200, page: 'status' },
+  { path: `/check/C${'A'.repeat(55)}`, status: 200, page: 'status' },
+  { path: `/check/C${'A'.repeat(55)}?stack=stack2`, status: 200, page: 'status' },
   // an address that is not a wallet address: the page says so and shows the lookup again
-  { path: '/s/not-an-address', status: 200, page: 'invalid' },
+  { path: '/check/not-an-address', status: 200, page: 'invalid' },
   // the board's read: a plain GET that answers 200 with JSON (it reads the chain on our side; a failed reading is said inside the answer, not by a status)
   { path: '/api/board', status: 200, json: true },
   { path: '/no-such-page', status: 404 },
@@ -124,7 +135,7 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
  * The landing hero as the server sends it, before any script runs: one h1 with both lines in order, the second section's h2, the scene in its plain
  * state (the dissolve is switched on only by script), a canvas only if it is hidden from screen readers, the title and a description.
  */
-export function landingProblems(body: string, debug = false): string[] {
+export function landingProblems(body: string): string[] {
   const problems: string[] = [];
   const text = (html: string): string =>
     html
@@ -151,10 +162,7 @@ export function landingProblems(body: string, debug = false): string[] {
   const plain = /<p class="hero-plain">([\s\S]*?)<\/p>/.exec(body);
   if (plain !== null && text(plain[1] ?? '') !== HERO.plain) problems.push(`the plain line under the hero reads "${text(plain[1] ?? '')}", expected the one in landing/copy.ts`);
   if (plain === null && /class="hero-sentence"/.test(body)) problems.push('the hero has no plain-words line under its sentence');
-  const box = /<div\b[^>]*class="scene-debug"[\s\S]*?<\/pre>/.exec(body);
-  if (debug && box === null) problems.push('the debug readout is missing from the page opened with ?scene=debug');
-  if (!debug && (box !== null || /scene-debug/.test(body.replace(/<link[^>]*>/g, '')))) problems.push('the debug readout is in the ordinary home page');
-  if (box !== null && /\sstyle=/.test(box[0])) problems.push('the debug readout has a style attribute');
+  if (/scene-debug/.test(body.replace(/<link[^>]*>/g, ''))) problems.push('a debug readout is still in the home page');
   if (!/<title>Astro la Vista<\/title>/.test(body)) problems.push('the title is not "Astro la Vista"');
   if (!/<meta name="description" content="[^"]{40,}"/.test(body)) problems.push('the meta description is missing or short');
   return problems;
@@ -175,7 +183,7 @@ function storyOfRecord(): Story | undefined {
  * The recorded rescue as the server sends it, inside the landing scene after the second heading: six steps as an ordered list of real text, in order,
  * each with the title and sentences the record gives (landing/story.ts); the scene in its plain state (the pinned scroll is switched on only by
  * script); the picture hidden from screen readers and holding one drawing and one canvas; no style attribute anywhere in it; and, at the end, the
- * scope line and the two links (our /replay page and its verify block).
+ * scope line and the two links (our /rescue page and its verify block).
  */
 export function storyProblems(body: string, story: Story | undefined): string[] {
   if (story === undefined) return ['the committed record gives no story, so there is nothing to check the page against'];
@@ -225,7 +233,7 @@ function verifyOfRecord(): Verify | undefined {
 
 /**
  * The "Check it yourself" band as the server sends it: three checks in order, the transaction hash and the wallet address the ones the record gives (never
- * others), the explorer link in the explorer's documented form with the whole hash, the verify link to /replay#verify, the status link to /s/<address> with the
+ * others), the explorer link in the explorer's documented form with the whole hash, the verify link to /rescue#verify, the status link to /check/<address> with the
  * stack of the recorded run, outside links with rel noopener noreferrer, the whole values in the accessible names, and no style attribute. The outside
  * explorer is not fetched.
  */
@@ -252,8 +260,8 @@ export function verifyProblems(body: string, verify: Verify | undefined): string
   const first = verify.checks[0];
   if (first !== undefined && first.link.href !== explorerTxUrl(first.code?.full ?? '')) problems.push('the explorer link is not the explorer\'s documented transaction address for the record\'s hash');
   if (!/^https:\/\/stellar\.expert\/explorer\/testnet\/tx\/[0-9a-f]{64}$/.test(first?.link.href ?? '')) problems.push('the explorer link is not of the form https://stellar.expert/explorer/testnet/tx/<64 hex>');
-  if (!/^\/s\/C[A-Z2-7]{55}\?stack=stack[12]$/.test(verify.checks[2]?.link.href ?? '')) problems.push('the status link is not /s/<address>?stack=<stack>');
-  if (verify.checks[1]?.link.href !== '/replay#verify') problems.push('the verify link is not /replay#verify');
+  if (!/^\/check\/C[A-Z2-7]{55}\?stack=stack[12]$/.test(verify.checks[2]?.link.href ?? '')) problems.push('the status link is not /check/<address>?stack=<stack>');
+  if (verify.checks[1]?.link.href !== '/rescue#verify') problems.push('the verify link is not /rescue#verify');
   return problems;
 }
 
@@ -367,7 +375,7 @@ export function trustProblems(body: string, trust: Trust | undefined): string[] 
 /**
  * The "How it works" section as the server sends it: its label, its heading with exactly one word on the colour band, one sentence, the four steps in order
  * (each with its number, a hidden scene, its title and its text, nothing hidden before the script runs), and its one link: the primary "Try it yourself" to
- * /w. No style attribute and no script tag.
+ * /wallet. No style attribute and no script tag.
  */
 export function howProblems(body: string): string[] {
   const text = (html: string): string =>
@@ -516,11 +524,50 @@ export function topProblems(body: string): string[] {
 
 /** The landing's sections that the footer links to by anchor (the live strip has its own page now: the footer goes to /live). */
 export const CHROME_ANCHORS = ['how', 'trust', 'faq'] as const;
-const CHROME_ROUTES = ['/', '/w', '/s', '/replay', '/live', '/gate'];
+const CHROME_ROUTES = ['/', '/wallet', '/check', '/rescue', '/live', '/passkey-check'];
 
 /** Every anchor the footer links to must be the id of a section of the served landing page. */
 export function anchorProblems(body: string): string[] {
   return CHROME_ANCHORS.filter((id) => !new RegExp(`\\sid="${id}"`).test(body)).map((id) => `the landing page has no section with id "${id}", which the footer links to`);
+}
+
+/**
+ * The network indicator, served where it belongs: in the header and in the phone menu (a labelled group with "Test network" active and "Mainnet" a button marked
+ * unavailable with its reason, the explanation closed), and in the opening of the wallet page. Never inside the pill, and never a way to switch.
+ */
+export function networkProblems(body: string, needsPage: boolean): string[] {
+  const problems: string[] = [];
+  const clean = body.replace(/<!--[\s\S]*?-->/g, '');
+  const parts: [string, RegExp | undefined][] = [
+    ['header', /<header class="site-header"[\s\S]*?<\/header>/],
+    ['menu', /<div class="menu-sheet"[\s\S]*?<a class="button primary menu-cta"/],
+  ];
+  if (needsPage) parts.push(['page', /<main\b[\s\S]*?<\/main>/]);
+  for (const [name, pattern] of parts) {
+    const part = pattern?.exec(clean)?.[0] ?? '';
+    const group = /<div class="net net-(header|sheet|page)" role="group" aria-label="Network"[^>]*>([\s\S]*?)<div class="net-why"[^>]*hidden=""[^>]*>([\s\S]*?)<\/div><\/div>/.exec(part);
+    if (group === null) { problems.push(`the ${name} has no network indicator (a labelled group with the explanation closed)`); continue; }
+    const inner = group[2] ?? '';
+    if (!inner.includes(NETWORK.active.label)) problems.push(`the ${name} indicator does not say "${NETWORK.active.label}"`);
+    if (!/<button type="button" class="net-item net-locked"[^>]*aria-disabled="true"[^>]*aria-expanded="false"/.test(inner)) problems.push(`the ${name} indicator's Mainnet item is not an unavailable button`);
+    if (!inner.includes(NETWORK.locked.label)) problems.push(`the ${name} indicator does not say "${NETWORK.locked.label}"`);
+    if (!inner.includes(NETWORK.locked.hidden)) problems.push(`the ${name} indicator does not give its reason to a screen reader`);
+    if (!(group[3] ?? '').includes(NETWORK.why)) problems.push(`the ${name} indicator's explanation is not the agreed sentence`);
+    if (!(group[3] ?? '').includes(`href="${NETWORK.link.href}"`)) problems.push(`the ${name} indicator's explanation does not link to the answer about mainnet`);
+  }
+  return problems;
+}
+
+/** No bare key from the record (W, W2, W3, U) is shown as a name on a page, apart from the one line that maps the keys to the names. */
+export function bareKeyProblems(body: string): string[] {
+  const main = /<main\b[\s\S]*?<\/main>/.exec(body)?.[0] ?? '';
+  const visible = main
+    .replace(/<p class="[^"]*ap-keymap[^"]*">[\s\S]*?<\/p>/g, ' ')
+    .replace(/<(script|style)[\s\S]*?<\/\1>/g, ' ')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&amp;/g, '&');
+  const found = [...visible.matchAll(/(?<![\w.'/-])(W[23]?|U)(?![\w'.-])/g)].map((m) => m[1]);
+  return found.length === 0 ? [] : [`a bare wallet key is shown (${[...new Set(found)].join(', ')}): the pages use the plain names`];
 }
 
 /**
@@ -535,7 +582,7 @@ export function chromeProblems(body: string): string[] {
   if (!new RegExp(`^<body[^>]*>(<div[^>]*></div>)?<a class="skip-link" href="#main">${SKIP_LABEL}</a>`).test(afterBody.replace(/<!--[\s\S]*?-->/g, ''))) problems.push('the skip link is not the first thing in the page');
   if (!/<main\b[^>]*\sid="main"/.test(body)) problems.push('the page has no main region with id "main" for the skip link');
   const header = /<header class="site-header"[\s\S]*?<\/header>/.exec(body)?.[0];
-  const sheet = /<div class="menu-sheet"[\s\S]*?<\/nav><a class="button primary menu-cta"[^>]*>[\s\S]*?<\/a><\/div>/.exec(body)?.[0];
+  const sheet = /<div class="menu-sheet"[\s\S]*?<\/nav>[\s\S]*?<a class="button primary menu-cta"[^>]*>[\s\S]*?<\/a><\/div>/.exec(body)?.[0];
   const footer = /<footer class="site-footer"[\s\S]*?<\/footer>/.exec(body)?.[0]?.replace(/<!--[\s\S]*?-->/g, '');
   if (header === undefined) problems.push('the page has no header');
   if (sheet === undefined) problems.push('the page has no menu sheet');
@@ -580,7 +627,7 @@ export function chromeProblems(body: string): string[] {
       }
       const [path = '', hash = ''] = href.split('#');
       if (!CHROME_ROUTES.includes(path)) problems.push(`a link goes to ${href}, which is not a page of the site`);
-      if (hash !== '' && !(path === '/' && (CHROME_ANCHORS as readonly string[]).includes(hash)) && !(path === '/replay' && hash === 'verify')) problems.push(`a link goes to #${hash} on ${path}, which is not a section that exists`);
+      if (hash !== '' && !(path === '/' && (CHROME_ANCHORS as readonly string[]).includes(hash)) && !(path === '/rescue' && hash === 'verify') && !(path === '/' && hash === NETWORK.link.href.split('#')[1])) problems.push(`a link goes to #${hash} on ${path}, which is not a section that exists`);
     }
   }
   return problems;
@@ -786,7 +833,7 @@ const commonProblems = (main: string): string[] => {
   return out;
 };
 
-/** /s as the server sends it: the opening, the one field with its label, hint and the example wallet of the recorded rescue, the button, and what the answer will contain. */
+/** /check as the server sends it: the opening, the one field with its label, hint and the example wallet of the recorded rescue, the button, and what the answer will contain. */
 export function lookupPageProblems(body: string): string[] {
   const main = mainOf(body);
   if (main === undefined) return ['the lookup page has no main region of its own'];
@@ -796,14 +843,14 @@ export function lookupPageProblems(body: string): string[] {
   if (!/<input id="wallet-address"[^>]*name="address"/.test(main)) problems.push('the lookup has no address field');
   if (!squash(main).includes(squash(words.hint))) problems.push('the hint under the field is missing');
   if (!squash(main).includes(squash(words.button))) problems.push('the button "Check this wallet" is missing');
-  const example = /<a href="(\/s\/C[A-Z2-7]{55}\?stack=stack[12])">/.exec(main)?.[1];
+  const example = /<a href="(\/check\/C[A-Z2-7]{55}\?stack=stack[12])">/.exec(main)?.[1];
   if (example === undefined) problems.push('the example wallet of the recorded rescue is not offered');
   if (!squash(main).includes(squash(STATUS_PAGE.lead))) problems.push('the lead is missing');
   for (const item of STATUS_PAGE.what.items) if (!squash(main).includes(squash(item))) problems.push(`"${item}" is missing from what you will see`);
   return problems;
 }
 
-/** /s/<address> as the server sends it, before the browser has read anything: the address, the answer in its waiting state with four figures that show no number, the closing links. */
+/** /check/<address> as the server sends it, before the browser has read anything: the address, the answer in its waiting state with four figures that show no number, the closing links. */
 export function statusPageProblems(body: string, address: string): string[] {
   const main = mainOf(body);
   if (main === undefined) return ['the status page has no main region of its own'];
@@ -821,7 +868,7 @@ export function statusPageProblems(body: string, address: string): string[] {
   return problems;
 }
 
-/** /s/<something that is not an address>: it says so in plain words, says what to do, and shows the lookup again. */
+/** /check/<something that is not an address>: it says so in plain words, says what to do, and shows the lookup again. */
 export function invalidStatusProblems(body: string): string[] {
   const main = mainOf(body);
   if (main === undefined) return ['the page has no main region of its own'];
@@ -836,7 +883,7 @@ export function invalidStatusProblems(body: string): string[] {
 const pieceText = (pieces: readonly Piece[]): string => pieces.map((p) => (typeof p === 'string' ? p : p.text)).join('');
 
 /**
- * /replay as the server sends it: every fact of the committed record that the page promises. The expected strings are built from the record by the same text builder the page uses,
+ * /rescue as the server sends it: every fact of the committed record that the page promises. The expected strings are built from the record by the same text builder the page uses,
  * so a fact that goes missing from the page (the scope line, the run line, the divergence, the window, the late alarms line, a step's ledger and facts, an exit's sender, the verify
  * block with its command and its retention note) is named here, and the outcome's figures are the landing's own.
  */
@@ -845,7 +892,7 @@ export function replayPageProblems(body: string, replay: PublicReplay): string[]
   if (main === undefined) return ['the replay page has no main region of its own'];
   const problems = [...oneHeading(main, REPLAY_PAGE.headingParts.text), ...commonProblems(main)];
   const page = squash(main);
-  const view = buildReplayView(replay);
+  const view = replayView(replay);
   const need = (what: string, text: string | undefined): void => {
     if (text !== undefined && text !== '' && !page.includes(squash(text))) problems.push(`the replay page is missing ${what}: "${text.slice(0, 70)}"`);
   };
@@ -881,7 +928,7 @@ export function replayPageProblems(body: string, replay: PublicReplay): string[]
   }
   for (const [i, row] of view.exits.rows.entries()) need(`the sender of exit ${i + 1}`, `Sent by ${pieceText([row[2] ?? ''])}`);
   for (const wallet of replay.wallets) {
-    if (wallet.address !== undefined && !new RegExp(`href="/s/${wallet.address}\\?stack=stack[12]"`).test(main)) problems.push(`wallet ${wallet.wallet} does not link to its status page with a stack`);
+    if (wallet.address !== undefined && !new RegExp(`href="/check/${wallet.address}\\?stack=stack[12]"`).test(main)) problems.push(`wallet ${wallet.wallet} does not link to its status page with a stack`);
   }
   for (const text of [VERIFY_TEXT.heading, VERIFY_TEXT.intro, VERIFY_TEXT.checks, VERIFY_TEXT.cannot, VERIFY_TEXT.retention, VERIFY_TEXT.button, VERIFY_TEXT.command]) need('the verify block', text);
   if (!/<section class="ap-section" id="verify"/.test(main)) problems.push('the verify block has no anchor #verify');
@@ -905,7 +952,7 @@ const metaOf = (body: string, key: 'name' | 'property', value: string): string |
 };
 
 /**
- * The page's metadata as served (notes/82): a title and a description of its own, a canonical address on our origin, the Open Graph and Twitter card tags with the preview image on
+ * The page's metadata as served: a title and a description of its own, a canonical address on our origin, the Open Graph and Twitter card tags with the preview image on
  * our origin, and no outside address anywhere in them. `expectedPath` is the path the canonical address must have (undefined: the page has none, as the 404).
  */
 export function metaProblems(body: string, expectedPath: string | undefined, origin: string = canonicalUrl().replace(/\/$/, ''), isNotFound = false): string[] {
@@ -938,7 +985,7 @@ export function metaProblems(body: string, expectedPath: string | undefined, ori
 }
 
 /**
- * What every page must have as the server sends it (notes/82): the language, one h1, headings that never skip a level going down, one main region that the skip link leads to,
+ * What every page must have as the server sends it: the language, one h1, headings that never skip a level going down, one main region that the skip link leads to,
  * navigation regions that are named and named differently, no image without a description, and no id used twice.
  */
 export function structureProblems(body: string): string[] {
@@ -976,11 +1023,23 @@ export function previewImageProblems(bytes: Uint8Array, contentType: string | nu
   return out;
 }
 
+/** An old address answers with a permanent redirect (308) to the new address, the rest of the path and the query kept, and no body that is a page. */
+export async function redirectProblems(from: string, to: string, base: string, fetcher: typeof fetch = fetch): Promise<string[]> {
+  const response = await fetcher(new URL(from, base), { redirect: 'manual' });
+  const problems: string[] = [];
+  if (response.status !== 308) problems.push(`status ${response.status}, expected a permanent redirect (308)`);
+  const location = response.headers.get('location') ?? '';
+  const target = location === '' ? '' : new URL(location, base).pathname + new URL(location, base).search;
+  if (target !== to) problems.push(`it leads to "${location}", expected "${to}"`);
+  await response.text();
+  return problems;
+}
+
 /** The path a page's canonical address must have, from the path that was asked for (the query is not part of it). */
 export function canonicalPathOf(requested: string): string {
   const path = requested.split('?')[0] ?? requested;
-  if (/^\/s\/C[A-Z2-7]{55}$/.test(path)) return path;
-  if (path.startsWith('/s/')) return '/s';
+  if (/^\/check\/C[A-Z2-7]{55}$/.test(path)) return path;
+  if (path.startsWith('/check/')) return '/check';
   return path;
 }
 
@@ -1006,16 +1065,22 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
         problems.push(...structureProblems(body));
         problems.push(...metaProblems(body, notFound ? undefined : canonicalPathOf(request.path), undefined, notFound));
         const title = /<title>([^<]*)<\/title>/.exec(body)?.[1] ?? '';
-        const kind = request.path.startsWith('/s/') ? '/s/' : (request.path.split('?')[0] ?? request.path);
+        const kind = request.path.startsWith('/check/') ? '/check/' : (request.path.split('?')[0] ?? request.path);
         const seen = titles.get(title);
         if (seen !== undefined && seen !== kind) problems.push(`the title "${title}" is also the title of ${seen}: every page has a title of its own`);
         titles.set(title, kind);
       }
       if (request.assets === true && response.status === 200) problems.push(...(await assetProblems(body, base, fetcher)));
-      if (request.json !== true && request.headers === undefined && /<html\b/.test(body)) problems.push(...chromeProblems(body));
+      if (request.json !== true && request.headers === undefined && /<html\b/.test(body)) {
+        problems.push(...chromeProblems(body));
+        if (response.status === 200) {
+          problems.push(...networkProblems(body, request.path === '/wallet'));
+          problems.push(...bareKeyProblems(body));
+        }
+      }
       if (request.live === true && response.status === 200) problems.push(...livePageProblems(body));
       if (request.page !== undefined && response.status === 200) {
-        const address = /^\/s\/(C[A-Z2-7]{55})/.exec(request.path)?.[1] ?? '';
+        const address = /^\/check\/(C[A-Z2-7]{55})/.exec(request.path)?.[1] ?? '';
         const replay = publishedReplay();
         if (request.page === 'lookup') problems.push(...lookupPageProblems(body));
         if (request.page === 'status') problems.push(...statusPageProblems(body, address));
@@ -1024,7 +1089,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
       }
       if (request.landing !== undefined && response.status === 200) {
         problems.push(...homeWithoutLivePanels(body));
-        problems.push(...landingProblems(body, request.landing === 'debug'));
+        problems.push(...landingProblems(body));
         problems.push(...storyProblems(body, storyOfRecord()));
         problems.push(...verifyProblems(body, verifyOfRecord()));
         problems.push(...ruleProblems(body));
@@ -1040,6 +1105,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
     }
     reports.push({ path: label, status: response.status, problems });
   }
+  for (const { from, to } of REDIRECTS) reports.push({ path: `${from} (old address)`, status: 308, problems: await redirectProblems(from, to, base, fetcher) });
   const image = await fetcher(new URL('/preview.png', base));
   reports.push({ path: '/preview.png', status: image.status, problems: image.status === 200 ? previewImageProblems(new Uint8Array(await image.arrayBuffer()), image.headers.get("content-type")) : [`status ${image.status}, expected 200`] });
   reports.push(await liveBundleReport([...chunkUrls].sort(), fetcher, development));

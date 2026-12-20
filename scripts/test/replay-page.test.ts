@@ -1,4 +1,4 @@
-// Round 7.1: the /replay page. Its outcome agrees number for number with the landing's story (one record, one builder per figure), every fact the old page carried is still said and
+// The /rescue page. Its outcome agrees number for number with the landing's story (one record, one builder per figure), every fact the old page carried is still said and
 // pinned against the record, wallets and exits link to their status page with the stack of the run, and the page's check in check-site names what is missing.
 import { tidy } from '../../apps/web/src/lib/numbers.ts';
 import assert from 'node:assert/strict';
@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import { isPublicReplay } from '@astro/chain/replay';
 import type { PublicReplay } from '@astro/chain/replay';
 import { VERIFY_TEXT, replayFraming } from '@astro/chain/replay-check';
-import { GROUPS, buildReplayView } from '@astro/chain/replay-text';
-import { REPLAY_PAGE, buildCast, buildOutcome, buildTimeline, exitRecords, walletRecords } from '../../apps/web/src/landing/replay-page.ts';
+import { GROUPS } from '@astro/chain/replay-text';
+import { REPLAY_PAGE, buildCast, buildOutcome, buildTimeline, exitRecords, replayView, walletRecords } from '../../apps/web/src/landing/replay-page.ts';
 import { STORY_WORDS, amountText, buildStory } from '../../apps/web/src/landing/story.ts';
 import { windowFacts } from '../../apps/web/src/landing/facts.ts';
 import { VERIFY_WORDS, stackOfRun } from '../../apps/web/src/landing/verify.ts';
@@ -18,7 +18,7 @@ const read = (path: string): string => readFileSync(new URL(`../../apps/web/src/
 const raw: unknown = JSON.parse(read('replay/published.json'));
 assert.ok(isPublicReplay(raw), 'the committed record is a public replay');
 const record: PublicReplay = raw;
-const view = buildReplayView(record);
+const view = replayView(record);
 const pieces = (p: readonly (string | { text: string })[]): string => p.map((x) => (typeof x === 'string' ? x : x.text)).join('');
 
 test('the outcome says the same numbers as the landing: armed wallets out, the loss, the window, the bot exits', () => {
@@ -39,7 +39,7 @@ test('the outcome says the same numbers as the landing: armed wallets out, the l
   assert.equal(byId.armed?.value, String(facts.lead?.wallets), 'the wallets the bot had out in the window are the landing\'s count');
   const botExits = record.exits.filter((e) => e.by === 'bot').length;
   assert.equal(byId.bot?.value, String(botExits));
-  assert.match(outcome.verdict, new RegExp(`${unarmed.wallet}, which had not armed, lost ${amountText(unarmed.lost)}`));
+  assert.match(outcome.verdict, new RegExp(`The unarmed wallet, which had not armed, lost ${amountText(unarmed.lost)}`));
   assert.equal(outcome.framing, replayFraming(record), 'the framing sentence is the one the landing and the verify block use');
   assert.equal(outcome.window, view.window);
   // every figure the page puts in a big number is in the landing's own text or figure list: nothing is computed twice
@@ -56,8 +56,8 @@ test('the outcome is never made up: no record of a window or an unarmed wallet m
 });
 
 test('the facts of the old page are still in the view the page prints: scope, run, divergence, exits, window, late alarms line, limits, verify block', () => {
-  const page = read('app/replay/page.tsx');
-  const verify = read('app/replay/VerifyReplay.tsx');
+  const page = read('app/rescue/page.tsx');
+  const verify = read('app/rescue/VerifyReplay.tsx');
   assert.match(page, /view\.about\[0\]/);
   assert.match(page, /view\.about\[1\]/);
   assert.match(page, /STORY_WORDS\.scopeTail/);
@@ -79,7 +79,7 @@ test('the facts of the old page are still in the view the page prints: scope, ru
   assert.match(verify, /VERIFY_TEXT\.command/);
   assert.equal(VERIFY_TEXT.command.includes('node scripts/verify-replay.ts'), true, 'the terminal command is the one in the repository');
   assert.match(VERIFY_TEXT.retention, /7 days/);
-  assert.match(VERIFY_WORDS.note, /The test network is sometimes reset, and an explorer then loses its history\. The record on \/replay stays\./);
+  assert.match(VERIFY_WORDS.note, /The test network is sometimes reset, and an explorer then loses its history\. The record on \/rescue stays\./);
   assert.match(STORY_WORDS.scopeTail, /\S/);
   assert.ok(!/detection only/i.test(page), 'the page never calls the exit "detection only"');
   assert.ok(view.about.length >= 2 && view.limits.length >= 1 && view.exitsIntro.length > 20);
@@ -120,9 +120,9 @@ test('exits and wallets are records that link to the status page with the stack 
   for (const w of record.wallets) {
     const r = wallets.find((x) => x.statusHref?.includes(w.address ?? '?'));
     assert.ok(r !== undefined, `wallet ${w.wallet} has a record with its status link`);
-    assert.equal(r.statusHref, `/s/${w.address}?stack=${stack}`);
+    assert.equal(r.statusHref, `/check/${w.address}?stack=${stack}`);
   }
-  for (const e of exits) assert.match(e.statusHref ?? '', new RegExp(`^/s/C[A-Z2-7]{55}\\?stack=${stack}$`));
+  for (const e of exits) assert.match(e.statusHref ?? '', new RegExp(`^/check/C[A-Z2-7]{55}\\?stack=${stack}$`));
   for (const [i, row] of view.exits.rows.entries()) assert.equal(exits[i]?.sentBy, typeof row[2] === 'string' ? row[2] : row[2]?.text, 'the sender is the view table\'s own word');
   assert.equal(stackOfRun(record, [{ id: 'stack2', runs: [{ run: record.run, pool: record.pool, served: true }] }]), 'stack2');
   assert.ok(exits.some((e) => e.tx !== undefined), 'at least one exit links to its transaction');
@@ -149,7 +149,7 @@ test('check-site: the page as served passes against the record and each missing 
     ...groups.flatMap((g) => [g.title, ...g.steps.flatMap((s) => [tidy(s.title), `Ledger ${s.ledger} ${s.time}`, s.facts.length > 0 ? `${tidy(s.facts.join('; '))}.` : '', ...s.txs.map((t) => `<a href="${t.href}">x</a>`)])]),
     ...record.exits.map((e) => (e.tx === undefined ? '' : `<a href="https://stellar.expert/explorer/testnet/tx/${e.tx}">tx</a>`)),
     ...view.exits.rows.map((row) => `Sent by ${String(row[2] ?? '')}`),
-    ...record.wallets.map((w) => `<a href="/s/${w.address}?stack=stack2">w</a>`),
+    ...record.wallets.map((w) => `<a href="/check/${w.address}?stack=stack2">w</a>`),
     VERIFY_TEXT.heading, VERIFY_TEXT.intro, VERIFY_TEXT.checks, VERIFY_TEXT.cannot, VERIFY_TEXT.retention, VERIFY_TEXT.button, VERIFY_TEXT.command,
     '<section class="ap-section" id="verify" aria-labelledby="v">',
   ].join(' <p> ');
@@ -168,7 +168,7 @@ test('check-site: the page as served passes against the record and each missing 
 });
 
 test('the page has no table, no style attribute in its sources and no outside link without noopener', () => {
-  for (const file of ['app/replay/page.tsx', 'app/replay/VerifyReplay.tsx']) {
+  for (const file of ['app/rescue/page.tsx', 'app/rescue/VerifyReplay.tsx']) {
     const source = read(file);
     assert.ok(!/<table|style=\{/.test(source), `${file}: no table, no style`);
     for (const m of source.matchAll(/<a\b[^>]*target="_blank"[^>]*>/g)) assert.match(m[0], /rel="noopener noreferrer"/);

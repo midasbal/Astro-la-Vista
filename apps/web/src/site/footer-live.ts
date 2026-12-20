@@ -1,6 +1,6 @@
 // The footer's live line: the newest ledger of the test network and the bot's last recorded look, in the words the live strip and the board already use. Pure parts only: the
 // words, the freshness of what the strip has already read, and the wait between reads. The reads themselves are in live-reads.ts, the timing in components/FooterLive.tsx.
-import { LIVE, botFact, ledgerText, nextBoardDelay } from '../landing/live.ts';
+import { LIVE, botFact, ledgerId, nextBoardDelay } from '../landing/live.ts';
 import type { Fact, LiveState } from '../landing/live.ts';
 
 /** What the footer shows for the ledger and for the look: nothing read yet, a read that came back, or one that did not. */
@@ -31,10 +31,10 @@ export interface FooterLine {
  */
 export function footerLine(read: FooterRead): FooterLine {
   if (read.status === 'waiting') return { state: 'unread', ledger: LIVE.waiting, look: '' };
-  const ledger = read.ledger === undefined ? 'Ledger could not be read.' : read.ledgerOk === false ? `Last good ledger ${ledgerText(read.ledger)}` : `Ledger ${ledgerText(read.ledger)}`;
+  const ledger = read.ledger === undefined ? 'Ledger could not be read.' : read.ledgerOk === false ? `Last good ledger ${ledgerId(read.ledger)}` : `Ledger ${ledgerId(read.ledger)}`;
   if (read.bot === undefined) return { state: 'unread', ledger, look: read.status === 'failed' ? LIVE.neverRead : LIVE.waiting };
   const fact = botFact(read.bot.bot);
-  const asOf = read.status === 'failed' ? ` As of ledger ${ledgerText(read.bot.ledger)}.` : '';
+  const asOf = read.status === 'failed' ? ` As of ledger ${ledgerId(read.bot.ledger)}.` : '';
   return { state: fact.state, ledger, look: `${fact.text}${asOf}` };
 }
 

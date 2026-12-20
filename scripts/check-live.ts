@@ -19,7 +19,7 @@
 //                     `practice.probeWallet`; nothing is signed or sent) on each stack, and each fee is held to its ceiling at the network's storage
 //                     price (a new wallet pays up to 1.3 times the probe). It fails when a simulation fails or a fee would be refused, warns from
 //                     80 percent of a ceiling, and reads the network's storage price (warns from 90 percent of the network's state target, fails
-//                     from 100: above it rent rises steeply). Five days of refused arming went unseen before this check (notes/46)
+//                     from 100: above it rent rises steeply). Five days of refused arming went unseen before this check
 //   8. rescues        no armed wallet with something to take out has stayed in alarm 3 or 4 for 90 seconds (the bot would have exited it);
 //                     every run of Stack 2 is looked at, and a wallet with a position on a run that is not served fails at once, named
 // Every check reads again once, after a short pause, when its first read failed; a second failure names what was being read and what the node

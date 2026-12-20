@@ -1,4 +1,4 @@
-// What went wrong, in plain words and with a next step, for the errors a wallet page can meet (notes/81). Never a raw code, a contract address or a stack.
+// What went wrong, in plain words and with a next step, for the errors a wallet page can meet. Never a raw code, a contract address or a stack.
 // The numbers of the exit policy and the batch helper are the contracts' own: `contracts/exit-policy/src/types.rs` (Error) and `contracts/batch-helper/src/lib.rs` (Error);
 // scripts/test/wallet-errors.test.ts reads those files and fails when a sentence here is missing for a number there. Blend's pool errors are not in this repository, so a
 // refusal that comes from the pool is said in general words and never given a meaning that was not checked.
@@ -51,7 +51,7 @@ function browserWords(error: unknown): Explained | undefined {
   if (name === 'NotSupportedError') return { text: 'This browser or device cannot make the kind of passkey this wallet needs (one the device itself unlocks, with a screen lock).', next: 'Turn on a screen lock on this device, or try another browser or device.' };
   if (name === 'AbortError') return { text: 'The passkey request was stopped before it finished.', next: 'Nothing was changed. Press the button again.' };
   if (error instanceof TypeError || /failed to fetch|networkerror|load failed|network request failed|timed? ?out|ECONN|ENOTFOUND/i.test(message)) {
-    return { text: 'This device could not reach the network just now.', next: 'Check the connection and try again. If you had already confirmed with your passkey, tap Refresh before trying again: the change may have gone through.' };
+    return { text: 'This device could not reach the network just now.', next: 'Check the connection, wait a minute and try again: the public test network node may be busy. If you had already confirmed with your passkey, tap Refresh before trying again: the change may have gone through.' };
   }
   return undefined;
 }

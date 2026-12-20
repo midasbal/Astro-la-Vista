@@ -5,7 +5,7 @@ import '../app.css';
 import { GateClient } from './GateClient.tsx';
 import { pageMeta } from '../../lib/meta.ts';
 
-export const metadata = pageMeta({ title: 'Passkey check', description: 'Find out in about a minute whether this browser and device can make and use a passkey, the way a wallet here opens. It sends nothing and writes nothing to any chain.', path: '/gate' });
+export const metadata = pageMeta({ title: 'Passkey check', description: 'Find out in about a minute whether this browser and device can make and use a passkey, the way a wallet here opens. It sends nothing and writes nothing to any chain.', path: '/passkey-check' });
 
 export default function Gate() {
   return (

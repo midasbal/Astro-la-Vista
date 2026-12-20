@@ -37,7 +37,7 @@ test('the words hold no digit and no dash, say four steps in order, and match th
   assert.deepEqual(HOW.steps.map((s) => s.id), ['key', 'supply', 'alarm', 'exit']);
   assert.equal(HOW.headingParts.before + HOW.headingParts.mark + HOW.headingParts.after, HOW.headingParts.text);
   assert.equal(HOW.headingParts.mark, 'rescue');
-  assert.equal(HOW.primary.href, '/w');
+  assert.equal(HOW.primary.href, '/wallet');
   assert.ok(!('quiet' in HOW), 'the section ends on its one action: the trust section above already has the link to check a wallet');
   assert.equal(HOW.primary.text, 'Try it yourself');
   assert.ok(!/minutes? , start to finish|five minutes/.test(HOW.intro), 'no timing claim that was not measured');
@@ -51,7 +51,7 @@ function appSources(dir: string): string {
 }
 
 test('every button and section the words name is in the app, under that name', () => {
-  const app = appSources('../../apps/web/src/app/w') + read('../../apps/web/src/landing/wallet-page.ts') + read('../../apps/web/src/app/s/[address]/StatusClient.tsx');
+  const app = appSources('../../apps/web/src/app/wallet') + read('../../apps/web/src/landing/wallet-page.ts') + read('../../apps/web/src/app/check/[address]/StatusClient.tsx');
   for (const name of APP_NAMES) assert.ok(app.includes(name), `the app has no "${name}"`);
   // the words use the ones they need: a name in APP_NAMES that no step says would be a claim nobody made
   const said = HOW.steps.map((s) => s.text).join(' ');
@@ -67,7 +67,7 @@ test('the section\'s claims that rest on the code are the code\'s: one prompt to
   assert.match(words, /Makes a new wallet and a new passkey for it on this device/);
   assert.match(read('../../packages/wallet/src/throwaway.ts'), /it pays fees/);
   assert.match(read('../../apps/web/src/landing/trust.ts'), /your own supply, back to your wallet/);
-  assert.match(read('../../apps/web/src/app/w/PracticePanel.tsx'), /for every wallet armed in the shared Stack 1 practice pool, other people(&apos;|')s included/);
+  assert.match(read('../../apps/web/src/app/wallet/PracticePanel.tsx'), /for every wallet armed in the shared Stack 1 practice pool, other people(&apos;|')s included/);
   assert.match(HOW.steps[0]?.text ?? '', /throwaway account in your browser/);
   assert.match(HOW.intro, /twice/, 'two uses of the passkey: create, and supply and arm');
 });
@@ -204,7 +204,7 @@ test('the heading carries one key word on the same band as the other headings, t
   assert.match(section, /<Marked parts=\{HOW\.headingParts\} \/>/);
   assert.ok(declarationsOf(howCss, '.how-index').some((d) => /color:\s*var\(--accent\)/.test(d)));
   assert.match(section, /className="button primary"/);
-  assert.ok(!/quiet-link|href="\/s"|CHECK_HREF/.test(section), 'one action only');
+  assert.ok(!/quiet-link|href="\/check"|CHECK_HREF/.test(section), 'one action only');
   assert.equal(HOW.steps.map((_, i) => indexText(i)).join(' '), '01 02 03 04');
 });
 
@@ -241,20 +241,20 @@ test('the page check accepts the section as the server sends it and names what i
   assert.match(howProblems(good.replace(esc(HOW.steps[2]?.text ?? ''), 'Nothing.')).join(), /step 3 does not hold/);
   assert.match(howProblems(good.replace('<span class="how-index" data-how-index="">03<', '<span class="how-index" data-how-index="">30<')).join(), /step 3 has no index 03/);
   assert.match(howProblems(good.replace('class="how-art" data-how-art="" data-scene="exit" aria-hidden="true"', 'class="how-art" data-how-art="" data-scene="exit"')).join(), /step 4 is not hidden/);
-  assert.match(howProblems(good.replace('</p></div></section>', '<a class="quiet-link" href="/s">Check any wallet</a></p></div></section>')).join(), /one link/);
-  assert.match(howProblems(good.replace('href="/w"', 'href="/x"')).join(), /primary button/);
+  assert.match(howProblems(good.replace('</p></div></section>', '<a class="quiet-link" href="/check">Check any wallet</a></p></div></section>')).join(), /one link/);
+  assert.match(howProblems(good.replace('href="/wallet"', 'href="/x"')).join(), /primary button/);
   assert.match(howProblems(good.replace('<h3 data-how-title="">', '<h3 style="color:red" data-how-title="">')).join(), /style attribute/);
   assert.match(howProblems(good.replace('</ol>', '</ol><script>x</script>')).join(), /script tag/);
   const four = good.replace(/<li class="how-step"[\s\S]*?<\/li>/, '');
   assert.match(howProblems(four).join(), /3 steps, expected 4/);
 });
 
-test('the words that Midas\'s own runs corrected: within a minute, and both restore buttons named, each as the app names it', () => {
+test('the words that the owner\'s own runs corrected: within a minute, and both restore buttons named, each as the app names it', () => {
   assert.match(HOW.steps[2]?.text ?? '', /Within a minute the alarm turns on/);
   assert.ok(!/minute or two/.test(allWords().join(' ')));
   const last = HOW.steps[3]?.text ?? '';
   assert.match(last, /then tap Put the price back, or Put the cover back on Stack 2, so the pool is quiet for the next visitor\.$/);
-  const app = appSources('../../apps/web/src/app/w');
+  const app = appSources('../../apps/web/src/app/wallet');
   assert.ok(app.includes('Put the price back') && app.includes('Put the cover back'));
 });
 

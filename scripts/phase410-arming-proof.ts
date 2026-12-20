@@ -1,4 +1,4 @@
-// Round 4.10 live proof, on the public testnet, with our own accounts only: a brand new smart wallet of ours (a software passkey) is made, funded, armed on
+// Live proof, on the public testnet, with our own accounts only: a brand new smart wallet of ours (a software passkey) is made, funded, armed on
 // the stack through the site's own path (`prepareArming`, with the site's fee ceiling and no cap of ours), disarmed and withdrawn, and the fee each
 // transaction really paid is read back from the chain (resource fee, non-refundable part, rent).
 //

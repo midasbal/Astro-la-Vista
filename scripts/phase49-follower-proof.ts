@@ -1,4 +1,4 @@
-// Round 4.9 live proof of the practice price follower, on the public testnet, with our own accounts only: a fresh smart wallet of ours (a software passkey)
+// Live proof of the practice price follower, on the public testnet, with our own accounts only: a fresh smart wallet of ours (a software passkey)
 // is supplied with a small amount and armed on Stack 1 at the Cautious level, then the follower's own function (`makeFollower` from the bot service's package,
 // with the trader's key from the secrets directory) is run for a few steps. After every step the wallet's alarm is read, and the price adapter's answer is
 // polled throughout, so a round of "no price" would show. At the end the wallet is disarmed and its supply withdrawn.
@@ -74,7 +74,7 @@ async function main(): Promise<void> {
   const env: PoolEnv = { chain, payer, stack: one, stacks, viewer: DEPLOYER_ADDRESS };
   const readEnv: PoolRead = { chain, stack: one, stacks, viewer: DEPLOYER_ADDRESS };
   // The site's own flow (`prepareArming`) refuses this call today: its simulated cost is about 13.4 million stroops against the 12 million arming ceiling
-  // (notes/45, "a finding outside this round"). This proof is about the follower, so it makes the same observations and the same `supply_and_arm`
+  // This proof is about the follower, so it makes the same observations and the same `supply_and_arm`
   // call with its own cap of 20 million, set here and nowhere else.
   const plan = await planArming(readEnv, wallet.address, { symbol: 'XLM', amount: 20n * UNIT, level: 1 });
   const observed = await observeReserves(env, plan.guarded);

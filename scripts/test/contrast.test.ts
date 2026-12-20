@@ -41,7 +41,7 @@ test('every text on a supporting colour passes WCAG AA (4.5 to 1)', () => {
     ['--muted', '--ground'],
     ['--read', '--ground'],
     ['--text', '--ground'],
-    // the app pages (notes/82): the states' words on the page ground and on the surfaces, the raised ground, the footer's pair, a primary button
+    // the app pages: the states' words on the page ground and on the surfaces, the raised ground, the footer's pair, a primary button
     ['--state-back', '--ground'],
     ['--state-back', '--oxblood'],
     ['--state-quiet', '--ground'],
@@ -78,5 +78,5 @@ test('the heading treatment is one pair of tokens, and the supporting colours st
 
 test('the colour rules for later sections are written where the tokens are', () => {
   assert.match(css, /supporting colours, all derived from the palette/);
-  assert.match(css, /notes\/66/);
+  assert.match(css, /rules for using them are pinned by scripts\/test\/contrast\.test\.ts/);
 });

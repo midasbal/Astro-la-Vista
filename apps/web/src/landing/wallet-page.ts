@@ -1,4 +1,4 @@
-// The wallet page's words and small decisions (/w, notes/81): what the page is, the one sentence that says where the wallet stands, what to do next, what each action does
+// The wallet page's words and small decisions (/wallet): what the page is, the one sentence that says where the wallet stands, what to do next, what each action does
 // before it is confirmed, why a button is not available, and why a practice move sets off the alarms it sets off. Pure: nothing here touches the page or the network.
 // Every sentence is checked against the code it describes; the places are named beside each one and pinned by scripts/test/wallet-page.test.ts.
 import { COVER_LIMITS, PRACTICE_LIMITS, STACK_LABELS, waitText } from '@astro/chain';
@@ -34,10 +34,20 @@ export const START = {
   finish: { label: 'Finish creating the wallet', text: 'A passkey was made but its wallet was not finished. No new passkey is needed to finish it.' },
 } as const;
 
+/** Said when a passkey cannot be used here or did not work: what needs no wallet and no passkey. The links are to pages of this site. */
+export const NO_WALLET_WAYS = {
+  lead: 'No passkey here, or it did not work? These need no wallet:',
+  links: [
+    { text: 'the recorded rescue', href: '/rescue' },
+    { text: 'the live board', href: '/live' },
+    { text: 'the page that checks any wallet', href: '/check' },
+  ],
+} as const;
+
 export const SECTIONS = {
   fund: { id: 'fund', label: 'Step 1', title: 'Put test money in your wallet', lead: 'A new wallet is empty. The throwaway account sends it free test XLM, because the test network faucet cannot fund a wallet address directly.' },
   pool: { id: 'pool', label: 'Step 2', title: 'Choose a pool', lead: 'The pool is where your savings are lent out. Each pool has its own wallet state, and this page follows the one you choose.' },
-  protect: { id: 'protect', label: 'Step 3', title: 'Protect your savings', lead: 'Supply money to the pool and arm an exit rule: if an alarm goes on, anyone can move your funds out of the pool, only back into your own wallet.' },
+  protect: { id: 'protect', label: 'Step 3', title: 'Protect your savings', lead: 'Supply money to the pool and arm an exit rule: if an exit alarm goes on, anyone can move your funds out of the pool, only back into your own wallet.' },
   try: { id: 'try', label: 'Step 4', title: 'Try an alarm', lead: 'Practice controls: set off an alarm on purpose and watch the wallet get out. They act on our practice market, never on a real one.' },
   manage: { id: 'manage', label: 'Whenever you like', title: 'Manage your wallet', lead: 'Take money out, remove the exit rule, or send test XLM. Each of these needs only your passkey.' },
   recent: { id: 'recent', label: 'History', title: 'Recent', lead: 'What you did on this page, newest first.' },
@@ -235,7 +245,7 @@ export interface NextWords {
  */
 export function practiceNextWords(state: ArmedKind, stack: string, action: 'pull the cover' | 'move the price', where: 'wallet' | 'status'): NextWords {
   const watch = where === 'wallet' ? "in the wallet's state at the top of this page" : 'above';
-  const fix = where === 'wallet' ? { label: 'under Protect your savings', href: `#${SECTIONS.protect.id}` } : { label: 'on your wallet page', href: '/w' };
+  const fix = where === 'wallet' ? { label: 'under Protect your savings', href: `#${SECTIONS.protect.id}` } : { label: 'on your wallet page', href: '/wallet' };
   switch (state) {
     case 'armed-with-position':
       return { before: `Your wallet is armed on ${stack} with something supplied. You can ${action} now and watch the alarm and the exit ${watch}.`, after: '' };

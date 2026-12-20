@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { post } from '../../apps/web/src/app/w/practiceCalls.ts';
+import { post } from '../../apps/web/src/app/wallet/practiceCalls.ts';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {

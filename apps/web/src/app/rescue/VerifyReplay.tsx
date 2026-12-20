@@ -6,6 +6,7 @@ import type { ExitVerdict } from '@astro/chain/replay-check';
 import type { PublicReplay } from '@astro/chain/replay';
 import { Entry, Row, Section } from '../../components/app/kit.tsx';
 import type { Tone } from '../../components/app/kit.tsx';
+import { KEY_MAP_LINE, walletName } from '../../lib/wallet-names.ts';
 
 // How a result is drawn: all checks passed is calm, a difference is an alarm, a check that could not be made is "could not be read", and a check that does not apply is neutral.
 const DRAW: Record<'ok' | 'mismatch' | 'unchecked' | 'none', Tone> = { ok: 'quiet', mismatch: 'alarm', unchecked: 'unread', none: 'none' };
@@ -27,7 +28,7 @@ export function VerifyResults({ verdicts }: { verdicts: readonly ExitVerdict[] }
       </p>
       <ol className="ap-entries">
         {verdicts.map((verdict) => (
-          <Entry key={verdict.tx} tone={DRAW[verdict.state]} title={`${verdict.wallet}, transaction ${verdict.tx.slice(0, 8)}`} tag={VERDICT[verdict.state]} fields={[]}>
+          <Entry key={verdict.tx} tone={DRAW[verdict.state]} title={`${walletName(verdict.wallet)}, transaction ${verdict.tx.slice(0, 8)}`} tag={VERDICT[verdict.state]} fields={[]}>
             <ul className="ap-rows">
               {verdict.lines.map((line) => (
                 <Row key={line.name} tone={DRAW[line.state]} tag={MARK[line.state]}>
@@ -77,6 +78,7 @@ export function VerifyReplay({ replay, botSources }: { replay: PublicReplay; bot
           VERIFY_TEXT.command
         )}
       </p>
+      <p className="ap-small ap-note ap-keymap">{KEY_MAP_LINE}</p>
       <p className="ap-small ap-note">{VERIFY_TEXT.retention}</p>
     </Section>
   );

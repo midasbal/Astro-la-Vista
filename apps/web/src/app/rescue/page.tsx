@@ -1,10 +1,10 @@
 import { isPublicReplay } from '@astro/chain/replay';
 import type { PublicReplay } from '@astro/chain/replay';
-import { buildReplayView } from '@astro/chain/replay-text';
+
 import type { Para, Piece } from '@astro/chain/replay-text';
 import { BackToTop } from '../../components/BackToTop.tsx';
 import { Bullets, Entry, Facts, Notice, Opening, Section, Stats, Verdict } from '../../components/app/kit.tsx';
-import { REPLAY_PAGE, buildCast, buildOutcome, buildTimeline, exitRecords, spanText, walletRecords } from '../../landing/replay-page.ts';
+import { REPLAY_PAGE, buildCast, buildOutcome, buildTimeline, exitRecords, replayView, spanText, walletRecords, whoLine } from '../../landing/replay-page.ts';
 import { STORY_WORDS, lentSymbol } from '../../landing/story.ts';
 import { VERIFY_WORDS, stackOfRun } from '../../landing/verify.ts';
 import { appConfig } from '../../lib/config.ts';
@@ -15,7 +15,7 @@ import '../app.css';
 import { VerifyReplay } from './VerifyReplay.tsx';
 import { pageMeta } from '../../lib/meta.ts';
 
-export const metadata = pageMeta({ title: 'The recorded rescue', description: 'A staged replay on a practice pool of ours, on the test network: who got out, who lost, and every ledger in between.', path: '/replay' });
+export const metadata = pageMeta({ title: 'The recorded rescue', description: 'A staged replay on a practice pool of ours, on the test network: who got out, who lost, and every ledger in between.', path: '/rescue' });
 
 // Every fact on this page comes from the record through buildReplayView (packages/chain/src/replay-text.ts) and the landing's own figures (landing/story.ts); this file only lays it out.
 function Pieces({ of }: { of: Para | Piece[] }) {
@@ -46,7 +46,7 @@ const ext = (link: { text: string; href: string } | undefined) =>
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 function Replay({ data }: { data: PublicReplay }) {
-  const view = buildReplayView(data);
+  const view = replayView(data);
   const outcome = buildOutcome(data, view);
   const stackId = stackOfRun(data, stacks());
   const symbol = lentSymbol(data);
@@ -66,6 +66,7 @@ function Replay({ data }: { data: PublicReplay }) {
             <Verdict tone="back" tight>
               {outcome.verdict}
             </Verdict>
+            <p className="ap-small ap-who">{whoLine(data)}</p>
             {outcome.framing !== undefined && <p className="ap-next">{outcome.framing}</p>}
             <Stats stats={outcome.stats} />
             {outcome.window !== undefined && <p className="ap-small">{outcome.window}</p>}
@@ -203,7 +204,7 @@ function Replay({ data }: { data: PublicReplay }) {
 export default function ReplayPage() {
   const data: unknown = published;
   const replay = isPublicReplay(data) ? data : undefined;
-  const view = replay !== undefined ? buildReplayView(replay) : undefined;
+  const view = replay !== undefined ? replayView(replay) : undefined;
   return (
     <>
       <main id="main" className="ap-page">

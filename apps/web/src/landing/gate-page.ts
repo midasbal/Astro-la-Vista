@@ -1,4 +1,4 @@
-// The passkey check page's words and decisions (/gate, notes/82). Pure: nothing here touches the page, the browser or the network.
+// The passkey check page's words and decisions (/passkey-check). Pure: nothing here touches the page, the browser or the network.
 // The page keeps what it checks and how (a throwaway passkey made on the official host, one signature over a random challenge verified in the browser, one read of the latest ledger);
 // this file only says what each state means for the visitor and what to do next. The browser's own error text is never shown; the names below are the standard ones.
 import type { Tone } from './app-types.ts';
@@ -91,7 +91,7 @@ export function standing(f: GateFacts): Standing {
   if (f.busy === 'create') return { tone: 'unread', headline: 'Waiting for your device to make the passkey.', next: 'Approve the prompt that opened on your device with your screen lock.' };
   if (f.busy === 'sign') return { tone: 'unread', headline: 'Waiting for your device to sign.', next: 'Approve the prompt that opened on your device with your screen lock.' };
   if (f.signed?.verified === true) {
-    return { tone: 'quiet', headline: 'This device can hold a passkey and use it.', next: 'Nothing else is needed here. You can enter the app and make your wallet.', link: { label: 'Open the wallet page', href: '/w' } };
+    return { tone: 'quiet', headline: 'This device can hold a passkey and use it.', next: 'Nothing else is needed here. You can enter the app and make your wallet.', link: { label: 'Open the wallet page', href: '/wallet' } };
   }
   if (f.signed !== undefined) {
     return {

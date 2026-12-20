@@ -1,4 +1,4 @@
-// The one place that turns a number into text for a person (notes/81). Rules: no padded zeros ("10", not "10.0000"; "0.5", not "0.5000"), decimals only when they carry
+// The one place that turns a number into text for a person. Rules: no padded zeros ("10", not "10.0000"; "0.5", not "0.5000"), decimals only when they carry
 // meaning, thousands in groups of three, never more than a value holds (an amount is cut, never rounded up), and the whole value on request (`exactText`, for a title).
 // Every page uses these; scripts/test/numbers.test.ts pins them and scans the pages for any other way of formatting an amount.
 

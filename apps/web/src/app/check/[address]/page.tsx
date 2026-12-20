@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ address: 
   return pageMeta({
     title: 'Wallet status',
     description: 'Whether this wallet has an exit rule armed on its lending pool, whether an alarm is on, and what would happen if one went on, read from the test network.',
-    path: CONTRACT.test(address) ? `/s/${address}` : '/s',
+    path: CONTRACT.test(address) ? `/check/${address}` : '/check',
     hidden: true,
   });
 }

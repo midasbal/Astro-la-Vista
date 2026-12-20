@@ -7,12 +7,10 @@
 import { GLYPHS, GLYPH_UPM } from './glyph-data.ts';
 import { COLOUR_STEPS, clamp01, fillFrame, makePlan, newFrame, sampleCells, scrollAt, visibilityAt } from './dissolve-math.ts';
 import type { Cell, Frame, Plan } from './dissolve-math.ts';
-import { advanceOf, directionOf, fitReason, fitRows, needsFrame, pitchReport, placeAfterSwitch, smallestStage, stickyState } from './scene-logic.ts';
-import { formatDebug } from './scene-debug.ts';
+import { advanceOf, fitReason, needsFrame, pitchReport, placeAfterSwitch } from './scene-logic.ts';
 import { createStoryDriver } from './story-scene.ts';
 import type { Timeline } from './replay-math.ts';
 import { viewWidth } from './viewport.ts';
-import type { LineReport, TraceRow } from './scene-debug.ts';
 
 /** Settings of the page side. Cells per em of the type: how fine the squares are (fewer, larger squares on a phone). */
 export const SETTINGS = {
@@ -20,9 +18,6 @@ export const SETTINGS = {
   /** the dissolve is not offered on a screen smaller than this (a phone held sideways, a tiny window) */
   minWidth: 320,
   minHeight: 520,
-  // Round 5.3c raised this to 481 (plain headings on every upright phone) while the first downward pass on Android Chrome was unexplained; the page's sideways
-  // overflow was the cause and is fixed (notes/62, 63), so phones run the effect again. The debug page keeps its own limit so that a smaller screen can still be tried.
-  minWidthDebug: 320,
   /** the pixel ratio the canvas is drawn at is at most this */
   maxPixelRatio: 2,
   /** how quickly the drawn scroll position follows the real one, in milliseconds (a wheel that jumps by a hundred pixels still moves smoothly); a touch screen follows a little faster, so that a finger on the glass is not left behind */
@@ -113,14 +108,9 @@ const hex = (value: string): [number, number, number] | undefined => {
 };
 
 export interface DissolveOptions {
-  /** the debug readout's element (present only for ?scene=debug); its text is rewritten as the scene changes */
-  readonly debug?: HTMLElement | null;
   /** the recorded rescue that follows the heading in the same pinned stage (the timeline it is drawn on, and the number of texts it walks through) */
   readonly story?: { readonly timeline: Timeline; readonly slots: number };
 }
-
-const TRACE_LENGTH = 12;
-const EVENT_LENGTH = 4;
 
 /**
  * Starts the dissolve on a scene. Returns a function that stops it and leaves the plain layout.
@@ -139,18 +129,14 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   const reveal = scene.querySelector<HTMLElement>('.reveal');
   const story = options.story === undefined ? undefined : createStoryDriver(scene, options.story.timeline, options.story.slots);
   const ctx = canvas?.getContext('2d') ?? null;
-  const debugRoot = options.debug ?? null;
-  const debugBody = debugRoot?.querySelector<HTMLElement>('.scene-debug-body') ?? null;
-  const debugTab = debugRoot?.querySelector<HTMLButtonElement>('.scene-debug-tab') ?? null;
   if (stage === null || canvas === null || source === null || target === null || hero === null || reveal === null || ctx === null) {
-    if (debugBody !== null) debugBody.textContent = 'scene debug: the scene is missing a part (stage, canvas, headings, hero or second section), so nothing can start';
     return () => undefined;
   }
 
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
   // the drawn scroll position follows the real one a little behind it, on every device (a finger gets a slightly quicker follow than a wheel)
   const follow = window.matchMedia('(pointer: coarse)').matches ? SETTINGS.followTouchMs : SETTINGS.followMs;
-  const minWidth = debugRoot !== null ? SETTINGS.minWidthDebug : SETTINGS.minWidth;
+  const minWidth = SETTINGS.minWidth;
   let on = false;
   let building = false;
   let stopped = false;
@@ -167,36 +153,11 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   let raf = 0;
   let lastTime = 0;
   let lastScrollAt = -1e9;
-  let lastY = window.scrollY;
-  let direction: 'down' | 'up' | '-' = '-';
   let rebuildTimer = 0;
   let failedAt = '';
   let builtKey = '';
   const VARS = ['--src-a', '--rest-a', '--dst-a', '--late-a'] as const;
 
-  // what the debug readout tells
-  let state: 'waiting' | 'on' | 'off' = 'waiting';
-  let reason = 'the script has started and has not tried yet';
-  let attempts = 0;
-  let builds = 0;
-  let lastBuildMs: number | undefined;
-  let frames = 0;
-  let lastFrameMs: number | undefined;
-  let scrollEvents = 0;
-  let ticks = 0;
-  let reports: LineReport[] = [];
-  let heroBottom: number | undefined;
-  let revealBottom: number | undefined;
-  let errors = 0;
-  let lastError = '';
-  let resizes = 0;
-  let rebuilds = 0;
-  const trace: TraceRow[] = [];
-  const events: string[] = [];
-  const note = (text: string): void => {
-    events.push(`${Math.round(performance.now())} ms: ${text}`);
-    if (events.length > EVENT_LENGTH) events.shift();
-  };
 
   const clearVars = (): void => {
     for (const name of VARS) scene.style.removeProperty(name);
@@ -208,7 +169,6 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   /** The dissolve's progress and the story's, for a scroll distance into the scene. */
   const p1Of = (s: number): number => clamp01(s / d1);
   const p2Of = (s: number): number => (d2 > 0 ? clamp01((s - d1) / d2) : 0);
-  const progress = (): number => p1Of(scrolled());
   /** Reads where the dissolve ends and the story ends, from two markers the stylesheet places at those distances. */
   const measureDistances = (): void => {
     const a = scene.querySelector<HTMLElement>('[data-pin="dissolve"]')?.offsetTop;
@@ -218,74 +178,6 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     d2 = story !== undefined && b !== undefined && b > d1 ? b - d1 : 0;
   };
 
-  const snapshot = () => {
-    const rect = stage.getBoundingClientRect();
-    const sceneRect = scene.getBoundingClientRect();
-    const p = progress();
-    const vv = window.visualViewport;
-    return {
-      state,
-      reason,
-      attempts,
-      builds,
-      lastBuildMs,
-      motionReduce: motion.matches,
-      innerWidth: window.innerWidth,
-      innerHeight: window.innerHeight,
-      minWidth,
-      minHeight: SETTINGS.minHeight,
-      visualWidth: vv?.width,
-      visualHeight: vv?.height,
-      visualScale: vv?.scale,
-      dpr: window.devicePixelRatio || 1,
-      ratio,
-      canvasWidth: canvas.width,
-      canvasHeight: canvas.height,
-      stageWidth: rect.width,
-      stageHeight: rect.height,
-      stageTop: rect.top,
-      sceneWidth: sceneRect.width,
-      sceneHeight: sceneRect.height,
-      scrollY: window.scrollY,
-      p,
-      drawn: p1Of(curS),
-      phase: scene.dataset.phase ?? '',
-      visible: sceneRect.bottom > 0 && sceneRect.top < window.innerHeight,
-      sticky: stickyState(on, clamp01(scrolled() / Math.max(1, d1 + d2)), rect.top),
-      squares: plan?.count ?? 0,
-      frames,
-      lastFrameMs,
-      scrollEvents,
-      ticks,
-      face: faceName(),
-      faceLoaded: faceLoaded(source),
-      heroBottom,
-      revealBottom,
-      layout: scene.dataset.dissolve ?? '-',
-      lines: reports,
-      errors,
-      lastError,
-      direction,
-      trace: [...trace].reverse(),
-      resizes,
-      rebuilds,
-      events,
-      viewWidth: viewWidth(),
-      limitLifted: debugRoot !== null,
-      visibleHeight: Math.min(window.innerHeight, vv?.height ?? Infinity),
-      fit: fitRows(rect.height, heroBottom, story?.height()),
-    };
-  };
-  const readoutOpen = (): boolean => debugBody !== null && !debugBody.hidden;
-  const show = (): void => {
-    if (debugBody === null) return;
-    // the tab always says the verdict and the position; the body, when open, says everything
-    const s = snapshot();
-    const notes = story === undefined ? [] : [story.debug()];
-    const need = smallestStage(s.fit);
-    if (debugTab !== null) debugTab.textContent = `debug: ${s.state === 'on' ? 'ON' : s.state === 'off' ? 'OFF' : 'WAITING'} ${s.direction.toUpperCase()} p${s.p.toFixed(2)} d${s.drawn.toFixed(2)}${s.sticky === 'NOT HOLDING' ? ' NOT STICKY' : ''}${notes.map((n) => ` | ${n.tab}`).join('')} | vis ${Math.round(s.visibleHeight)}${need === undefined ? '' : ` need ${need}`} (tap)`;
-    if (readoutOpen()) debugBody.textContent = [formatDebug(s), ...notes.map((n) => n.body)].join('\n\n');
-  };
 
   /** Why the effect is not offered on this screen right now, or undefined. */
   const screenProblem = (): string | undefined => {
@@ -302,7 +194,7 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
    * undefined with the lines. `origin` is the point the letters' positions are measured from.
    */
   function inspect(origin: DOMRect): { problem?: string; from?: Line[]; to?: Line[] } {
-    reports = [];
+    const reports: { text: string; ok: boolean; why: string }[] = [];
     const take = (root: HTMLElement): Line[] | undefined => {
       const lines = [...root.querySelectorAll<HTMLElement>('.line')].map((el) => measureLine(el, origin));
       let ok = lines.length > 0;
@@ -313,7 +205,7 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
           continue;
         }
         const r = pitchReport(l.chars, l.fontSize, l.spacing, SETTINGS.pitchTolerance);
-        reports.push({ text: l.chars.map((c) => c.ch).join(''), chars: l.chars.length, expected: r.expected, actual: r.actual, delta: r.delta, ok: r.ok, why: r.why });
+        reports.push({ text: l.chars.map((c) => c.ch).join(''), ok: r.ok, why: r.why });
         if (!r.ok) ok = false;
         out.push(l);
       }
@@ -342,8 +234,6 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
 
   /** Measures the headings, makes the squares and sizes the canvas. Returns why not, or undefined when the scene is ready. */
   function build(): string | undefined {
-    const started = performance.now();
-    builds++;
     const stageRect = stage?.getBoundingClientRect();
     if (stageRect === undefined || canvas === null || source === null || target === null || ctx === null || hero === null || reveal === null) return 'a part of the scene is missing';
     width = stageRect.width;
@@ -351,8 +241,8 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     ratio = Math.min(window.devicePixelRatio || 1, SETTINGS.maxPixelRatio);
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
-    heroBottom = hero.getBoundingClientRect().bottom - stageRect.top;
-    revealBottom = reveal.getBoundingClientRect().bottom - stageRect.top;
+    const heroBottom = hero.getBoundingClientRect().bottom - stageRect.top;
+    const revealBottom = reveal.getBoundingClientRect().bottom - stageRect.top;
     const fit = fitReason(heroBottom, revealBottom, height);
     if (fit !== undefined) return fit;
     measureDistances();
@@ -382,7 +272,6 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
       return `rgb(${[0, 1, 2].map((c) => Math.round((accent[c] as number) + ((paper[c] as number) - (accent[c] as number)) * f)).join(',')})`;
     });
     builtKey = layoutKey();
-    lastBuildMs = performance.now() - started;
     return undefined;
   }
   const buildSafe = (): string | undefined => {
@@ -404,7 +293,6 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     if (scene.dataset.phase !== v.phase) scene.dataset.phase = v.phase;
     story?.paint(p2Of(s), v.late, rest);
     if (plan === undefined || frame === undefined || ctx === null || canvas === null) return;
-    const started = performance.now();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -441,22 +329,6 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
       }
       ctx.globalAlpha = 1;
     }
-    frames++;
-    lastFrameMs = performance.now() - started;
-    if (debugRoot !== null) {
-      // what the browser says is on screen, not what was meant
-      trace.push({
-        dir: direction,
-        p: progress(),
-        drawn: p,
-        canvas: getComputedStyle(canvas).opacity,
-        h1: getComputedStyle(source as HTMLElement).opacity,
-        h2: getComputedStyle(target as HTMLElement).opacity,
-        innerHeight: window.innerHeight,
-        visualHeight: window.visualViewport?.height,
-      });
-      if (trace.length > TRACE_LENGTH) trace.shift();
-    }
   }
 
   /** Draws the scroll position as it is now. */
@@ -470,7 +342,6 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   function tick(now: number): void {
     raf = 0;
     if (!on) return;
-    ticks++;
     const dt = Math.min(64, lastTime === 0 ? 16 : now - lastTime);
     lastTime = now;
     targetS = scrolled();
@@ -485,7 +356,7 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     else {
       lastTime = 0;
       // a scroll has come to rest: the squares must still lie on the letters (nothing moved under them while the page was moving)
-      checkLayout('after a scroll');
+      checkLayout();
     }
   }
   function schedule(): void {
@@ -493,16 +364,13 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   }
 
   /** If the headings or the stage have moved since the squares were made, make them again, and draw at once. */
-  function checkLayout(why: string): void {
+  function checkLayout(): void {
     if (!on || building || builtKey === '') return;
     if (layoutKey() === builtKey) return;
-    rebuilds++;
-    note(`rebuild (${why}): the layout moved`);
     const problem = screenProblem() ?? buildSafe();
     if (problem !== undefined) {
       failedAt = `${viewWidth()}x${window.innerHeight}`;
-      note(`rebuild failed: ${problem}`);
-      return void disable(problem);
+      return void disable();
     }
     repaint();
   }
@@ -531,7 +399,6 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     if (on || building || stopped) return;
     const key = `${viewWidth()}x${window.innerHeight}`;
     if (!force && failedAt === key) return;
-    attempts++;
     let problem = screenProblem();
     if (problem === undefined) {
       try {
@@ -541,13 +408,9 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
       }
     }
     if (problem !== undefined) {
-      state = 'off';
-      reason = problem;
       return;
     }
     failedAt = '';
-    state = 'waiting';
-    reason = 'the pinned layout is being measured';
     building = true;
     switchLayout('on');
     // the pinned layout needs a frame to settle before the headings can be measured
@@ -557,17 +420,13 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
       const why = screenProblem() ?? buildSafe();
       if (why !== undefined) {
         failedAt = key;
-        note(`first build failed: ${why}`);
-        return void disable(why);
+        return void disable();
       }
       on = true;
-      state = 'on';
-      reason = 'running';
-      note('on: first frame drawn');
       repaint();
     });
   }
-  function disable(why: string): void {
+  function disable(): void {
     on = false;
     plan = undefined;
     frame = undefined;
@@ -579,29 +438,20 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     story?.clear();
     clearVars();
     ctx?.clearRect(0, 0, canvas?.width ?? 0, canvas?.height ?? 0);
-    state = 'off';
-    reason = why;
   }
 
   const onScroll = (): void => {
-    scrollEvents++;
-    const y = window.scrollY;
-    const d = directionOf(lastY, y);
-    if (d !== '-') direction = d;
-    lastY = y;
     lastScrollAt = performance.now();
     schedule();
   };
   /** Any change of the window or the visual viewport (the mobile toolbar hiding fires these): check the layout and draw at once at the current position. */
-  const onViewport = (kind: string): void => {
-    resizes++;
-    note(`${kind}: window ${window.innerWidth} by ${window.innerHeight}, visual ${Math.round(window.visualViewport?.width ?? 0)} by ${Math.round(window.visualViewport?.height ?? 0)}`);
+  const onViewport = (): void => {
     if (!on) return;
-    checkLayout(kind);
+    checkLayout();
     repaint();
   };
-  const onWindowResize = (): void => onViewport('window resize');
-  const onVisualResize = (): void => onViewport('visual viewport resize');
+  const onWindowResize = (): void => onViewport();
+  const onVisualResize = (): void => onViewport();
   const onStageResize = (): void => {
     window.clearTimeout(rebuildTimer);
     rebuildTimer = window.setTimeout(() => {
@@ -610,19 +460,16 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
       // only a change of the stage's size matters here; a smaller change is caught by the layout check
       const rect = stage?.getBoundingClientRect();
       if (rect !== undefined && Math.abs(rect.width - width) < 1 && Math.abs(rect.height - height) < 1) return;
-      rebuilds++;
-      note(`rebuild (stage resized to ${Math.round(rect?.width ?? 0)} by ${Math.round(rect?.height ?? 0)})`);
       const why = screenProblem() ?? buildSafe();
       if (why !== undefined) {
         failedAt = `${viewWidth()}x${window.innerHeight}`;
-        note(`rebuild failed: ${why}`);
-        return void disable(why);
+        return void disable();
       }
       repaint();
     }, 100);
   };
   const onMotion = (): void => {
-    if (motion.matches) disable('reduced motion is on: the system asks for less movement');
+    if (motion.matches) disable();
     else attempt(true);
   };
   // a face that finishes loading after the first try gives the effect another chance (a failed try leaves the plain layout, which costs nothing)
@@ -635,16 +482,6 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     if (on && curS < d1 + d2 - 2) window.scrollTo({ top: scrollAt(window.scrollY + scene.getBoundingClientRect().top, scene.offsetHeight, stage.offsetHeight, 1) });
   };
   const resizer = new ResizeObserver(onStageResize);
-  const onError = (e: ErrorEvent | PromiseRejectionEvent): void => {
-    errors++;
-    lastError = e instanceof ErrorEvent ? e.message : String((e as PromiseRejectionEvent).reason);
-  };
-  const onTab = (): void => {
-    if (debugBody === null || debugTab === null) return;
-    debugBody.hidden = !debugBody.hidden;
-    debugTab.setAttribute('aria-expanded', String(!debugBody.hidden));
-    show();
-  };
 
   resizer.observe(stage);
   window.addEventListener('scroll', onScroll, { passive: true });
@@ -655,33 +492,21 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
   reveal.addEventListener('focusin', onFocusReveal);
   document.fonts.addEventListener('loadingdone', onFonts);
   window.addEventListener('load', onFonts);
-  let readout = 0;
-  if (debugRoot !== null) {
-    window.addEventListener('error', onError);
-    window.addEventListener('unhandledrejection', onError);
-    debugTab?.addEventListener('click', onTab);
-    readout = window.setInterval(show, 250);
-  }
   void document.fonts.ready.then(onFonts);
   attempt(true);
-  show();
 
   return () => {
     stopped = true;
     window.clearTimeout(rebuildTimer);
-    window.clearInterval(readout);
     resizer.disconnect();
     window.removeEventListener('scroll', onScroll);
     window.removeEventListener('resize', onWindowResize);
     window.visualViewport?.removeEventListener('resize', onVisualResize);
     window.removeEventListener('load', onFonts);
-    window.removeEventListener('error', onError);
-    window.removeEventListener('unhandledrejection', onError);
-    debugTab?.removeEventListener('click', onTab);
     document.fonts.removeEventListener('loadingdone', onFonts);
     motion.removeEventListener('change', onMotion);
     hero.removeEventListener('focusin', onFocusHero);
     reveal.removeEventListener('focusin', onFocusReveal);
-    disable('stopped');
+    disable();
   };
 }

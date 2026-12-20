@@ -1,4 +1,4 @@
-// Round 4.7 live proof of the second cover, against a running site (`next start` on 127.0.0.1, with COVER2_SECRET, DISPENSER_SECRET and
+// Live proof of the second cover, against a running site (`next start` on 127.0.0.1, with COVER2_SECRET, DISPENSER_SECRET and
 // JUMPER_SECRET in its environment) and the public testnet. It uses a fresh smart wallet of ours (a throwaway software passkey held in
 // memory only) armed on run 4 of Stack 2, and calls the routes the way a visitor's page does. The Railway bot is the stranger that exits it.
 //   1. drip practice USDC, arm on run 4 (supply 100 PUSDC)

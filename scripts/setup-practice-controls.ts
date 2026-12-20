@@ -1,4 +1,4 @@
-// Makes the two practice accounts of the site (Round 4.3) and gives them what they need, on testnet:
+// Makes the two practice accounts of the site and gives them what they need, on testnet:
 //   JUMPER     moves the practice price (a swap on our practice market) and puts it back. It needs practice QUSD, which our operator issues.
 //   DISPENSER  sends a fixed small amount of practice funds to a wallet of ours. It needs XLM (Stack 1) and practice PUSDC (Stack 2).
 // Their secret keys go to <secrets dir>/jumper.secret and dispenser.secret (mode 600, outside the repository) and are never printed;
@@ -83,7 +83,7 @@ async function main(): Promise<void> {
   step('XLM for the dispenser (Stack 1 drips)');
   const haveXlm = (await chain.xlmBalance(dispenser.keypair.publicKey())) ?? 0;
   say(`  dispenser XLM: ${haveXlm.toFixed(1)} (friendbot gave the first 10,000; friendbot is never used again for it)`);
-  // Top-up step (run by Midas when the dispenser falls below the target): our own operator pays our own dispenser. At most 3,000 in one run,
+  // Top-up step (run by the operator when the dispenser falls below the target): our own operator pays our own dispenser. At most 3,000 in one run,
   // and never so much that the operator is left with less than 2,000.
   if (haveXlm < TARGETS.dispenserXlm) {
     const operatorXlm = (await chain.xlmBalance(operator.publicKey())) ?? 0;

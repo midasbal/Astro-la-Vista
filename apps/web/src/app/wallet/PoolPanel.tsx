@@ -370,7 +370,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
         )}
         <p className="ap-small">
           Anyone with the address can read your wallet&apos;s{' '}
-          <a href={`/s/${address}?stack=${stack}`}>public status page</a>, with no sign-in.
+          <a href={`/check/${address}?stack=${stack}`}>public status page</a>, with no sign-in.
         </p>
       </Section>
 

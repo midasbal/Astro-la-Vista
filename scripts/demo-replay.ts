@@ -1,10 +1,10 @@
-// Demo (e): the February replay on one fresh Stack 2 pool, in the order of notes/24 section 1.4, with the quiet-then-fire borrower B1 first.
+// Demo (e): the February replay on one fresh Stack 2 pool, in the order of the model's replay, with the quiet-then-fire borrower B1 first.
 //   B1 (the borrower account): a small position that is liquidated after a price fall; its bad debt is auctioned; the backstop stays far over
 //   Blend's default line, so alarm 6 stays quiet. Then the main attack (the attacker account): collateral bought up in a thin market, a
 //   borrow to 99 percent utilization, the price back, a liquidation, bad debt that the backstop cannot cover, and Blend's default.
 // The stranger is the service's bot (the Railway bot, which serves the run): the script waits for the exit policy's own exit event for each
 // armed wallet, records who sent it and how many ledgers after the alarm, and sends the exit itself only if the bot has not within a few
-// ledgers (and says so in the record). With --no-bot the script sends every exit itself, as the first replays did (notes/25).
+// ledgers (and says so in the record). With --no-bot the script sends every exit itself, as the first replays did.
 // Wallets (bot mode): W3 (armed sentinel, in the pool in B1), W and W2 (armed after B1, in the pool at the pump) are all exited by the bot at
 // the first alarm 3 they see; U (unarmed, a passkey wallet) is the wallet that cannot leave in time. The lender and the other roles are our own
 // classic accounts. Every number printed per wallet is a difference of chain reads.

@@ -1,4 +1,4 @@
-// Round 6.5: the /live page (the old home panels moved without a change), the footer's rhythm and the back-to-top dock, and the header stepping aside over the footer.
+// The /live page (the old home panels moved without a change), the footer's rhythm and the back-to-top dock, and the header stepping aside over the footer.
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { test } from 'node:test';
@@ -23,7 +23,7 @@ const served =
   '<html><body><main id="main" class="ap-page"><header class="ap-open">' +
   `<p class="ap-label">${LIVE_PAGE.label}</p><h1 class="ap-title">The <span class="mark" data-trust-mark=""><span class="mark-word">live</span></span> board.</h1><p class="ap-lead">${LIVE_PAGE.lead}</p></header>` +
   '<section class="ap-summary" aria-labelledby="now-title"><p class="ap-label" id="now-title">Right now</p><p class="ap-verdict" data-tone="unread" aria-live="polite"><i class="ap-mark" data-tone="unread" aria-hidden="true"></i><span>Reading the chain.</span></p><dl class="ap-stats">' +
-  ['Latest ledger', 'Last recorded look', 'Pools read', 'Alarms on'].map((l) => `<div class="ap-stat" data-tone="unread"><dt>${l}</dt><dd><span class="ap-figure ap-figure-word">Not read yet.</span></dd></div>`).join('') +
+  ['Latest ledger', 'Last recorded look', 'Pools read', 'Exit alarms on'].map((l) => `<div class="ap-stat" data-tone="unread"><dt>${l}</dt><dd><span class="ap-figure ap-figure-word">Not read yet.</span></dd></div>`).join('') +
   `</dl><p class="ap-small">${LIVE_PAGE.small}</p></section>` +
   [LIVE_PAGE.pools, LIVE_PAGE.exits, LIVE_PAGE.services, LIVE_PAGE.about]
     .map((s) => `<section class="ap-section" id="${s.id}" aria-labelledby="${s.id}-title"><header class="ap-section-head"><p class="ap-label">${s.label}</p><h2 class="ap-section-title" id="${s.id}-title">${s.title}</h2></header><div class="ap-section-body">${s.id === 'about' ? '<p class="ap-status">Checking the host.</p><dl class="ap-facts"><div class="ap-fact"><dt>Commit</dt><dd>abc</dd></div><div class="ap-fact"><dt>Built at</dt><dd>now</dd></div><div class="ap-fact"><dt>Network</dt><dd>testnet</dd></div></dl>' : '<p class="ap-status">Reading the chain.</p>'}</div></section>`)
@@ -44,9 +44,9 @@ test('the live page words: one heading with one key word, a plain lead and small
 
 test('the honest words of the old panels are kept word for word', () => {
   assert.equal(LIVE_PAGE.pools.lead, 'Read from the chain a moment ago, not from a record of ours. Where a reading does not come back, it says so; where a record is too old or missing, it says the condition is not judged.');
-  assert.equal(LIVE_PAGE.pools.failed, 'The board: could not be read, the board did not come back. It may read on the next refresh.');
-  assert.equal(LIVE_PAGE.exits.unread, 'Recent exits: could not be read, the events did not come back. They may read on the next refresh.');
-  assert.equal(LIVE_PAGE.services.failed, 'Health: unknown (the health check could not be reached).');
+  assert.equal(LIVE_PAGE.pools.failed, 'The board: could not be read, the board did not come back. Wait a minute and try again; it also reads again on its own.');
+  assert.equal(LIVE_PAGE.exits.unread, 'Recent exits: could not be read, the events did not come back. Wait a minute and try again; they also read again on their own.');
+  assert.equal(LIVE_PAGE.services.failed, 'Health: unknown (the health check could not be reached). Wait a minute and try again.');
   assert.equal(LIVE_PAGE.reading, 'Reading the chain.');
   assert.equal(LIVE_PAGE.hostWait, 'Checking the host.');
   assert.match(LIVE_PAGE.pools.poolWide, /^These conditions are pool-wide\. Alarms 4 and 7 depend on when a wallet armed/);
@@ -84,7 +84,7 @@ test('the page moved and was rebuilt on the shared kit: the same reads and the s
 test('the links: Live in the header and the menu (one list), The live board in the footer\'s Product column, the current page marked on /live', () => {
   const live = HEADER_LINKS.find((l) => l.href === '/live');
   assert.ok(live !== undefined && live.label === 'Live');
-  assert.ok(isCurrent(live, '/live') && !isCurrent(live, '/replay'));
+  assert.ok(isCurrent(live, '/live') && !isCurrent(live, '/rescue'));
   assert.ok(FOOTER.columns.find((c) => c.label === 'Product')?.links.some((l) => l.href === '/live' && l.label === 'The live board'));
   const header = read('apps/web/src/components/SiteHeader.tsx');
   assert.equal((header.match(/HEADER_LINKS\.map/g) ?? []).length, 2, 'the header and the phone menu read the same list');
@@ -100,7 +100,7 @@ test('the page check: accepts the page as served, names what is missing, and the
   assert.match(livePageProblems(served.replace(`>${LIVE_PAGE.services.title}<`, '>Health<')).join(), /sections are/);
   assert.match(livePageProblems(served.replace('<p class="ap-status">Checking the host.</p>', '')).join(), /Checking the host/);
   assert.match(livePageProblems(served.replace('<dt>Commit</dt>', '<dt>Hash</dt>')).join(), /build fact/);
-  assert.match(livePageProblems(served.replace('<a href="/s">', '<a href="/gate">')).join(), /closing block links/);
+  assert.match(livePageProblems(served.replace('<a href="/check">', '<a href="/passkey-check">')).join(), /closing block links/);
   assert.match(livePageProblems(served.replace('class="ap-lead"', 'class="ap-lead" style="x"')).join(), /style attribute/);
   assert.match(livePageProblems(served.replace(LIVE_PAGE.small, 'It is running.')).join(), /ap-small/);
   // the small print is not in the opening (a phone's first screen holds the sentence and the figures)

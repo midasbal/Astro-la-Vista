@@ -10,12 +10,12 @@ export interface NavLink {
 
 export const HEADER_LINKS: readonly NavLink[] = [
   { label: 'Home', href: '/', current: ['/'] },
-  { label: 'App', href: '/w', current: ['/w'] },
-  { label: 'The rescue', href: '/replay', current: ['/replay'] },
+  { label: 'App', href: '/wallet', current: ['/wallet'] },
+  { label: 'The rescue', href: '/rescue', current: ['/rescue'] },
   { label: 'Live', href: '/live', current: ['/live'] },
-  { label: 'Check a wallet', href: '/s', current: ['/s'] },
+  { label: 'Check a wallet', href: '/check', current: ['/check'] },
 ];
-export const HEADER_CTA = { label: 'Enter the app', href: '/w' } as const;
+export const HEADER_CTA = { label: 'Enter the app', href: '/wallet' } as const;
 export const SKIP_LABEL = 'Skip to main content';
 
 /** True when `pathname` is the page the link is for: an exact match for the home page, a match of the path or anything under it for the rest. */
@@ -55,9 +55,9 @@ export const FOOTER = {
     {
       label: 'Product',
       links: [
-        { label: 'Enter the app', href: '/w' },
-        { label: 'Check a wallet', href: '/s' },
-        { label: 'The recorded rescue', href: '/replay' },
+        { label: 'Enter the app', href: '/wallet' },
+        { label: 'Check a wallet', href: '/check' },
+        { label: 'The recorded rescue', href: '/rescue' },
         { label: 'The live board', href: '/live' },
       ],
     },
@@ -67,13 +67,13 @@ export const FOOTER = {
         { label: 'How it works', href: '/#how' },
         { label: 'What you are trusting', href: '/#trust' },
         { label: 'Questions', href: '/#faq' },
-        { label: 'Passkey check', href: '/gate' },
+        { label: 'Passkey check', href: '/passkey-check' },
       ],
     },
     {
       label: 'Build',
       links: [
-        { label: 'Verify the replay', href: '/replay#verify' },
+        { label: 'Verify the replay', href: '/rescue#verify' },
         { label: 'Repository on GitHub', href: REPOSITORY_URL, external: true },
       ],
     },

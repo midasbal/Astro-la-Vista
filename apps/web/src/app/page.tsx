@@ -20,8 +20,7 @@ import { pageMeta } from '../lib/meta.ts';
 
 export const metadata = pageMeta({ title: 'Astro la Vista', description: HERO.sentence, path: '/', absolute: true });
 
-export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const debug = (await searchParams).scene === 'debug';
+export default function Home() {
   const data: unknown = published;
   const replay = isPublicReplay(data) ? data : undefined;
   const facts = replay !== undefined ? windowFacts(replay) : undefined;
@@ -31,7 +30,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   return (
     <>
       <main id="main" className="landing">
-        <Landing reveal={facts !== undefined ? revealCopy(facts) : undefined} story={facts !== undefined ? story : undefined} debug={debug} />
+        <Landing reveal={facts !== undefined ? revealCopy(facts) : undefined} story={facts !== undefined ? story : undefined} />
         {verify !== undefined && <Verify verify={verify} />}
         {trust !== undefined && <Trust trust={trust} />}
         <How />

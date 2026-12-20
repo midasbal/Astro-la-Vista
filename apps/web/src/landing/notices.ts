@@ -1,4 +1,4 @@
-// The notification model (notes/81): one notice per action, in one of three states (working, done, failed), and a short "Recent" list of what finished. Pure: the component in
+// The notification model: one notice per action, in one of three states (working, done, failed), and a short "Recent" list of what finished. Pure: the component in
 // components/app/Notices.tsx holds the state and the clock, and scripts/test/notices.test.ts pins every rule written here.
 
 /** A notice that went through stays at least this long (more if the visitor is hovering or focused on it), so it can always be read. */

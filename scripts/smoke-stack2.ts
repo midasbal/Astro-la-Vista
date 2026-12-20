@@ -14,7 +14,7 @@ import { stack2Wallet } from './lib/stack2.ts';
 import { ensureFunded } from './lib/accounts.ts';
 
 const UNIT = 10_000_000n;
-/** The relay ceiling for an arming flow, in stroops (notes/23). */
+/** The relay ceiling for an arming flow, in stroops. */
 const ARMING_CEILING = FEE_CEILING.arming;
 const I128_MAX = 2n ** 127n - 1n;
 

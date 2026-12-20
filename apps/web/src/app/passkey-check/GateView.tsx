@@ -23,7 +23,7 @@ export interface GateViewProps {
   readonly onCopy: () => void;
 }
 
-/** What /gate shows, from its state alone (no browser calls): the client below feeds it, and the review fixtures can too. */
+/** What /passkey-check shows, from its state alone (no browser calls): the client below feeds it, and the review fixtures can too. */
 export function GateView({ where, api, busy, created, signed, ledger, problem, lastStep, line, copyNote, onCreate, onSign, onProbe, onCopy }: GateViewProps) {
   const rpId = where?.rpId;
   const failed = signed !== undefined && !signed.verified ? signed.detail.replace(/^failed: /, '').split(', ') : [];

@@ -5,10 +5,10 @@ import type { ReactNode } from 'react';
 import { CANONICAL_HOST, canonicalUrl, hostMode, rpIdFor, type HostMode } from '@astro/chain/host';
 import type { HealthReport } from '@astro/chain';
 import { Entry, Facts, Mark, Notice, Row, Section, Stats, Verdict } from '../../components/app/kit.tsx';
-import { healthLook, ledgerText } from '../../landing/live.ts';
+import { healthLook, ledgerId } from '../../landing/live.ts';
 import { HEALTH_STATE, HEALTH_WORD, exitRecord, poolState, stackName, summarise } from '../../landing/live-board.ts';
 import type { Board, BoardRead, HealthRead } from '../../landing/live-board.ts';
-import { LIVE_PAGE } from '../../landing/live-page.ts';
+import { LIVE_PAGE, networkName } from '../../landing/live-page.ts';
 import { txUrl } from '../../lib/links.ts';
 
 /** Reads a route now and every 30 seconds. `undefined` until the first answer, `'failed'` when the last ask did not come back (a good answer is never replaced by a guess). */
@@ -75,7 +75,7 @@ function Pools({ board }: { board: BoardRead }) {
       )}
       {board !== undefined && board !== 'failed' && (
         <>
-          {board.ledger !== undefined && <p className="ap-small">Read at ledger {ledgerText(board.ledger)}.</p>}
+          {board.ledger !== undefined && <p className="ap-small">Read at ledger {ledgerId(board.ledger)}.</p>}
           <div className="ap-pools">
             {board.stacks.map((stack) => {
               const state = poolState(stack.conditions);
@@ -122,6 +122,7 @@ function Exits({ board }: { board: BoardRead }) {
   const ready = board !== undefined && board !== 'failed' ? board : undefined;
   return (
     <Section id={words.id} label={words.label} title={words.title}>
+      <p className="ap-small ap-note">{words.botDown}</p>
       {board === undefined && <Waiting>{LIVE_PAGE.reading}</Waiting>}
       {board === 'failed' && (
         <Notice tone="error">
@@ -151,7 +152,7 @@ function ExitBody({ board }: { board: Board }) {
         </Notice>
       ) : (
         <>
-          <p className="ap-exits-lead">{board.exits.text}</p>
+          {board.exits.items.length > 0 && <p className="ap-exits-lead">{board.exits.text}</p>}
           {board.exits.items.length > 0 ? (
             <ol className="ap-entries">
               {board.exits.items.map((exit) => {
@@ -175,7 +176,7 @@ function ExitBody({ board }: { board: Board }) {
             </ol>
           ) : (
             <p className="ap-status">
-              {words.none} <a href="/replay">replay page</a>.
+              {words.none} <a href="/rescue">/rescue</a>.
             </p>
           )}
           <p className="ap-small ap-note">{words.distance}</p>
@@ -246,7 +247,7 @@ function About({ build }: { build: { commit: string; builtAt: string; network: s
         rows={[
           { label: 'Commit', value: build.commit, mono: true },
           { label: 'Built at', value: build.builtAt, mono: true },
-          { label: 'Network', value: build.network, mono: true },
+          { label: 'Network', value: networkName(build.network) },
         ]}
       />
     </Section>

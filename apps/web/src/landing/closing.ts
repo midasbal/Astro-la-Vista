@@ -16,6 +16,6 @@ export const CLOSING: Closing = {
   label: 'Your turn',
   headingParts: marked('Keep your ', 'exit', ' open.'),
   sentence: 'Make a passkey wallet, arm an exit rule and watch the pool, all on the test network with play money.',
-  primary: { text: 'Enter the app', href: '/w' },
-  quiet: { text: 'Check any wallet', href: '/s' },
+  primary: { text: 'Enter the app', href: '/wallet' },
+  quiet: { text: 'Check any wallet', href: '/check' },
 };

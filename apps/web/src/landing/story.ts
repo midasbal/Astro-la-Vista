@@ -6,6 +6,7 @@ import { ledgersText } from '@astro/chain';
 import type { PublicExit, PublicReplay, PublicStep, PublicWallet } from '@astro/chain/replay';
 import { percentText, unitsText } from '@astro/chain/replay-text';
 import { trimZeros } from '../lib/numbers.ts';
+import { walletName } from '../lib/wallet-names.ts';
 import { countWord } from './facts.ts';
 import { KEPT_SQUARES } from './replay-math.ts';
 import type { Kept, Marker, Span, Timeline } from './replay-math.ts';
@@ -47,15 +48,25 @@ export const STORY_WORDS = {
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 /** An amount for a sentence: whole units to two decimals, the decimals dropped when they are zero. */
 export const amountText = (stroops: string): string => trimZeros(unitsText(stroops));
-const upper = (id: string): string => id.toUpperCase();
 /** The alarms that read the price, so that they can trip before a borrow; the others (2, 6, 7) read the pool's cash and debt, and may trip after it. */
 export const EARLY_ALARMS: readonly number[] = [3, 4, 5];
 
-/** The wallets named in a sentence: "W", "W and W2", "W, W2 and W4". */
+/**
+ * The wallets named in a sentence, from their plain names: "Armed wallet A", "Armed wallets A and B", "Armed wallets A, B and C". Names that are not all armed wallets are joined whole
+ * ("Armed wallet A and Unarmed wallet").
+ */
 export function listOf(names: readonly string[]): string {
   if (names.length <= 1) return names.join('');
+  const prefix = 'Armed wallet ';
+  if (names.every((n) => n.startsWith(prefix))) {
+    const letters = names.map((n) => n.slice(prefix.length));
+    return `Armed wallets ${letters.slice(0, -1).join(', ')} and ${letters[letters.length - 1] as string}`;
+  }
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] as string}`;
 }
+
+/** A wallet's name inside a short label on a scene: "wallet A", "wallet B", "unarmed wallet". */
+export const shortName = (key: string): string => walletName(key).replace(/^Armed wallet /, 'wallet ').replace(/^Unarmed wallet$/, 'unarmed wallet');
 
 const stepOf = (replay: PublicReplay, id: string): PublicStep | undefined => replay.steps.find((step) => step.id === id);
 const walletOf = (replay: PublicReplay, id: string): PublicWallet | undefined => replay.wallets.find((w) => w.wallet.toLowerCase() === id.toLowerCase());
@@ -82,7 +93,7 @@ export function buildStory(replay: PublicReplay): Story | undefined {
   if (exits.length === 0) return undefined;
   const exitLedger = Math.max(...exits.map((e) => e.ledger as number));
   const armedIds = [...new Set(exits.map((e) => e.wallet.toLowerCase()))];
-  const arming = armedIds.map((id) => ({ id, name: upper(id), step: stepOf(replay, `arm-${id}`), wallet: walletOf(replay, id) }));
+  const arming = armedIds.map((id) => ({ id, name: walletName(id), key: id, step: stepOf(replay, `arm-${id}`), wallet: walletOf(replay, id) }));
   const unarmed = replay.wallets.find((w) => w.role === 'unarmed');
   if (arming.some((a) => a.step === undefined || a.wallet === undefined) || unarmed === undefined) return undefined;
   const alarmNumber = exits[0]?.alarm;
@@ -114,6 +125,7 @@ export function buildStory(replay: PublicReplay): Story | undefined {
   const supplied = arming.map((a) => a.wallet?.supplied as string);
   const same = supplied.every((s) => s === supplied[0]);
   const names = arming.map((a) => a.name);
+  const una = capital(`the ${walletName(unarmed.wallet).toLowerCase()}`);
   const gap = window.acceptedLedger - exitLedger;
   const sinceRead = reads.length > 0 && reads.every((r) => r === reads[0]) ? (reads[0] as number) : undefined;
   const utilisation = num(borrow.numbers.utilizationPercent);
@@ -128,7 +140,7 @@ export function buildStory(replay: PublicReplay): Story | undefined {
     {
       id: 'armed',
       title: `${capital(countWord(arming.length))} wallet${arming.length === 1 ? '' : 's'} armed. One did not.`,
-      text: `${listOf(names)} ${same ? `each put in ${money(supplied[0] as string)}${symbol === undefined ? '' : ` (${STORY_WORDS.playMoney})`} and ` : ''}armed the exit rule, which lets anyone move their supply back to their wallet while an alarm is on. ${unarmed.wallet} put in the same, ${money(unarmed.supplied)}, and did not arm.`,
+      text: `${listOf(names)} ${same ? `each put in ${money(supplied[0] as string)}${symbol === undefined ? '' : ` (${STORY_WORDS.playMoney})`} and ` : ''}armed the exit rule, which lets anyone move their supply back to their wallet while an alarm is on. ${una} put in the same and did not arm.`,
     },
     {
       id: 'pump',
@@ -153,7 +165,7 @@ export function buildStory(replay: PublicReplay): Story | undefined {
     {
       id: 'kept',
       title: 'What each wallet kept.',
-      text: `${listOf(names)} ${sameReturn ? (names.length === 1 ? 'took' : 'each took') : 'took'} out ${money(returnedByArmed)} before the borrow. ${unarmed.wallet}, who had not armed, took out ${money(uFirst.returned)} right after it and got ${money(unarmed.returned)} of its ${f(amountText(unarmed.supplied))} back in the end. It lost ${money(unarmed.lost)}.`,
+      text: `${listOf(names)} ${sameReturn ? (names.length === 1 ? 'took' : 'each took') : 'took'} out ${money(returnedByArmed)} before the borrow. ${una} took out ${money(uFirst.returned)} right after it and got ${money(unarmed.returned)} of its ${f(amountText(unarmed.supplied))} back in the end. It lost ${money(unarmed.lost)}.`,
     },
   ];
 
@@ -172,7 +184,7 @@ export function buildStory(replay: PublicReplay): Story | undefined {
   };
   const marker = (id: string, key: string, ledger: number, name: string): Marker => ({ id, ledger, name, number: String(ledger), emphasis: emphasis[key] as readonly number[] });
   const markers: Marker[] = [
-    ...arming.map((a, i) => marker(`armed-${a.id}`, 'armed', armLedgers[i] as number, `${a.name} ${STORY_WORDS.markers.armed}`)),
+    ...arming.map((a, i) => marker(`armed-${a.id}`, 'armed', armLedgers[i] as number, `${shortName(a.key)} ${STORY_WORDS.markers.armed}`)),
     marker('pump', 'pump', pump.ledger, STORY_WORDS.markers.pump),
     ...(alarmLedger === undefined ? [] : [marker('alarm', 'alarm', alarmLedger, STORY_WORDS.markers.alarm)]),
     marker('exits', 'exits', exitLedger, STORY_WORDS.markers.exits),
@@ -186,7 +198,7 @@ export function buildStory(replay: PublicReplay): Story | undefined {
   ];
   const bars: Kept[] = [
     ...arming.map((a): Kept => ({ name: a.name, filled: filledOf(a.wallet?.returned, a.wallet?.supplied), amount: money(a.wallet?.returned as string) })),
-    { name: unarmed.wallet, filled: filledOf(unarmed.returned, unarmed.supplied), amount: money(unarmed.returned) },
+    { name: walletName(unarmed.wallet), filled: filledOf(unarmed.returned, unarmed.supplied), amount: money(unarmed.returned) },
   ];
   const overview: [number, number] = [first, last + 1];
   const timeline: Timeline = {
@@ -205,7 +217,7 @@ export function buildStory(replay: PublicReplay): Story | undefined {
     sub: `Run ${f(replay.run)}`,
     steps,
     scope: `${STORY_WORDS.scopeLead} ${STORY_WORDS.scopeTail}`,
-    links: { all: { text: STORY_WORDS.allLink, href: '/replay' } },
+    links: { all: { text: STORY_WORDS.allLink, href: '/rescue' } },
     timeline,
     slots: steps.length + 1,
     figures,

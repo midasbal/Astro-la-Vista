@@ -1,4 +1,4 @@
-// The 404 page's words (notes/82): one heading, one plain line, the ways on. Pure.
+// The 404 page's words: one heading, one plain line, the ways on. Pure.
 import type { MarkedHeading } from './trust.ts';
 
 export const NOT_FOUND = {
@@ -8,8 +8,8 @@ export const NOT_FOUND = {
   /** the ways on, each a page of the site */
   ways: [
     { label: 'Home', href: '/' },
-    { label: 'Enter the app', href: '/w' },
-    { label: 'Check a wallet', href: '/s' },
-    { label: 'The recorded rescue', href: '/replay' },
+    { label: 'Enter the app', href: '/wallet' },
+    { label: 'Check a wallet', href: '/check' },
+    { label: 'The recorded rescue', href: '/rescue' },
   ],
 } as const;

@@ -4,9 +4,6 @@ import type { Story } from '../landing/story.ts';
 import { SceneController } from './SceneController.tsx';
 import { StoryVisual } from './StoryVisual.tsx';
 
-/** What the debug readout says until the script has filled it (it is rendered only for ?scene=debug; see notes/61 for how to remove it). */
-const DEBUG_WAITING = 'scene debug (?scene=debug)\nthe script has not started: if the tab still says so, the page script did not run';
-
 /** An empty mark at the end of a line, whose bottom edge sits on the text's baseline: the dissolve reads where to draw the outlines from it. */
 const Baseline = () => <i className="baseline" aria-hidden="true" />;
 
@@ -16,7 +13,7 @@ const Baseline = () => <i className="baseline" aria-hidden="true" />;
  * motion, or on a screen it does not fit, the scene is two plain sections one after the other. When the record has no window to speak of there is no
  * second section and nothing to dissolve into.
  */
-export function Landing({ reveal, story, debug = false }: { reveal: RevealCopy | undefined; story?: Story | undefined; debug?: boolean }) {
+export function Landing({ reveal, story }: { reveal: RevealCopy | undefined; story?: Story | undefined }) {
   return (
     <>
       <div className="scene" id="landing-scene" data-dissolve="off" {...(story !== undefined ? { 'data-story': '' } : {})}>
@@ -42,12 +39,12 @@ export function Landing({ reveal, story, debug = false }: { reveal: RevealCopy |
                 <p className="hero-sentence">{HERO.sentence}</p>
                 <p className="hero-plain">{HERO.plain}</p>
                 <p className="hero-actions">
-                  <a className="button primary" href="/w" data-magnetic="">
+                  <a className="button primary" href="/wallet" data-magnetic="">
                     <span className="button-label" data-magnetic-label="">
                       {HERO.primary}
                     </span>
                   </a>
-                  <a className="quiet-link" href="/replay">
+                  <a className="quiet-link" href="/rescue">
                     {HERO.quiet}
                   </a>
                 </p>
@@ -112,16 +109,6 @@ export function Landing({ reveal, story, debug = false }: { reveal: RevealCopy |
         </div>
         {reveal !== undefined && <SceneController {...(story !== undefined ? { story: { timeline: story.timeline, slots: story.slots } } : {})} />}
       </div>
-    {debug && (
-      <div className="scene-debug" id="scene-debug">
-        <button type="button" className="scene-debug-tab" aria-expanded="false">
-          debug (script not started)
-        </button>
-        <pre className="scene-debug-body" hidden>
-          {DEBUG_WAITING}
-        </pre>
-      </div>
-    )}
     </>
   );
 }

@@ -15,20 +15,24 @@ export const LIVE_PAGE = {
     title: 'What each pool says',
     lead: 'Read from the chain a moment ago, not from a record of ours. Where a reading does not come back, it says so; where a record is too old or missing, it says the condition is not judged.',
     poolWide: "These conditions are pool-wide. Alarms 4 and 7 depend on when a wallet armed (its price limits and its share of the pool at that moment), so they are shown per wallet on its status page, not here. A wallet's own alarm can be on while these are quiet.",
-    failed: 'The board: could not be read, the board did not come back. It may read on the next refresh.',
+    failed: 'The board: could not be read, the board did not come back. Wait a minute and try again; it also reads again on its own.',
   },
   exits: {
     id: 'exits',
     label: 'Exits',
     title: 'The bot and the exits',
     botLook: "The bot's recorded look is under Right now and under Our services.",
-    unread: 'Recent exits: could not be read, the events did not come back. They may read on the next refresh.',
-    none: 'Nothing to list. The recorded rescue is on the',
+    unread: 'Recent exits: could not be read, the events did not come back. Wait a minute and try again; they also read again on their own.',
+    none: 'No exits in the last 7 days the network keeps. The recorded rescue stays on',
+    botDown: 'If our bot is down, the rule does not change: it never trusted the bot. Anyone can send the exit while an alarm is on, and the wallet\'s owner can use Exit now on the wallet page.',
     distance: 'The chain records an exit and the alarm it was under, not the ledger at which the alarm first became readable, so the distance from the alarm is shown for the recorded rescue only.',
   },
-  services: { id: 'services', label: 'Services', title: 'Our services', lead: 'A few plain lines about our own services, read from the chain. A failed read says unknown, never fine.', failed: 'Health: unknown (the health check could not be reached).' },
+  services: { id: 'services', label: 'Services', title: 'Our services', lead: 'A few plain lines about our own services, read from the chain. A failed read says unknown, never fine.', failed: 'Health: unknown (the health check could not be reached). Wait a minute and try again.' },
   about: { id: 'about', label: 'Reference', title: 'This page', lead: 'Which host it is on, and the build.' },
   reading: 'Reading the chain.',
   hostWait: 'Checking the host.',
-  closing: { label: 'The recorded rescue', links: [{ text: 'Watch the recorded rescue', href: '/replay' }, { text: 'Try it yourself', href: '/w' }, { text: 'Check a wallet', href: '/s' }] },
+  closing: { label: 'The recorded rescue', links: [{ text: 'Watch the recorded rescue', href: '/rescue' }, { text: 'Try it yourself', href: '/wallet' }, { text: 'Check a wallet', href: '/check' }] },
 } as const;
+
+/** The network's name as a visitor reads it: the configuration says "testnet", the page says "Test network". */
+export const networkName = (name: string): string => (name === 'testnet' ? 'Test network' : name === 'mainnet' ? 'Mainnet' : name);

@@ -25,7 +25,7 @@ test('the config names the fields it carries and no account of ours that holds k
   for (const address of [manifest.practice?.operator, manifest.practice?.poolAdmin, manifest.practice?.feePayer, ...Object.values(manifest.stack2?.accounts ?? {})]) {
     assert.ok(address !== undefined && !text.includes(address), `a role account is in the config: ${address?.slice(0, 6)}`);
   }
-  // the practice trader is in the practice controls like the jumper and the dispenser: it holds practice tokens only and has no power over any contract (notes/45),
+  // the practice trader is in the practice controls like the jumper and the dispenser: it holds practice tokens only and has no power over any contract,
   // and the bot service and the health line need its address to know whether the price follower is working
   assert.equal((config.practiceControls as { trader?: string } | undefined)?.trader, manifest.practice?.trader);
   assert.equal(config.stacks[1]?.run, manifest.stack2?.run);

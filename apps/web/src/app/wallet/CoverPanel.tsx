@@ -33,7 +33,7 @@ export function CoverPanel({ address, stack, onWatch, onFunded, wallet, where = 
       // while the cover is pulled the page that shows the wallet's alarm and exit is refreshed with every read
       if (found.queued > 0n) watch.current?.();
     } catch {
-      setProblem('The state of the cover could not be read just now. It is not known, not assumed. It is read again every few seconds.');
+      setProblem('The state of the cover could not be read just now. It is not known, not assumed. Wait a minute and try again; it is also read again every few seconds.');
     }
   }, [cover2]);
 

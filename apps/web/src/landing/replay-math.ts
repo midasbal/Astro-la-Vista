@@ -293,7 +293,7 @@ const snapTo = (v: number, ratio: number, on: boolean): number => (on ? Math.rou
 export interface Layout {
   readonly primitives: readonly Primitive[];
   readonly tiers: readonly Tier[];
-  /** the squares' size and the row's vertical centre, for tests and the debug readout */
+  /** the squares' size and the row's vertical centre, for tests */
   readonly size: number;
   readonly rowY: number;
 }

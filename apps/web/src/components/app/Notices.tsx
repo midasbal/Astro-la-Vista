@@ -11,7 +11,7 @@ import { Mark } from './kit.tsx';
 import type { Tone } from './kit.tsx';
 
 /**
- * The notification system of the app pages (notes/81). One notice per action, which a new step of that action updates in place. Where it lives:
+ * The notification system of the app pages. One notice per action, which a new step of that action updates in place. Where it lives:
  *   - from 64rem up, in the left column at the foot of the window, as wide as that column (the actions are in the right column, the pill is at the top);
  *   - below that, as a strip along the foot of the window, above the safe area; the page keeps that much room free at its end (the --notice-h property), the back-to-top
  *     button rides above it, and the button that was just pressed is scrolled clear if the strip would sit over it.

@@ -1,4 +1,4 @@
-// /gate, the 404 and the page metadata (notes/82): the words are checked, and the sources keep their rules.
+// /passkey-check, the 404 and the page metadata: the words are checked, and the sources keep their rules.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,7 +33,7 @@ test('every state of the passkey check says what it means and what to do next', 
     assert.match(s.next, next, name);
     assert.ok(!/NotAllowed|DOMException|Error\(/.test(`${s.headline} ${s.next}`), name);
   }
-  assert.equal(standing({ ...base, created: true, signed: { verified: true, failed: [] } }).link?.href, '/w');
+  assert.equal(standing({ ...base, created: true, signed: { verified: true, failed: [] } }).link?.href, '/wallet');
   assert.equal(standing({ ...base, created: true, signed: { verified: true, failed: [] } }).tone, 'quiet');
 });
 
@@ -59,19 +59,19 @@ test('the checks and flags are named for a person', () => {
 });
 
 test('the gate keeps what it checks: the same calls, the result line and its fields, and no raw error is rendered', () => {
-  const client = read('src/app/gate/GateClient.tsx');
+  const client = read('src/app/passkey-check/GateClient.tsx');
   for (const call of ['navigator.credentials.create', 'navigator.credentials.get', "{ type: 'public-key', alg: -7 }", "userVerification: 'required'", "residentKey: 'required'", 'derToCompactLowS', "crypto.subtle.verify", 'getLatestLedger', 'rpIdFor(window.location)']) assert.ok(client.includes(call), call);
   for (const field of ['`host=', '`rpid=', '`create=', 'cred=', 'addr=', '`sign=', 'up=', '`rpc=', '`api=']) assert.ok(client.includes(field), field);
   assert.ok(!/describeError/.test(client), 'the browser error text is not shown');
-  const view = read('src/app/gate/GateView.tsx');
+  const view = read('src/app/passkey-check/GateView.tsx');
   assert.match(view, /aria-label="Result line"/);
   assert.ok(!/<button[^>]*\bdisabled\b/.test(view), 'a button that waits says why (ActionButtons)');
-  assert.match(read('src/app/gate/page.tsx'), /<main id="main" className="ap-page">/);
+  assert.match(read('src/app/passkey-check/page.tsx'), /<main id="main" className="ap-page">/);
   assert.equal(GATE_PAGE.heading.text, 'Can this device hold a passkey?');
 });
 
 test('the 404: one heading, one plain line, the four ways on, decoration hidden, no canonical address', () => {
-  assert.equal(NOT_FOUND.ways.map((w) => w.href).join(), '/,/w,/s,/replay');
+  assert.equal(NOT_FOUND.ways.map((w) => w.href).join(), '/,/wallet,/check,/rescue');
   assert.equal(NOT_FOUND.heading.text, 'There is no page here.');
   const source = read('src/app/not-found.tsx');
   assert.match(source, /<main id="main" className="ap-page">/);
@@ -83,12 +83,12 @@ test('the 404: one heading, one plain line, the four ways on, decoration hidden,
 });
 
 test('pageMeta: a title, a description, a canonical address, Open Graph and Twitter tags with the preview image of ours', () => {
-  const m = pageMeta({ title: 'Your wallet', description: 'd'.repeat(50), path: '/w' });
+  const m = pageMeta({ title: 'Your wallet', description: 'd'.repeat(50), path: '/wallet' });
   assert.equal(m.title, 'Your wallet');
-  assert.equal(m.alternates?.canonical, '/w');
+  assert.equal(m.alternates?.canonical, '/wallet');
   const og = m.openGraph as { title: string; url: string; images: Array<{ url: string; width: number; height: number }> };
   assert.equal(og.title, 'Your wallet · Astro la Vista');
-  assert.equal(og.url, '/w');
+  assert.equal(og.url, '/wallet');
   assert.deepEqual([og.images[0]?.url, og.images[0]?.width, og.images[0]?.height], ['/preview.png', 1200, 630]);
   assert.equal((m.twitter as { card: string }).card, 'summary_large_image');
   assert.deepEqual(pageMeta({ title: 'Astro la Vista', description: 'd'.repeat(50), path: '/', absolute: true }).title, { absolute: 'Astro la Vista' });
@@ -109,16 +109,16 @@ const good = (path: string, title = 'Your wallet · Astro la Vista') => {
 };
 
 test('check-site: a page with every tag passes, and each missing or outside tag is named', () => {
-  assert.deepEqual(metaProblems(good('/w'), '/w'), []);
-  assert.match(metaProblems(good('/w').replace(/<link rel="canonical"[^>]*>/, ''), '/w').join(), /canonical/);
-  assert.match(metaProblems(good('/w').replace('og:image" content="https://astro-la-vista.vercel.app', 'og:image" content="https://example.com'), '/w').join(), /og:image is https:\/\/example\.com/);
-  assert.match(metaProblems(good('/w').replace('twitter:card" content="summary_large_image"', 'twitter:card" content="summary"'), '/w').join(), /twitter:card/);
-  assert.match(metaProblems(good('/w').replace(/<meta name="description"[^>]*>/, ''), '/w').join(), /description/);
-  assert.match(metaProblems(good('/w').replace('<link rel="canonical" href="https://astro-la-vista.vercel.app/w"', '<link rel="canonical" href="https://astro-la-vista.vercel.app/live"'), '/w').join(), /canonical address is/);
-  assert.deepEqual(metaProblems(good('/w').replace(/<link rel="canonical"[^>]*>/, '').replace(/<meta property="og:url"[^>]*>/, ''), undefined, undefined, true), []);
+  assert.deepEqual(metaProblems(good('/wallet'), '/wallet'), []);
+  assert.match(metaProblems(good('/wallet').replace(/<link rel="canonical"[^>]*>/, ''), '/wallet').join(), /canonical/);
+  assert.match(metaProblems(good('/wallet').replace('og:image" content="https://astro-la-vista.vercel.app', 'og:image" content="https://example.com'), '/wallet').join(), /og:image is https:\/\/example\.com/);
+  assert.match(metaProblems(good('/wallet').replace('twitter:card" content="summary_large_image"', 'twitter:card" content="summary"'), '/wallet').join(), /twitter:card/);
+  assert.match(metaProblems(good('/wallet').replace(/<meta name="description"[^>]*>/, ''), '/wallet').join(), /description/);
+  assert.match(metaProblems(good('/wallet').replace('<link rel="canonical" href="https://astro-la-vista.vercel.app/wallet"', '<link rel="canonical" href="https://astro-la-vista.vercel.app/live"'), '/wallet').join(), /canonical address is/);
+  assert.deepEqual(metaProblems(good('/wallet').replace(/<link rel="canonical"[^>]*>/, '').replace(/<meta property="og:url"[^>]*>/, ''), undefined, undefined, true), []);
   assert.equal(canonicalPathOf('/?scene=debug'), '/');
-  assert.equal(canonicalPathOf('/s/not-an-address'), '/s');
-  assert.equal(canonicalPathOf(`/s/C${'A'.repeat(55)}?stack=stack2`), `/s/C${'A'.repeat(55)}`);
+  assert.equal(canonicalPathOf('/check/not-an-address'), '/check');
+  assert.equal(canonicalPathOf(`/check/C${'A'.repeat(55)}?stack=stack2`), `/check/C${'A'.repeat(55)}`);
 });
 
 test('the preview image file: a 1200 by 630 PNG of ours, small, with the checks that name what is wrong', () => {
@@ -131,13 +131,13 @@ test('the preview image file: a 1200 by 630 PNG of ours, small, with the checks 
 });
 
 test('every page has metadata made by pageMeta, with its own path', () => {
-  const pages: Array<[string, string]> = [['src/app/page.tsx', "path: '/'"], ['src/app/w/page.tsx', "path: '/w'"], ['src/app/s/page.tsx', "path: '/s'"], ['src/app/replay/page.tsx', "path: '/replay'"], ['src/app/live/page.tsx', "path: '/live'"], ['src/app/gate/page.tsx', "path: '/gate'"]];
+  const pages: Array<[string, string]> = [['src/app/page.tsx', "path: '/'"], ['src/app/wallet/page.tsx', "path: '/wallet'"], ['src/app/check/page.tsx', "path: '/check'"], ['src/app/rescue/page.tsx', "path: '/rescue'"], ['src/app/live/page.tsx', "path: '/live'"], ['src/app/passkey-check/page.tsx', "path: '/passkey-check'"]];
   for (const [file, path] of pages) assert.ok(read(file).includes('pageMeta(') && read(file).includes(path), file);
-  assert.match(read('src/app/s/[address]/page.tsx'), /generateMetadata/);
+  assert.match(read('src/app/check/[address]/page.tsx'), /generateMetadata/);
   assert.match(read('src/app/not-found.tsx'), /pageMeta\(/);
 });
 
-test('touch targets (notes/82): the header controls and the stand-alone links get an invisible area of at least 44 px, without changing their drawn size', () => {
+test('touch targets: the header controls and the stand-alone links get an invisible area of at least 44 px, without changing their drawn size', () => {
   const chrome = read('src/app/chrome.css');
   assert.match(chrome, /\.hdr-brand::after \{\s*inset: -0\.65rem -0\.25rem;/);
   assert.match(chrome, /\.hdr-cta\.button::before \{\s*inset: -0\.5rem 0;/);
@@ -150,9 +150,9 @@ test('touch targets (notes/82): the header controls and the stand-alone links ge
 test('the pages that need no chain code do not load it: the explorer links are their own module, and the passkey check loads the Stellar libraries when a button needs them', () => {
   assert.match(read('src/lib/links.ts'), /export const txUrl/);
   for (const file of ['src/components/LiveFeed.tsx', 'src/components/app/Notices.tsx']) assert.ok(!/lib\/client\.ts/.test(read(file)), `${file} must not import lib/client.ts`);
-  const gate = read('src/app/gate/GateClient.tsx');
+  const gate = read('src/app/passkey-check/GateClient.tsx');
   assert.match(gate, /await import\('@astro\/chain\/deployer'\)/);
   assert.match(gate, /await import\('@astro\/chain'\)/);
   assert.ok(!/^import .*from '@astro\/chain'/m.test(gate), 'no static import of the chain package');
-  assert.ok(!/from '\.\.\/w\//.test(read('src/app/gate/GateView.tsx')), 'the gate does not import the wallet page code');
+  assert.ok(!/from '\.\.\/wallet\//.test(read('src/app/passkey-check/GateView.tsx')), 'the gate does not import the wallet page code');
 });

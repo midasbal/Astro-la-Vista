@@ -9,7 +9,7 @@ import { Throwaway, browserEnv, browserSigner, createPasskey, signIn } from '@as
 import { Facts, Notice, Section, Stats, Verdict } from '../../components/app/kit.tsx';
 import { RecentList, useNotify } from '../../components/app/Notices.tsx';
 import { explain } from '../../landing/wallet-errors.ts';
-import { BRIEFS, COIN, CREATE_PASSKEY_LINE, SECTIONS, START, WALLET_PAGE, WHY, amountProblem, guide, standingStats } from '../../landing/wallet-page.ts';
+import { BRIEFS, COIN, CREATE_PASSKEY_LINE, NO_WALLET_WAYS, SECTIONS, START, WALLET_PAGE, WHY, amountProblem, guide, standingStats } from '../../landing/wallet-page.ts';
 import type { Standing, StackKey } from '../../landing/wallet-page.ts';
 import { appConfig } from '../../lib/config.ts';
 import { explorerUrl, makeChain, poolRead, readContext, stack1, stackOf, txUrl, VIEWER } from '../../lib/client.ts';
@@ -50,6 +50,7 @@ export function WalletClient() {
   const [amount, setAmount] = useState('1');
   const [to, setTo] = useState('');
   // the steps of creating a wallet: "not finished" is shown only once a step really failed after the passkey was made
+  const [startFailed, setStartFailed] = useState(false);
   const [creation, creationStep] = useReducer(createFlow as (state: CreateState<PasskeySigner>, event: CreateEvent<PasskeySigner>) => CreateState<PasskeySigner>, createStart);
   // what the Fund button says, next to the button (the notice goes after a few seconds; this stays)
   const [fundLine, setFundLine] = useState<{ text: string; hash?: string; failed?: boolean } | undefined>();
@@ -152,6 +153,7 @@ export function WalletClient() {
     try {
       await step();
     } catch (error) {
+      if (id === 'create' || id === 'sign-in') setStartFailed(true);
       const said = explain(error, known);
       notify({ id, action: name, state: 'failed', text: said.text, next: said.next });
     } finally {
@@ -289,7 +291,7 @@ export function WalletClient() {
       ? undefined
       : { stack: stack as StackKey, xlm: snapshot?.view.balance, held: pool.held, supplied: pool.supplied, rule: pool.rule };
   const now = guide(session === undefined ? undefined : standing);
-  const statusHref = session === undefined ? '#' : `/s/${session.address}?stack=${stack}`;
+  const statusHref = session === undefined ? '#' : `/check/${session.address}?stack=${stack}`;
   const xlmNow = snapshot?.view.balance;
   const payProblem = pool === undefined ? WHY.reading : amountProblem(amount, xlmNow, COIN);
   const anyBusy = busy !== '';
@@ -299,6 +301,9 @@ export function WalletClient() {
       {!allowed && (
         <Notice tone="readonly">
           <p>{WALLET_PAGE.host(window.location.host)}</p>
+          <p>
+            <NoWalletWays />
+          </p>
         </Notice>
       )}
 
@@ -325,6 +330,11 @@ export function WalletClient() {
               ...(creation.step === 'stranded' ? [{ key: 'finish', label: START.finish.label, onClick: () => void retryCreate(), blocked: anyBusy ? WHY.busy : undefined }] : []),
             ]}
           />
+          {(startFailed || !('PublicKeyCredential' in window)) && (
+            <p className="ap-small ap-ways">
+              <NoWalletWays />
+            </p>
+          )}
         </Section>
       )}
 
@@ -456,3 +466,19 @@ function safeLumens(text: string): bigint {
   }
 }
 
+
+/** One line for a visitor who cannot use a passkey here, or whose attempt failed: what needs no wallet. */
+function NoWalletWays() {
+  const { lead, links } = NO_WALLET_WAYS;
+  return (
+    <>
+      {lead}{' '}
+      {links.map((link, i) => (
+        <span key={link.href}>
+          <a href={link.href}>{link.text}</a>
+          {i < links.length - 2 ? ', ' : i === links.length - 2 ? ' and ' : '.'}
+        </span>
+      ))}
+    </>
+  );
+}

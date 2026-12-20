@@ -1,4 +1,4 @@
-// The wallet status page's pure parts (/s/<address>): which stack to show, the one sentence that answers "is this wallet protected right now", what each state means and what to do
+// The wallet status page's pure parts (/check/<address>): which stack to show, the one sentence that answers "is this wallet protected right now", what each state means and what to do
 // next, and the alarm rows. Nothing here touches the page or the network; the numbers come from the policy, the pool and the backstop (readPoolStatus) and are only worded here.
 // Every sentence says what a state means and what the visitor can do about it; none shows an error code.
 import { ALARMS, ALARM_2_NOTE, ALARM_3_NOTE, ALARM_6_NOTE, unservedRunText } from '@astro/chain';
@@ -160,14 +160,14 @@ export function verdictLine(verdict: { code: number; text: string }): { tone: To
 export const STATUS_PAGE = {
   label: 'Check a wallet',
   headingParts: { before: 'Check a ', mark: 'wallet', after: '.', text: 'Check a wallet.' },
-  lead: 'Paste a wallet address to see, from the chain, whether its exit rule is armed, whether an alarm is on, and what would happen if one went on. Test network only. Nothing here is signed.',
+  lead: 'Paste a wallet address to see, from the chain, whether its exit rule is armed, whether an exit alarm is on, and what would happen if one went on. Test network only. Nothing here is signed.',
   lookup: {
     label: 'Wallet address',
     hint: 'It starts with C and is 56 characters long.',
     button: 'Check this wallet',
     invalid: 'That is not a wallet address. A wallet address starts with C and is 56 characters long. Check that you copied all of it, with no spaces.',
     empty: 'Paste an address first. A wallet address starts with C and is 56 characters long.',
-    example: 'No address at hand? Try wallet W from the recorded rescue',
+    example: 'No address at hand? Try Armed wallet A from the recorded rescue',
   },
   what: {
     label: 'What this reads',
@@ -184,8 +184,8 @@ export const STATUS_PAGE = {
   invalidHeading: { before: 'Not a ', mark: 'wallet', after: ' address.', text: 'Not a wallet address.' },
   invalidNext: 'Check the address and try again.',
   reading: (names: readonly string[]): string => `Reading this wallet on ${names.join(' and ')} from the chain.`,
-  readFailed: 'The chain could not be read just now, so nothing is known about this wallet from this page. Nothing was changed. Press Refresh to try again.',
-  partFailed: (name: string): string => `${name} could not be read just now, so this answer may leave something out. Press Refresh to read it again.`,
+  readFailed: 'The chain could not be read just now, so nothing is known about this wallet from this page. Nothing was changed. Wait a minute, then press Refresh to try again.',
+  partFailed: (name: string): string => `${name} could not be read just now, so this answer may leave something out. Wait a minute, then press Refresh to read it again.`,
   alsoOn: (name: string): string => `This wallet is also armed or holds money on ${name}.`,
   noneOn: 'This wallet is not armed and holds no money on any pool this site serves.',
   rule: { id: 'rule', label: 'The exit rule', title: 'The rule on this wallet', lead: 'An exit rule is a rule on the wallet that lets anyone send its supply from a pool back into the wallet while an alarm is on, and nowhere else.' },
@@ -194,7 +194,7 @@ export const STATUS_PAGE = {
   prices: { title: 'Prices the rule watches', text: "These are the pool's reserves that count as collateral, plus the one supplied. A move in any of them can set an alarm off." },
   stranger: { id: 'stranger', label: 'The stranger check', title: 'Could a stranger exit it now?', lead: 'If an alarm is on, anyone may send the exit. This asks the network whether it would accept one today. Nothing is sent.' },
   practice: { id: 'practice', label: 'Practice', title: 'Trip an alarm yourself', lead: "These buttons are sent by a practice account of this site, not by your wallet. They move the practice price so that an alarm can go on and you can watch the exit." },
-  closing: { label: 'Where next', links: [{ text: 'See the live board', href: '/live' }, { text: 'Watch the recorded rescue', href: '/replay' }, { text: 'Enter the app (for the owner)', href: '/w' }] },
+  closing: { label: 'Where next', links: [{ text: 'See the live board', href: '/live' }, { text: 'Watch the recorded rescue', href: '/rescue' }, { text: 'Enter the app (for the owner)', href: '/wallet' }] },
 } as const;
 
 /** The wallet's state in plain words, for the facts (never the internal name). */

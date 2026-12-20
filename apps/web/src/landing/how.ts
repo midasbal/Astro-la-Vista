@@ -19,7 +19,7 @@ export interface How {
   readonly primary: { readonly text: string; readonly href: string };
 }
 
-/** The app's own names that the words use: buttons and headings of /w, and the name of the status page's address. A test finds each in the app. */
+/** The app's own names that the words use: buttons and headings of /wallet, and the name of the status page's address. A test finds each in the app. */
 export const APP_NAMES = ['Create a wallet', 'Send 100 test XLM', 'Supply and arm', 'Try an alarm', 'Stack 1', 'Stack 2', 'Move the practice price', 'Pull the cover', 'Put the price back', 'Put the cover back'] as const;
 
 export const HOW: How = {
@@ -48,5 +48,5 @@ export const HOW: How = {
       text: "In our practice runs the bot has sent the exit within a few ledgers of the alarm, and anyone can send it. Your money returns to your wallet, and only there. Watch it on your wallet's status page, then tap Put the price back, or Put the cover back on Stack 2, so the pool is quiet for the next visitor.",
     },
   ],
-  primary: { text: 'Try it yourself', href: '/w' },
+  primary: { text: 'Try it yourself', href: '/wallet' },
 };

@@ -1,17 +1,17 @@
-// What the wallet page (/w) and the status page (/s) do, held at the source level (the pages need the chain, which no test reaches): one snapshot, the
+// What the wallet page (/wallet) and the status page (/check) do, held at the source level (the pages need the chain, which no test reaches): one snapshot, the
 // holdings read again after funding, no stale line or answer, the Done line of Disarm, the empty boxes, and the words that follow the state.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const read = (path: string): string => readFileSync(new URL(`../../apps/web/src/${path}`, import.meta.url), 'utf8');
-const wallet = read('app/w/WalletClient.tsx');
-const pool = read('app/w/PoolPanel.tsx');
-const statusClient = read('app/s/[address]/StatusClient.tsx');
-const status = statusClient + read('app/s/[address]/StatusView.tsx');
-const ask = read('app/s/[address]/StrangerAsk.tsx');
-const practice = read('app/w/PracticePanel.tsx');
-const cover = read('app/w/CoverPanel.tsx');
+const wallet = read('app/wallet/WalletClient.tsx');
+const pool = read('app/wallet/PoolPanel.tsx');
+const statusClient = read('app/check/[address]/StatusClient.tsx');
+const status = statusClient + read('app/check/[address]/StatusView.tsx');
+const ask = read('app/check/[address]/StrangerAsk.tsx');
+const practice = read('app/wallet/PracticePanel.tsx');
+const cover = read('app/wallet/CoverPanel.tsx');
 
 test('one snapshot: the wallet block, its rules and the pool of the chosen stack are read together, at one ledger, and the page says which', () => {
   assert.match(wallet, /readSnapshot\(chain\(\), async \(c\) => \{\s*const \[view, rule, pool\] = await Promise\.all\(/);
@@ -27,7 +27,7 @@ test('one snapshot: the wallet block, its rules and the pool of the chosen stack
 test('after any action the page reads until the result shows, and after sign-in it reads from the newest ledger it can know', () => {
   assert.match(wallet, /await chain\(\)\.latestLedger\(\)\.then\(noteLedger/);
   assert.match(wallet, /noteLedger\(result\.ledger\)/);
-  assert.match(read('app/w/useAction.ts'), /noteLedger\(done\.ledger\)/);
+  assert.match(read('app/wallet/useAction.ts'), /noteLedger\(done\.ledger\)/);
   for (const action of ['arm', 'rearm', 'disarm', 'out', 'more', 'moreRearm']) assert.match(pool, new RegExp(`const ${action} = useAction\\(\\s*async \\(hash\\) => \\{[\\s\\S]*?await load\\(`));
 });
 
@@ -35,7 +35,7 @@ test('funds that arrive (the test lumens, practice funds) and a changed stack re
   assert.match(wallet, /const fundsCame = useCallback/);
   assert.match(wallet, /onFunded=\{\(\) => void fundsCame\(\)\}/);
   assert.match(wallet, /\[stack, sessionAddress, refresh\]/);
-  const parts = read('app/w/practice-parts.tsx');
+  const parts = read('app/wallet/practice-parts.tsx');
   assert.match(parts, /useCallback\(\(ok: boolean\) => ok && after\(\), \[after\]\)/);
   assert.match(practice, /<PracticeFunds address=\{address\} stack="stack1" after=\{\(\) => onFunded\?\.\(\)\}/);
   assert.match(cover, /<PracticeFunds address=\{address\} stack="stack2" after=\{\(\) => onFunded\?\.\(\)\}/);
@@ -52,7 +52,7 @@ test('Disarm ends with a Done line and its transaction, kept where the page goes
   // the result line of the last action stands at the top of the section the page goes on in (the card that did it may be gone: Supply and arm becomes the exit rule)
   assert.match(pool, /\{result\(\['arm', 'rearm', 'more', 'moreRearm'\]\)\}/);
   assert.match(pool, /\{result\(\['withdraw', 'exit', 'disarm'\]\)\}/);
-  assert.match(read('app/w/parts.tsx'), /Transaction \{state\.hash\.slice\(0, 8\)\}/);
+  assert.match(read('app/wallet/parts.tsx'), /Transaction \{state\.hash\.slice\(0, 8\)\}/);
 });
 
 test('an emptied pool says so in one sentence in every box, and a trace of dust is not shown as a position', () => {

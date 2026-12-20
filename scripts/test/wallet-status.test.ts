@@ -1,4 +1,4 @@
-// Round 7.1: the status page (/s and /s/<address>): which stack is shown, the sentence that answers "is this wallet protected", what each state says and what to do next, the alarm rows,
+// The status page (/check and /check/<address>): which stack is shown, the sentence that answers "is this wallet protected", what each state says and what to do next, the alarm rows,
 // the plain words (no code, no dash, no claim that the bot runs), and the page's checks in check-site.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -42,11 +42,11 @@ test('a stack named in the link (?stack=) is kept, and the other one is offered 
   assert.equal(namedStack(['stack1', 'stack2']), 'stack1');
   assert.equal(namedStack('stack3'), undefined);
   assert.equal(namedStack(undefined), undefined);
-  assert.match(read('app/s/[address]/page.tsx'), /namedStack\(stack\)/);
-  assert.match(read('app/s/[address]/StatusClient.tsx'), /pickStack\(reads, EXIT_DUST, manual \?\? named\)/);
-  assert.match(read('app/s/[address]/StatusClient.tsx'), /window\.history\.replaceState\(null, '', `\?stack=\$\{id\}`\)/, 'choosing a stack keeps the link meaning what it shows');
+  assert.match(read('app/check/[address]/page.tsx'), /namedStack\(stack\)/);
+  assert.match(read('app/check/[address]/StatusClient.tsx'), /pickStack\(reads, EXIT_DUST, manual \?\? named\)/);
+  assert.match(read('app/check/[address]/StatusClient.tsx'), /window\.history\.replaceState\(null, '', `\?stack=\$\{id\}`\)/, 'choosing a stack keeps the link meaning what it shows');
   // the landing's third check still links with a stack
-  assert.match(read('landing/verify.ts'), /\/s\/\$\{wallet\.address\}\?stack=\$\{stack\}/);
+  assert.match(read('landing/verify.ts'), /\/check\/\$\{wallet\.address\}\?stack=\$\{stack\}/);
 });
 
 test('every state says what it means and what to do next, in the tone it has', () => {
@@ -106,7 +106,7 @@ test("the policy's verdict is said as a sentence, never as a number", () => {
   assert.match(verdictLine({ code: 0, text: 'x' }).text, /would let an exit through now/);
   assert.match(verdictLine({ code: 1, text: 'The alarm is quiet, so nobody may exit the position yet.' }).text, /would refuse an exit now: The alarm is quiet/);
   assert.ok(!/\d/.test(verdictLine({ code: 1, text: 'The alarm is quiet.' }).text));
-  assert.ok(!/answer \$\{|\(answer /.test(read('app/s/[address]/StatusView.tsx')));
+  assert.ok(!/answer \$\{|\(answer /.test(read('app/check/[address]/StatusView.tsx')));
 });
 
 test('the words of the lookup and the page: the label, the hint, the plain problems with their next step, no dash', () => {
@@ -115,16 +115,16 @@ test('the words of the lookup and the page: the label, the hint, the plain probl
   assert.match(w.hint, /starts with C and is 56 characters long/);
   assert.match(w.invalid, /That is not a wallet address\. .*Check that you copied all of it/);
   assert.match(w.empty, /Paste an address first/);
-  assert.match(STATUS_PAGE.readFailed, /Press Refresh to try again/);
-  assert.match(STATUS_PAGE.partFailed('Stack 2'), /Stack 2 could not be read just now.*Press Refresh/);
+  assert.match(STATUS_PAGE.readFailed, /Wait a minute, then press Refresh to try again/);
+  assert.match(STATUS_PAGE.partFailed('Stack 2'), /Stack 2 could not be read just now.*press Refresh/);
   assert.equal(STATUS_PAGE.reading(['Stack 1', 'Stack 2']), 'Reading this wallet on Stack 1 and Stack 2 from the chain.');
   assert.equal(STATUS_PAGE.headingParts.before + STATUS_PAGE.headingParts.mark + STATUS_PAGE.headingParts.after, STATUS_PAGE.headingParts.text);
   assert.equal(STATUS_PAGE.statusHeadingParts.before + STATUS_PAGE.statusHeadingParts.mark + STATUS_PAGE.statusHeadingParts.after, STATUS_PAGE.statusHeadingParts.text);
   for (const text of [STATUS_PAGE.lead, STATUS_PAGE.statusLead, ...STATUS_PAGE.what.items, STATUS_PAGE.rule.lead, STATUS_PAGE.alarms.lead, STATUS_PAGE.money.lead, STATUS_PAGE.stranger.lead, STATUS_PAGE.practice.lead, ...Object.values(STATE_WORDS)]) assert.ok(!/[\u2013\u2014]/.test(text), `a dash in "${text}"`);
   assert.deepEqual(Object.keys(STATE_WORDS).sort(), ['alarm', 'armed', 'created', 'funded', 'no-wallet', 'supplied']);
-  assert.deepEqual(STATUS_PAGE.closing.links.map((l) => l.href), ['/live', '/replay', '/w']);
-  const lookup = read('app/s/StatusLookup.tsx');
-  assert.match(lookup, /window\.location\.assign\(`\/s\/\$\{address\}`\)/);
+  assert.deepEqual(STATUS_PAGE.closing.links.map((l) => l.href), ['/live', '/rescue', '/wallet']);
+  const lookup = read('app/check/StatusLookup.tsx');
+  assert.match(lookup, /window\.location\.assign\(`\/check\/\$\{address\}`\)/);
   assert.match(lookup, /const CONTRACT = \/\^C\[A-Z2-7\]\{55\}\$\//);
   assert.match(lookup, /<label className="ap-field-label" htmlFor="wallet-address">/);
   assert.match(lookup, /aria-invalid=\{problem !== ''\}/);
@@ -132,8 +132,8 @@ test('the words of the lookup and the page: the label, the hint, the plain probl
 });
 
 test('the status page keeps what the old one did: the last good reading stays under a failed read, the practice controls and the stranger check, the explorer link', () => {
-  const client = read('app/s/[address]/StatusClient.tsx');
-  const view = read('app/s/[address]/StatusView.tsx');
+  const client = read('app/check/[address]/StatusClient.tsx');
+  const view = read('app/check/[address]/StatusView.tsx');
   assert.match(client, /the last good reading of a stack that now failed stays on screen/);
   assert.match(view, /The reading above is the last good one\./);
   assert.match(client, /<StrangerAsk address=\{address\} stack=\{status\.stack\} status=\{status\} \/>/);
@@ -155,7 +155,7 @@ const heading = (before: string, word: string, after: string) => `<header class=
 
 test('check-site: the lookup page is accepted as served and each missing piece is named', () => {
   const ok = body(
-    `${heading('Check a ', 'wallet', '.')}<form class="ap-lookup"><label class="ap-field-label" for="wallet-address">Wallet address</label><input id="wallet-address" class="ap-input" name="address"/><button>${STATUS_PAGE.lookup.button}</button><p class="ap-hint">${STATUS_PAGE.lookup.hint} Try <a href="/s/${ADDRESS}?stack=stack2">x</a>.</p></form>` +
+    `${heading('Check a ', 'wallet', '.')}<form class="ap-lookup"><label class="ap-field-label" for="wallet-address">Wallet address</label><input id="wallet-address" class="ap-input" name="address"/><button>${STATUS_PAGE.lookup.button}</button><p class="ap-hint">${STATUS_PAGE.lookup.hint} Try <a href="/check/${ADDRESS}?stack=stack2">x</a>.</p></form>` +
       `<ul>${STATUS_PAGE.what.items.map((i) => `<li>${i}</li>`).join('')}</ul>`,
   );
   assert.deepEqual(lookupPageProblems(ok), []);
@@ -175,7 +175,7 @@ test('check-site: the status page is accepted in its waiting state; a number bef
   assert.deepEqual(statusPageProblems(ok, ADDRESS), []);
   assert.match(statusPageProblems(ok.replace(`<code class="ap-addr-full">${ADDRESS}</code>`, ''), ADDRESS).join(), /whole address/);
   assert.match(statusPageProblems(ok.replace(STAT_WAIT, '12.00'), ADDRESS).join(), /no number before a read/);
-  assert.match(statusPageProblems(ok.replace('href="/live"', 'href="/gate"'), ADDRESS).join(), /closing links/);
+  assert.match(statusPageProblems(ok.replace('href="/live"', 'href="/passkey-check"'), ADDRESS).join(), /closing links/);
   assert.match(statusPageProblems(ok.replace('Reading this wallet', 'Protected: this wallet'), ADDRESS).join(), /waiting state/);
 });
 

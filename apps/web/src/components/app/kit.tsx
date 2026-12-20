@@ -5,7 +5,7 @@ import { Marked } from '../Trust.tsx';
 
 /**
  * The shared parts of the app pages (every page except the landing): the opening, the section, the state mark, the notice, the facts list and the entry. They carry no
- * data and no script, so a page can use them from the server or from the browser. The rules for using them are written in notes/78 and pinned by scripts/test/appkit.test.ts; the
+ * data and no script, so a page can use them from the server or from the browser. The rules for using them are pinned by scripts/test/appkit.test.ts; the
  * styles are in app/app.css and use only the site's tokens.
  */
 export type { Tone, StatView } from '../../landing/app-types.ts';
@@ -16,7 +16,7 @@ export function Mark({ tone }: { tone: Tone }) {
 }
 
 /** The page's opening: the small label with its crimson square, the heading in the display face with at most one key word on the block, a plain lead and, if needed, small print. */
-export function Opening({ label, heading, lead, small }: { label: string; heading: MarkedHeading; lead: string; small?: string }) {
+export function Opening({ label, heading, lead, small, extra }: { label: string; heading: MarkedHeading; lead: string; small?: string; extra?: ReactNode }) {
   return (
     <header className="ap-open">
       <p className="ap-label">{label}</p>
@@ -25,6 +25,7 @@ export function Opening({ label, heading, lead, small }: { label: string; headin
       </h1>
       <p className="ap-lead">{lead}</p>
       {small !== undefined && <p className="ap-small">{small}</p>}
+      {extra}
     </header>
   );
 }

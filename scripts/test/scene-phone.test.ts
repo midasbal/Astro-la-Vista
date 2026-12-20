@@ -1,4 +1,4 @@
-// Round 7.1b: the landing's scenes on real phones and the tap on the hero's button (notes/80). What a test without a browser can pin: the numbers the fit rule is made of, the style
+// The landing's scenes on real phones and the tap on the hero's button. What a test without a browser can pin: the numbers the fit rule is made of, the style
 // rules that keep every layer of the pinned stage from taking a tap, the short-screen hero, the picture's floor, and that no listener on the site cancels a touch. The browser side
 // (the scenes ON at each review size, the topmost element at every primary button) is tools/review/scenes-guard.mjs, outside the repository like the rest of the review tooling.
 import assert from 'node:assert/strict';
@@ -6,7 +6,6 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fitReason, fitRows, smallestStage } from '../../apps/web/src/landing/scene-logic.ts';
-import { fitLines } from '../../apps/web/src/landing/scene-debug.ts';
 
 const SRC = new URL('../../apps/web/src/', import.meta.url).pathname;
 const read = (path: string): string => readFileSync(join(SRC, path), 'utf8');
@@ -36,11 +35,10 @@ test('the fit rows: the hero, the second section and the story (with its room) a
   // the rows and the rule the scene uses agree
   assert.equal(fitReason(541, 640, 640), undefined);
   assert.notEqual(fitReason(541, 641.5, 640), undefined);
-  const lines = fitLines({ visibleHeight: 640, stageHeight: 640, fit: rows });
-  assert.deepEqual(lines, ['visible height 640 (the stage is the small viewport, 640)', 'fit hero: needs 541 of 640 ok', 'fit recorded rescue: needs 616 of 640 ok', 'the scenes fit a stage of 616 or more']);
+  assert.deepEqual(rows.map((r) => [r.need, r.ok]), [[541, true], [616, true]]);
 });
 
-test('measured at Round 7.1b (Chromium, notes/80): every upright phone from 640 tall holds the hero and the story; the numbers behind it are pinned in the style sheet', () => {
+test('measured in Chromium: every upright phone from 640 tall holds the hero and the story; the numbers behind it are pinned in the style sheet', () => {
   // the story's picture starts at a floor the script grows to the room left, so the composition is 592 tall at 360 wide and needs a 616 stage
   assert.match(code, /grid-template-rows: auto var\(--visual-h, clamp\(11rem, 25svh, 21rem\)\) auto var\(--text-h\) auto;/);
   assert.match(read('landing/story-scene.ts'), /if \(!\(w >= 240 && h >= 170\)\)/, 'the picture may not be smaller than 240 by 170');
@@ -80,7 +78,7 @@ test('no listener cancels a touch: every touch listener is passive, no pointer o
   const NAMED: Record<string, string> = {
     'site/header-scene.ts': 'keydown only: Escape closes the menu and Tab is kept inside it while it is open',
     'landing/faq-scene.ts': 'click on a question summary: the item opens and closes by script so that it can animate; no link is inside a summary',
-    'app/s/StatusLookup.tsx': 'submit of the lookup form: the page goes to /s/<address> itself',
+    'app/check/StatusLookup.tsx': 'submit of the lookup form: the page goes to /check/<address> itself',
   };
   const found: string[] = [];
   for (const file of files('')) {
@@ -112,6 +110,6 @@ test('the magnetic buttons lean only toward a fine pointer that can hover, never
   assert.ok(!/preventDefault|touchstart|pointerdown/.test(magnetic));
   // the hero's button is a plain link: nothing wraps it that intercepts a click
   const landing = read('components/Landing.tsx');
-  assert.match(landing, /<a className="button primary" href="\/w" data-magnetic="">/);
+  assert.match(landing, /<a className="button primary" href="\/wallet" data-magnetic="">/);
   assert.ok(!/onClick|onPointer|onTouch/.test(landing));
 });

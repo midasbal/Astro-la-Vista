@@ -4,13 +4,14 @@
 // needs, there is no section: it shows a recorded wallet or nothing, never a made-up one.
 import { ledgersText } from '@astro/chain';
 import type { PublicReplay } from '@astro/chain/replay';
+import { walletName } from '../lib/wallet-names.ts';
 import { amountText, lentSymbol, SECONDS_PER_LEDGER } from './story.ts';
 
 /** The name of the level the recorded armed wallets were armed with: level 0 of the wallet package's LEVELS (a test reads the replay script and the package to keep it true). */
 export const ARMED_LEVEL_NAME = 'Standard';
 
 /** Where a visitor can look at any wallet's own status. */
-export const CHECK_HREF = '/s';
+export const CHECK_HREF = '/check';
 
 /** The four parts of the card, top to bottom. A note points at one of them. */
 export type PartId = 'wallet' | 'supplied' | 'rule' | 'alarm';
@@ -132,7 +133,7 @@ export function buildTrust(replay: PublicReplay): Trust | undefined {
     figures.push(text);
     return text;
   };
-  const name = wallet.wallet.toUpperCase();
+  const name = walletName(wallet.wallet);
   f(name);
   const amount = f(amountText(wallet.supplied));
   const ledgers = ledgersText(delta);
@@ -154,7 +155,7 @@ export function buildTrust(replay: PublicReplay): Trust | undefined {
       level: ARMED_LEVEL_NAME,
       alarmLabel: TRUST_WORDS.alarmLabel,
       alarm: TRUST_WORDS.alarm,
-      caption: `Wallet ${name} ${TRUST_WORDS.captionTail}`,
+      caption: `${name} ${TRUST_WORDS.captionTail}`,
     },
     notes: [
       { id: 'passkey', ...TRUST_WORDS.passkey },

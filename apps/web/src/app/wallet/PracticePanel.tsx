@@ -77,7 +77,7 @@ function PricePanel({ address, stack, alarm, onWatch, onFunded, wallet, where = 
       if (address !== undefined && policy !== undefined && found.lastJumpLedger !== undefined) setExits(await readExits(chain, policy, address, found.lastJumpLedger).catch(() => []));
       if (found.moved) watch.current?.();
     } catch {
-      setProblem('The practice state could not be read just now. It is not known, not assumed. It is read again every few seconds.');
+      setProblem('The practice state could not be read just now. It is not known, not assumed. Wait a minute and try again; it is also read again every few seconds.');
     }
   }, [controls, address]);
 

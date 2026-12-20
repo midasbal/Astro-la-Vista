@@ -29,8 +29,8 @@ test('the words: a short heading with one key word, one sentence, no dash, no fi
     assert.ok(!/audit/i.test(w), `a claim of review in "${w}"`);
   }
   assert.equal((CLOSING.sentence.match(/[.!?]/g) ?? []).length, 1, 'one sentence');
-  assert.equal(CLOSING.primary.href, '/w');
-  assert.notEqual(CLOSING.quiet.href, '/replay', 'the hero already links to the replay');
+  assert.equal(CLOSING.primary.href, '/wallet');
+  assert.notEqual(CLOSING.quiet.href, '/rescue', 'the hero already links to the replay');
 });
 
 test('the orbit: a pure function of progress and drift, reversible, one crimson square, none inside the content', () => {

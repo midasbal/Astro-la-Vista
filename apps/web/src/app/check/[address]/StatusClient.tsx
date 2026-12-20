@@ -10,7 +10,7 @@ import { makeChain, poolRead, stackIds } from '../../../lib/client.ts';
 import { readLastExitWithTx } from '../../../lib/last-exit.ts';
 import type { LastExit } from '../../../lib/last-exit.ts';
 import { NoticeProvider } from '../../../components/app/Notices.tsx';
-import { PracticePanel } from '../../w/PracticePanel.tsx';
+import { PracticePanel } from '../../wallet/PracticePanel.tsx';
 import { StatusView } from './StatusView.tsx';
 import type { ReadProblem, RecordedWallet } from './StatusView.tsx';
 import { StrangerAsk } from './StrangerAsk.tsx';

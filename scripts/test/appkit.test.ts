@@ -1,4 +1,4 @@
-// Round 7.0: the app pages' design system (the kit, its stylesheet, the pure parts of the live page) and the seam above the footer. The rules are written in notes/78.
+// The app pages' design system (the kit, its stylesheet, the pure parts of the live page) and the seam above the footer. The rules are the tests below.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -124,7 +124,7 @@ test('the summary: waiting and failing say so and show no number; calm says calm
   assert.equal(calm.verdict.state, 'quiet');
   assert.equal(calm.verdict.text, 'No alarm is on.');
   assert.deepEqual(calm.stats.map((s) => s.id), ['ledger', 'look', 'pools', 'alarms']);
-  assert.equal(calm.stats[0]?.value, '6,340,200');
+  assert.equal(calm.stats[0]?.value, '6340200');
   assert.equal(calm.stats[1]?.value, '7');
   assert.equal(calm.stats[1]?.unit, 'ledgers ago');
   assert.equal(calm.stats[2]?.value, '2');
@@ -158,7 +158,7 @@ test('addresses and exits: a long value is shortened in the number face and keep
   assert.equal(shortAddress('CC2ZYMCQWXPKGU7NAXWMHY7VHPOUMM7QC6F7FYTKDDLNA4DIJFIO6ZGI'), 'CC2ZYMCQ\u2026IO6ZGI');
   assert.equal(shortAddress('GABC'), 'GABC');
   const r = exitRecord({ stack: 'stack2', wallet: 'CC2ZYMCQWXPKGU7NAXWMHY7VHPOUMM7QC6F7FYTKDDLNA4DIJFIO6ZGI', label: 'Wallet W', ledger: 6_339_000, alarm: 2, by: 'bot', tx: 'ab', text: 'Exit.' });
-  assert.deepEqual([r.stack, r.alarm, r.ledger, r.who, r.by, r.tx], ['Stack 2', 'Alarm 2', '6,339,000', 'Wallet W', 'The bot', 'ab']);
+  assert.deepEqual([r.stack, r.alarm, r.ledger, r.who, r.by, r.tx], ['Stack 2', 'Alarm 2', '6339000', 'Wallet W', 'The bot', 'ab']);
   assert.equal(r.address.length, 56);
   assert.equal(exitRecord({ stack: 'stack1', wallet: 'G', ledger: 1, alarm: 3, by: 'other', text: 't' }).who, 'A wallet');
   assert.equal(exitRecord({ stack: 'stack1', wallet: 'G', ledger: 1, alarm: 3, by: 'unknown', text: 't' }).by, 'Not read');
@@ -200,7 +200,7 @@ test('the seam: fixed squares, thicker toward the footer, a whole last row, an o
   assert.ok(!/animation|transition/.test(declarationsOf(chrome, '.seam').join('') + declarationsOf(chrome, '.seam-svg').join('') + declarationsOf(chrome, '.seam-sq').join('')), 'nothing moves');
 });
 
-test('round 7.1 kit parts: Verdict, Stats figure classes and Bullets are in the kit with the classes the css styles; the new css uses tokens only and guards the phone', () => {
+test('kit parts: Verdict, Stats figure classes and Bullets are in the kit with the classes the css styles; the new css uses tokens only and guards the phone', () => {
   const kit = read('apps/web/src/components/app/kit.tsx');
   assert.match(kit, /export function Verdict/);
   assert.match(kit, /ap-verdict-tight/);

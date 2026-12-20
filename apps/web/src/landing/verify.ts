@@ -2,6 +2,7 @@
 // hash or an address is taken from the committed replay record (and the stack from the deployment's own configuration), never typed: when the record lacks
 // what a check needs, there is no band, not a band with a made-up hash. The words below hold no digit.
 import type { PublicReplay } from '@astro/chain/replay';
+import { walletName } from '../lib/wallet-names.ts';
 
 /** The explorer for a transaction on the test network: stellar.expert, a public explorer with a documented address form (the same the app's own pages use). */
 export const explorerTxUrl = (hash: string): string => `https://stellar.expert/explorer/testnet/tx/${hash}`;
@@ -10,10 +11,10 @@ export const VERIFY_WORDS = {
   label: 'Verify',
   heading: 'Check it yourself.',
   intro: 'Three checks of the recorded rescue. None of them needs us.',
-  explorer: { title: 'Read the exit', line: 'The bot\'s exit for wallet {W} on a public explorer: the call, the amount and who paid.', link: 'Open on stellar.expert' },
-  verify: { title: 'Check the record', line: 'Your browser reads each exit from Horizon, the network\'s public history, and ticks success, ledger and sender.', link: 'Run the check', href: '/replay#verify' },
-  status: { title: 'See the wallet now', line: 'Reads wallet {W} from the chain just now: its exit rule, its alarm and what it holds in the pool.', left: 'Reads wallet {W} from the chain just now. Nothing is left in the pool: the money is back in the wallet.', alarm: ' If its alarm shows on, that is the pool now, not the rescue.', link: 'Open the status page' },
-  note: 'The test network is sometimes reset, and an explorer then loses its history. The record on /replay stays.',
+  explorer: { title: 'Read the exit', line: 'The bot\'s exit for {W} on a public explorer: the call, the amount and who paid.', link: 'Open on stellar.expert' },
+  verify: { title: 'Check the record', line: 'Your browser reads each exit from Horizon, the network\'s public history, and ticks success, ledger and sender.', link: 'Run the check', href: '/rescue#verify' },
+  status: { title: 'See the wallet now', line: 'Reads {W} from the chain just now: its exit rule, its alarm and what it holds in the pool.', left: 'Reads {W} from the chain just now. Nothing is left in the pool: the money is back in the wallet.', alarm: ' If its alarm shows on, that is the pool now, not the rescue.', link: 'Open the status page' },
+  note: 'The test network is sometimes reset, and an explorer then loses its history. The record on /rescue stays.',
 } as const;
 
 export interface VerifyCheck {
@@ -52,7 +53,7 @@ export function buildVerify(replay: PublicReplay, stacks: readonly { id: string;
   const wallet = replay.wallets.find((w) => w.wallet.toLowerCase() === exit.wallet.toLowerCase() && w.role === 'armed');
   const stack = stackOfRun(replay, stacks);
   if (wallet === undefined || wallet.address === undefined || !CONTRACT.test(wallet.address) || stack === undefined) return undefined;
-  const name = wallet.wallet.toUpperCase();
+  const name = walletName(wallet.wallet);
   // said only when the record says it: the wallet put its supply out of the pool and holds what came back (the pool is untouched by the site, so it stays true)
   const nothingLeft = /^\d+$/.test(wallet.stillInPool) && BigInt(wallet.stillInPool) === 0n && /^\d+$/.test(wallet.returned) && BigInt(wallet.returned) > 0n;
   const w = VERIFY_WORDS;
@@ -64,7 +65,7 @@ export function buildVerify(replay: PublicReplay, stacks: readonly { id: string;
     checks: [
       { id: 'explorer', title: w.explorer.title, line: fill(w.explorer.line), link: { text: w.explorer.link, href: explorerTxUrl(exit.tx), external: true }, code: { full: exit.tx, short: shorten(exit.tx), label: `Transaction ${exit.tx}` } },
       { id: 'verify', title: w.verify.title, line: w.verify.line, link: { text: w.verify.link, href: w.verify.href, external: false } },
-      { id: 'status', title: w.status.title, line: fill(nothingLeft ? w.status.left : w.status.line) + w.status.alarm, link: { text: w.status.link, href: `/s/${wallet.address}?stack=${stack}`, external: false }, code: { full: wallet.address, short: shorten(wallet.address), label: `Wallet ${wallet.address}` } },
+      { id: 'status', title: w.status.title, line: fill(nothingLeft ? w.status.left : w.status.line) + w.status.alarm, link: { text: w.status.link, href: `/check/${wallet.address}?stack=${stack}`, external: false }, code: { full: wallet.address, short: shorten(wallet.address), label: `Wallet ${wallet.address}` } },
     ],
     note: w.note,
   };

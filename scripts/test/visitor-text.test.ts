@@ -24,7 +24,7 @@ const FORBIDDEN: [RegExp, string][] = [
   [/npm run /, 'a command of the repository'],
 ];
 
-// the one public command on a page: the replay page's verification block tells a reader how to run the same check from a copy of the public repository (notes/54)
+// the one public command on a page: the replay page's verification block tells a reader how to run the same check from a copy of the public repository
 const ALLOWED = new Set(['packages/chain/src/replay-check.ts']);
 // words for the services and for the 15 minute check, never shown on a page: the follower's log line when its trader needs a top-up, and check-live's reasons
 const SERVICE_ONLY = new Set(['packages/chain/src/follower.ts', 'packages/chain/src/flowcost.ts']);
@@ -43,7 +43,7 @@ test('no page, and no wording module a page uses, shows an internal command, a s
 });
 
 test('the Stack 2 funding sentence of the wallet page is gone, and funds are offered by the button that works', () => {
-  const pool = readFileSync(join(root, 'apps/web/src/app/w/PoolPanel.tsx'), 'utf8');
+  const pool = readFileSync(join(root, 'apps/web/src/app/wallet/PoolPanel.tsx'), 'utf8');
   assert.ok(!/cannot be funded from this page/.test(pool));
   assert.match(pool, /Get practice funds/);
 });

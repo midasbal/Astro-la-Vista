@@ -1,7 +1,8 @@
 // The live page's pure parts: what the page says first (is anything wrong right now) from what the board and the health lines returned, and how an exit is shown as a record.
 // Nothing here touches the page or the network. Every sentence about a recorded look comes from the landing's own readers (botFact, lookLine), so the words are the ones already used.
 import type { BoardExit, BoardReport, HealthReport } from '@astro/chain';
-import { LIVE, botFact, ledgerText } from './live.ts';
+import { plainLabel } from '../lib/wallet-names.ts';
+import { LIVE, botFact, ledgerId, ledgerText } from './live.ts';
 import type { FactState } from './live.ts';
 
 export type Board = BoardReport & { readAt?: string };
@@ -32,8 +33,8 @@ export interface Summary {
 
 export const SUMMARY_WORDS = {
   waiting: 'Reading the chain.',
-  failed: 'The board could not be read, so nothing here says whether anything is wrong. It may read on the next refresh.',
-  labels: { ledger: 'Latest ledger', look: 'Last recorded look', pools: 'Pools read', alarms: 'Alarms on' },
+  failed: 'The board could not be read, so nothing here says whether anything is wrong. Wait a minute and try again; it reads again on its own.',
+  labels: { ledger: 'Latest ledger', look: 'Last recorded look', pools: 'Pools read', alarms: 'Exit alarms on' },
 } as const;
 
 const live = (r: Board): Condition[] => r.stacks.flatMap((s) => s.conditions).filter((c) => c.state !== 'na');
@@ -78,7 +79,7 @@ export function summarise(read: BoardRead): Summary {
   return {
     verdict: { state: verdictState, text: parts.join(' ') },
     stats: [
-      { id: 'ledger', label: label.ledger, value: read.ledger === undefined ? 'Not read' : ledgerText(read.ledger), state: read.ledger === undefined ? 'unread' : 'quiet', text: read.ledger === undefined ? LIVE.neverRead : 'The newest ledger the board read.' },
+      { id: 'ledger', label: label.ledger, value: read.ledger === undefined ? 'Not read' : ledgerId(read.ledger), state: read.ledger === undefined ? 'unread' : 'quiet', text: read.ledger === undefined ? LIVE.neverRead : 'The newest ledger the board read.' },
       { id: 'look', label: label.look, ...lookValue(read.bot), state: look.state, text: look.text },
       { id: 'pools', label: label.pools, value: String(read.stacks.length), state: 'quiet', text: read.stacks.map((s) => stackName(s.id)).join(', ') + '.' },
       { id: 'alarms', label: label.alarms, value: String(on.length), state: alarmState, text: alarmText },
@@ -105,8 +106,8 @@ export function exitRecord(exit: BoardExit): ExitRecord {
     key: `${exit.stack}-${exit.ledger}-${exit.tx ?? ''}`,
     stack: stackName(exit.stack),
     alarm: `Alarm ${exit.alarm}`,
-    ledger: ledgerText(exit.ledger),
-    who: exit.label ?? 'A wallet',
+    ledger: ledgerId(exit.ledger),
+    who: exit.label === undefined ? 'A wallet' : plainLabel(exit.label),
     address: exit.wallet,
     short: shortAddress(exit.wallet),
     by: exit.by === 'bot' ? 'The bot' : exit.by === 'other' ? 'Another account' : 'Not read',

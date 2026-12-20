@@ -48,7 +48,7 @@ test('every figure in the text is the record\'s, and the words around the figure
 
 test('the typed words of the section (the labels, links and scope line) hold no digit', () => {
   assert.ok(!/\d/.test(JSON.stringify(STORY_WORDS)));
-  assert.equal(story.links.all.href, '/replay');
+  assert.equal(story.links.all.href, '/rescue');
   assert.ok(!('check' in story.links), 'the check link is the band after the rescue (verify.test.ts), not a second one here');
   assert.match(story.scope, /staged replay on our own practice pool, on the test network/);
 });
@@ -291,8 +291,8 @@ test('the section\'s served markup is checked against the record: a good page pa
   assert.match(storyProblems(good.replace('aria-hidden="true"', ''), story).join(), /not hidden/);
   assert.match(storyProblems(good.replace(story.steps[2]?.title ?? '', 'Changed'), story).join(), /step 3 is titled/);
   assert.match(storyProblems(good.replace('<li class="story-step" data-step="">', '<li class="story-step" data-step=""><span style="x"></span>'), story).join(), /style attribute/);
-  assert.match(storyProblems(good.replace(`href="${story.links.all.href}"`, 'href="/x"'), story).join(), /does not link to \/replay/);
-  assert.match(storyProblems(good.replace('</p></div><div class="story-visual"', '<a href="/replay#verify">y</a></p></div><div class="story-visual"'), story).join(), /band after it replaces it/);
+  assert.match(storyProblems(good.replace(`href="${story.links.all.href}"`, 'href="/x"'), story).join(), /does not link to \/rescue/);
+  assert.match(storyProblems(good.replace('</p></div><div class="story-visual"', '<a href="/rescue#verify">y</a></p></div><div class="story-visual"'), story).join(), /band after it replaces it/);
   assert.match(storyProblems(good.replace(story.scope, 'nothing'), story).join(), /staged replay/);
   assert.match(storyProblems(good.replace('<canvas></canvas>', ''), story).join(), /one drawing and one canvas/);
   assert.match(storyProblems('<main></main>', story).join(), /no recorded rescue/);
@@ -304,6 +304,6 @@ test('the section\'s served markup is checked against the record: a good page pa
 test('the hero dissolve runs on phones again: its limit is 320 wide', () => {
   const source = readFileSync(new URL('../../apps/web/src/landing/dissolve.ts', import.meta.url), 'utf8');
   assert.match(source, /minWidth: 320,/);
-  assert.match(source, /minWidthDebug: 320,/);
+  assert.ok(!/minWidthDebug|scene-debug|scene=debug/.test(source), 'the debug readout and its limit are gone');
   assert.ok(!/minWidth: 481/.test(source));
 });

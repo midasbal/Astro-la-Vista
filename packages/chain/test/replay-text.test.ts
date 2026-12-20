@@ -155,7 +155,7 @@ test('the limits say the late alarms still allow the exit, and never that alarms
   assert.ok(view.limits.includes('Alarms 2, 6 and 7 come late: the policy still allows the exit, but by then the pool may have no cash left to pay it.'));
   assert.ok(!viewText(view).some((line) => /detection only|no rule can recover/.test(line)));
   // the page's own fallback (used when the record has no view) says the same
-  const page = readFileSync(new URL('../../../apps/web/src/app/replay/page.tsx', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('../../../apps/web/src/app/rescue/page.tsx', import.meta.url), 'utf8');
   assert.ok(page.includes('Alarms 2, 6 and 7 come late: the policy still allows the exit, but by then the pool may have no cash left to pay it.'));
   assert.ok(!/detection only/.test(page));
 });

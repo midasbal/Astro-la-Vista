@@ -1,5 +1,5 @@
 // The live timing proof of the exit bot as a service, on testnet, in the foreground: it starts `node scripts/serve.ts` (the service the
-// container runs) with its state and keys in a scratch directory OUTSIDE the repository, and drives it through the scenarios of Round 4.2.
+// container runs) with its state and keys in a scratch directory OUTSIDE the repository, and drives it through the bot service's timing scenarios.
 // An independent reader (this script, one simulation per wallet per second, not the bot) records at which ledger each alarm first read
 // non-zero (A). The bot's own log gives the ledger it first saw the alarm and the ledger each exit landed in (X, confirmed with getTransaction).
 //   J1 J2 J3  a practice jump with one fresh armed wallet each

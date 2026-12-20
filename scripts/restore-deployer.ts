@@ -2,7 +2,7 @@
 // other signer, no flags. The deployer's key is public by design, so it signs for itself; each change is one transaction it pays for.
 // Without --send this is a dry run: it reads the account, prints what it would change, and sends nothing.
 //
-// This is a write to the public deployer account: run it for real only after Midas approves it at the time.
+// This is a write to the public deployer account: run it for real only after the owner approves it at the time.
 // Usage: node scripts/restore-deployer.ts [--send]      (--dry-run is the default and may be given)
 import { DEPLOYER_ADDRESS, deployerKeypair, judgeDeployer, readDeployerFacts } from '@astro/chain';
 import type { DeployerFacts } from '@astro/chain';
@@ -33,7 +33,7 @@ export async function restoreDeployer(deps: RestoreDeps, send: boolean): Promise
   deps.say(`${send ? 'Changing' : 'Would change'}:`);
   for (const change of verdict.plan.changes) deps.say(`  ${change}`);
   if (!send) {
-    deps.say('Dry run: nothing was sent. Add --send to do it (a write to the public deployer, with Midas approval).');
+    deps.say('Dry run: nothing was sent. Add --send to do it (a write to the public deployer, with the owner approving it).');
     return 0;
   }
   let sent = 0;

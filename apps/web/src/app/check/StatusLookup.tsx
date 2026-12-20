@@ -22,7 +22,7 @@ export function StatusLookup({ example }: { example?: { href: string; short: str
       setProblem(words.invalid);
       return;
     }
-    window.location.assign(`/s/${address}`);
+    window.location.assign(`/check/${address}`);
   };
   return (
     <form className="ap-lookup" onSubmit={go} noValidate>

@@ -111,12 +111,12 @@ test('the site check asks for /api/board and expects JSON from it', async () => 
 
 test('assets: the page must name icons and fonts that are served as such, and no font may hide text while it loads', async () => {
   const base = 'https://x.test/';
-  const page = '<link rel="stylesheet" href="/s/a.css"/><link rel="icon" href="/favicon.ico" sizes="48x48"/><link rel="apple-touch-icon" href="/apple-icon.png"/>';
+  const page = '<link rel="stylesheet" href="/check/a.css"/><link rel="icon" href="/favicon.ico" sizes="48x48"/><link rel="apple-touch-icon" href="/apple-icon.png"/>';
   const face = (display: string) => `@font-face{font-family:a;src:url(../m/a.woff2)format("woff2");font-display:${display}}`.repeat(3);
   const files = (sheet: string, iconType = 'image/png', fontType = 'font/woff2'): typeof fetch =>
     (async (input: string | URL | Request) => {
       const path = new URL(String(input)).pathname;
-      if (path === '/s/a.css') return new Response(sheet, { status: 200, headers: { 'content-type': 'text/css' } });
+      if (path === '/check/a.css') return new Response(sheet, { status: 200, headers: { 'content-type': 'text/css' } });
       if (path === '/m/a.woff2') return new Response('f', { status: 200, headers: { 'content-type': fontType } });
       if (path === '/favicon.ico' || path === '/apple-icon.png') return new Response('i', { status: 200, headers: { 'content-type': iconType } });
       return new Response('no', { status: 404 });
@@ -130,7 +130,7 @@ test('assets: the page must name icons and fonts that are served as such, and no
   assert.match((await assetProblems(page, base, files(face('swap').slice(0, 80)))).join(), /declare 1 font/);
   assert.match((await assetProblems('<html></html>', base, files(face('swap')))).join(), /no icon[\s\S]*no Apple touch icon/);
   assert.match((await assetProblems(page.replace('/favicon.ico', '/missing.ico'), base, files(face('swap')))).join(), /missing\.ico: status 404/);
-  assert.match((await assetProblems(page.replace('/s/a.css', 'https://evil.example/a.css'), base, files(face('swap')))).join(), /not from this origin/);
+  assert.match((await assetProblems(page.replace('/check/a.css', 'https://evil.example/a.css'), base, files(face('swap')))).join(), /not from this origin/);
 });
 
 test('landing: one h1 with both lines, the second heading, the plain scene, hidden canvases, a title and a description', () => {
@@ -154,10 +154,7 @@ test('landing: one h1 with both lines, the second heading, the plain scene, hidd
   assert.match(landingProblems(good.replace(/<p class="hero-sentence">[\s\S]*?<\/p>/, '')).join(), /no sentence/);
   assert.match(landingProblems(good.replace(/<p class="hero-plain">[\s\S]*?<\/p>/, '')).join(), /no plain-words line/);
   assert.match(landingProblems(good.replace('smoke alarm', 'sprinkler')).join(), /plain line under the hero reads/);
-  // the debug readout: absent from the ordinary page, present (and without a style attribute) for ?scene=debug
-  const box = '<div class="scene-debug" id="scene-debug"><button type="button" class="scene-debug-tab">debug</button><pre class="scene-debug-body" hidden="">scene debug</pre></div>';
-  assert.deepEqual(landingProblems(good + box, true), []);
-  assert.match(landingProblems(good, true).join(), /debug readout is missing/);
-  assert.match(landingProblems(good + box).join(), /debug readout is in the ordinary home page/);
-  assert.match(landingProblems(good + box.replace('<pre ', '<pre style="color:red" '), true).join(), /style attribute/);
+  // the debug readout is gone: the home page has none, and one that came back would be found
+  assert.deepEqual(landingProblems(good), []);
+  assert.match(landingProblems(good + '<div class="scene-debug" id="scene-debug"></div>').join(), /debug readout is still in the home page/);
 });

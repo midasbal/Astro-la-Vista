@@ -39,7 +39,7 @@ test('no rule makes the page itself scroll sideways or hides its overflow (that 
 });
 
 test('the pages built on the app kit show no table at all: a record stacks on a phone, and any table left is in a box that scrolls', () => {
-  for (const file of ['../../apps/web/src/app/replay/page.tsx', '../../apps/web/src/app/replay/VerifyReplay.tsx', '../../apps/web/src/app/s/[address]/StatusView.tsx', '../../apps/web/src/app/s/[address]/StatusClient.tsx', '../../apps/web/src/app/s/page.tsx']) {
+  for (const file of ['../../apps/web/src/app/rescue/page.tsx', '../../apps/web/src/app/rescue/VerifyReplay.tsx', '../../apps/web/src/app/check/[address]/StatusView.tsx', '../../apps/web/src/app/check/[address]/StatusClient.tsx', '../../apps/web/src/app/check/page.tsx']) {
     const source = readFileSync(new URL(file, import.meta.url), 'utf8');
     assert.ok(!/<table/.test(source), `${file} has a table`);
   }
@@ -116,7 +116,7 @@ test('the heading block encloses the whole word: ink of the tallest ascender to 
   const padL = em('--mark-pad-l');
   const padR = em('--mark-pad-r');
   const radius = em('--mark-r');
-  // measured in the heading font (Anybody 800, 125 percent wide) on a line of height 1 (notes/69): the baseline is 0.767em from the top, the face's tallest ink
+  // measured in the heading font (Anybody 800, 125 percent wide) on a line of height 1: the baseline is 0.767em from the top, the face's tallest ink
   // (l, d) 0.797em above it, its lowest (g, y) 0.25em under it, so the ink runs from 0.03em above the line to 0.017em under it
   const ascender = 0.797;
   const descender = 0.25;

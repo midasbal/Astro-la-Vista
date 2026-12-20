@@ -1,5 +1,4 @@
-// Tops up the bot's paying accounts with testnet lumens, so that they can pay for exits when the network's storage price is high (notes/47:
-// a wallet's first exit costs about 26 lumens at 101 percent of the network's storage target).
+// Tops up the bot's paying accounts with testnet lumens, so that they can pay for exits when the network's storage price is high (a wallet's first exit costs about 26 lumens at 101 percent of the network's storage target).
 //
 // Usage: node scripts/topup-bot-sources.ts --accounts FILE [--target LUMENS] [--from NAME] [--record] [--send]
 //   --accounts FILE   a text file with the paying accounts' PUBLIC keys (the 17 `keys` lines of the service's first start; any text works, every

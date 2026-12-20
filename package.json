@@ -2,6 +2,7 @@
   "name": "astro-la-vista",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "type": "module",
   "workspaces": [
     "packages/*",
@@ -13,6 +14,8 @@
   },
   "scripts": {
     "typecheck": "npm run make-app-config && tsc --noEmit -p scripts && tsc --noEmit -p packages/chain && tsc --noEmit -p packages/wallet && tsc --noEmit -p packages/sender && npm run typecheck -w @astro/web",
+    "test": "npm run test:scripts && npm run test:packages",
+    "check": "npm run typecheck && npm run test",
     "test:scripts": "npm test -w @astro/scripts",
     "deploy-contracts": "node scripts/deploy-contracts.ts",
     "setup-practice": "node scripts/setup-practice.ts",

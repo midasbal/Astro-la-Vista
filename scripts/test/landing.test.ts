@@ -9,8 +9,7 @@ import { COLOUR_STEPS, PARAMS, canvasAlpha, fillFrame, makePlan, newFrame, progr
 import type { Cell } from '../../apps/web/src/landing/dissolve-math.ts';
 import { LEDGER_GLOSS, countWord, revealCopy, windowFacts } from '../../apps/web/src/landing/facts.ts';
 import { GLYPHS, GLYPH_UPM } from '../../apps/web/src/landing/glyph-data.ts';
-import { formatDebug, traceLine } from '../../apps/web/src/landing/scene-debug.ts';
-import { advanceOf, directionOf, fitReason, fitRows, needsFrame, pitchReport, placeAfterSwitch, stickyState } from '../../apps/web/src/landing/scene-logic.ts';
+import { advanceOf, directionOf, fitReason, needsFrame, pitchReport, placeAfterSwitch, stickyState } from '../../apps/web/src/landing/scene-logic.ts';
 
 const record: unknown = JSON.parse(readFileSync(new URL('../../apps/web/src/replay/published.json', import.meta.url), 'utf8'));
 if (!isPublicReplay(record)) throw new Error('the committed replay record is not a public replay');
@@ -149,7 +148,7 @@ test('the second section: the numbers come from the record, and the heading says
   assert.ok(noBot !== undefined && noBot.lead === undefined);
 });
 
-test('the hero copy holds no number (every figure on the page comes from the record), no dash, and the words Midas asked for', () => {
+test('the hero copy holds no number (every figure on the page comes from the record), no dash, and the words that were asked for', () => {
   for (const [key, text] of Object.entries(HERO)) {
     assert.ok(!/\d/.test(text), `${key} has a digit`);
     assert.ok(!/[\u2013\u2014]/.test(text), `${key} has a dash`);
@@ -213,33 +212,6 @@ test('the stage must hold both parts, and is said to be pinned only inside the p
   assert.equal(stickyState(true, 0.5, 0), 'holds');
   assert.equal(stickyState(true, 0.5, -0.4), 'holds');
   assert.equal(stickyState(true, 0.5, -300), 'NOT HOLDING', 'the stage scrolled away with the page');
-});
-
-test('the debug readout says every fact it was asked to: the verdict and the frame trace first, then the sizes, the counters and the font check', () => {
-  const lines = [{ text: 'Out before', chars: 10, expected: 307.1, actual: 308.4, delta: 0.004, ok: true, why: '' }, { text: 'the borrow.', chars: 11, expected: 340, actual: 390, delta: 0.147, ok: false, why: 'letters are 14.7 percent off the traced widths (more than 3)' }];
-  const trace = [
-    { dir: 'down' as const, p: 0.215, drawn: 0.215, canvas: '1', h1: '0', h2: '0', innerHeight: 1355, visualHeight: 774 },
-    { dir: 'up' as const, p: 0.2, drawn: 0.205, canvas: '0.5', h1: '0.25', h2: '0', innerHeight: 1355, visualHeight: 774 },
-  ];
-  const base = {
-    state: 'off' as const, reason: 'line "the borrow.": letters are 14.7 percent off', attempts: 2, builds: 1, lastBuildMs: 41.6, motionReduce: false, innerWidth: 390, innerHeight: 750, minWidth: 320, minHeight: 520,
-    visualWidth: 390, visualHeight: 659, visualScale: 1, dpr: 2.75, ratio: 2, canvasWidth: 780, canvasHeight: 1500, stageWidth: 390, stageHeight: 750, stageTop: 0, sceneWidth: 390, sceneHeight: 2550, scrollY: 812.4,
-    p: 0.372, drawn: 0.368, phase: 'moving', visible: true, sticky: 'holds', squares: 681, frames: 51, lastFrameMs: 0.31, scrollEvents: 120, ticks: 80, face: 'anybody', faceLoaded: true, heroBottom: 560, revealBottom: 640,
-    layout: 'on', lines, errors: 0, lastError: '', direction: 'down' as const, trace, resizes: 3, rebuilds: 1, events: ['120 ms: window resize: window 390 by 700, visual 390 by 700'], viewWidth: 390, limitLifted: true, visibleHeight: 659, fit: fitRows(750, 560, 700),
-  };
-  const text = formatDebug(base);
-  for (const need of ['EFFECT: OFF (line "the borrow."', 'now: DOWN p 0.372 drawn 0.368', 'sticky holds', 'last 12 frames', 'DN p0.215 d0.215 cv1.00 h1 0.00 h2 0.00 ih1355 vv774', 'UP p0.200 d0.205 cv0.50 h1 0.25 h2 0.00', 'resizes 3, rebuilds 1', 'window resize: window 390 by 700', 'limit 320 by 520 (lifted on this page), judged on width 390', 'visual viewport 390 by 659', 'device 2.75 used 2.00', 'stage 390 by 750', 'scene 390 by 2550', 'pinned distance 1800', 'squares 681; frames 51', 'font "Out before"', 'FAILS: letters are 14.7 percent', 'reduced motion no']) {
-    assert.ok(text.includes(need), `missing: ${need}`);
-  }
-  assert.ok(text.indexOf('last 12 frames') < text.indexOf('pixel ratio'), 'the trace comes before the facts');
-  for (const need of ['visible height 659', 'fit hero: needs 560 of 750 ok', 'fit recorded rescue: needs 700 of 750 ok', 'the scenes fit a stage of 700 or more']) assert.ok(text.includes(need), `missing: ${need}`);
-  assert.match(formatDebug({ ...base, fit: fitRows(640, 541, 664) }), /fit recorded rescue: needs 664 of 640 DOES NOT FIT/);
-  assert.ok(text.split('\n').slice(0, 20).join('\n').includes('UP p0.200'), 'the verdict and the trace are in the first lines');
-  assert.match(formatDebug({ ...base, state: 'on', reason: 'running' }), /^EFFECT: ON\n/);
-  assert.match(formatDebug({ ...base, state: 'waiting', reason: 'the pinned layout is being measured' }), /EFFECT: WAITING \(the pinned layout/);
-  assert.match(formatDebug({ ...base, lines: [], trace: [], visualWidth: undefined, lastBuildMs: undefined }), /\(no frame drawn yet\)[\s\S]*font check: not run yet[\s\S]*errors 0/);
-  assert.equal(traceLine(trace[1] as (typeof trace)[number]), 'UP p0.200 d0.205 cv0.50 h1 0.25 h2 0.00 ih1355 vv774');
-  assert.ok(!/[\u2013\u2014]/.test(text));
 });
 
 test('what is visible is a pure function of the progress: the same going down, going up, twice, and on the first frame', () => {

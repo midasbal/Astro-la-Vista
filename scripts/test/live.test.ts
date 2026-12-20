@@ -208,7 +208,7 @@ test('a read that does not come back stops the row where it is and says so; the 
   assert.deepEqual(rowOf(s, COUNT_WIDE, [], undefined), rowBefore, 'the row has not moved');
   const c = beatCaption(s);
   assert.equal(c.stale, true);
-  assert.equal(c.caption, 'The latest read did not come back. Last good ledger: 1,003.');
+  assert.equal(c.caption, 'The latest read did not come back. Last good ledger: 1003. Wait a minute; it reads again on its own.');
   // the chain went on meanwhile: the next good read brings it all at once, nothing in between made up
   s = step(s, 1015);
   assert.equal(s.status, 'ok');
@@ -441,7 +441,7 @@ test('the page check accepts the strip as the server sends it and names what is 
   assert.match(liveProblems(served.replace('<span>Not read yet.</span></dd></div></dl>', '<span>6,340,031</span></dd></div></dl>')).join(), /fact 3 should say "Not read yet\."/);
   assert.match(liveProblems(served.replace(/<noscript>[\s\S]*<\/noscript>/, '')).join(), /without a script/);
   assert.match(liveProblems(served.replace('href="/live"', 'href="#x"')).join(), /one link/);
-  assert.match(liveProblems(served.replace('</p></div></section>', '</p><a href="/s">x</a></div></section>')).join(), /one link/);
+  assert.match(liveProblems(served.replace('</p></div></section>', '</p><a href="/check">x</a></div></section>')).join(), /one link/);
   assert.match(liveProblems(served.replace('<div class="live-row"', '<div style="--count:120" class="live-row"')).join(), /style attribute/);
   assert.match(liveProblems(served.replace('</dl>', '</dl><script>1</script>')).join(), /script tag/);
   assert.match(liveProblems(served.replace('<div class="live-fact" data-live-part=""><dt>The newest exit</dt><dd><span>Not read yet.</span></dd></div>', '')).join(), /2 facts, expected 3/);

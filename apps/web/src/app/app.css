@@ -1,8 +1,8 @@
 /*
- * The app pages' design system: the pages other than the landing (/live now; /w, /s, /replay, /gate and the 404 later). It speaks the landing's language at a lower pitch for dense pages:
+ * The app pages' design system: the pages other than the landing (/live now; /wallet, /check, /rescue, /passkey-check and the 404 later). It speaks the landing's language at a lower pitch for dense pages:
  * the wide grid, the oxblood and ink surfaces, the display face for the page heading and the section titles, the number face for labels and values, crimson only for an alarm or a
  * small mark, sage for quiet, squares for every mark, whitespace instead of boxes, one hairline where a list needs rows. No gradient, glow, blur or shadow; tokens only.
- * Written down in notes/78 and pinned by scripts/test/appkit.test.ts.
+ * Pinned by scripts/test/appkit.test.ts.
  *
  *   page      .ap-page          the wide grid; one section gap (--ap-gap, the landing's gap scaled for data) between parts
  *   opening   .ap-open          label, title (one key word on the block), lead, small print
@@ -880,7 +880,7 @@
 }
 
 /*
- * The wallet page and the notification system (notes/81).
+ * The wallet page and the notification system.
  *   actions   .ap-action      one action: title, what it does, the form, the facts (prompts, fee, undo), the buttons, where it stands
  *   buttons   .ap-actions     a row of buttons and, under it, the reason for each one that is not available (aria-disabled buttons stay reachable)
  *   notices   .ap-dock        the notifications, entering on the header's spring (--np is written by the script); .ap-recent is the list of what finished
@@ -1276,7 +1276,7 @@ button.primary[aria-disabled='true']:hover {
   }
 }
 
-/* The passkey check (/gate): the one-line result in a box the visitor can select and copy. */
+/* The passkey check (/passkey-check): the one-line result in a box the visitor can select and copy. */
 .ap-lineout {
   box-sizing: border-box;
   width: 100%;

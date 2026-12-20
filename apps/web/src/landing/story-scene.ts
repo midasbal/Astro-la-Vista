@@ -12,8 +12,6 @@ export interface StoryDriver {
   paint(p2: number, intro: number, rest: boolean): void;
   /** Takes every mark the script made off the page. */
   clear(): void;
-  /** A few lines for the debug readout. */
-  debug(): { tab: string; body: string };
   /** The smallest stage height the story can live in at the last measure (its composition at the picture's floor, with the room the second section keeps below the pill), or undefined before one. */
   height(): number | undefined;
 }
@@ -46,12 +44,6 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
   let font = 12;
   let family = 'monospace';
   let colours: Record<Role, [number, number, number]> | undefined;
-  let frames = 0;
-  let lastMs: number | undefined;
-  let lastU = 0;
-  let lastSlot = 0;
-  let lastView: readonly [number, number] = timeline.views[0] as readonly [number, number];
-  let drawn = 0;
   let measured: number | undefined;
 
   const rgb = (c: [number, number, number], alpha: number): string => `rgba(${c[0]},${c[1]},${c[2]},${alpha.toFixed(3)})`;
@@ -157,7 +149,6 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
   }
 
   function paint(p2: number, introIn: number, rest: boolean): void {
-    const started = performance.now();
     // the last part is reached a little before the end of the scroll and held for a short rest only (a long hold of an unchanging screen reads as a gap)
     const state = sceneAt(timeline, slots, Math.min(1, (p2 * (slots - END_TRIM)) / slots));
     const put = (el: HTMLElement, alpha: number, shift: number): void => {
@@ -183,12 +174,6 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
     }
     const layout = layoutScene(timeline, state, { width, height, font, ratio, snap: rest });
     draw(layout.primitives);
-    lastU = state.u;
-    lastSlot = state.slot;
-    lastView = state.view;
-    drawn = layout.primitives.length;
-    frames++;
-    lastMs = performance.now() - started;
   }
 
   function clear(): void {
@@ -205,14 +190,5 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
     }
   }
 
-  function debug(): { tab: string; body: string } {
-    const shown = steps.map((li) => Number(getComputedStyle(li).opacity).toFixed(2)).join(' ');
-    const v = lastView;
-    return {
-      tab: `story s${lastSlot}`,
-      body: `STORY: slot ${lastSlot} of ${slots - 1}, u ${lastU.toFixed(3)}; view ${v[0].toFixed(1)} to ${v[1].toFixed(1)}; picture ${Math.round(width)} by ${Math.round(height)} at ${ratio}x, font ${font}\nmarks ${drawn}; frames ${frames}; last frame ${lastMs === undefined ? '-' : lastMs.toFixed(2)} ms\nstep text opacity as the browser reports it: ${shown}`,
-    };
-  }
-
-  return { build, paint, clear, debug, height: () => measured };
+  return { build, paint, clear, height: () => measured };
 }

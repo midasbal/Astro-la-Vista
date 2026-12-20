@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { HEADER_CTA, HEADER_LINKS, SKIP_LABEL, isCurrent } from '../site/chrome.ts';
 import { startHeader } from '../site/header-scene.ts';
+import { NetworkStatus } from './NetworkStatus.tsx';
 import { Wordmark } from './Wordmark.tsx';
 
 /**
@@ -37,6 +38,9 @@ export function SiteHeader() {
             </ul>
           </nav>
           <div className="hdr-actions">
+            <div className="hdr-net">
+              <NetworkStatus where="header" />
+            </div>
             <a className="button primary hdr-cta" href={HEADER_CTA.href}>
               {HEADER_CTA.label}
             </a>
@@ -66,6 +70,9 @@ export function SiteHeader() {
             ))}
           </ul>
         </nav>
+        <div className="menu-net">
+          <NetworkStatus where="sheet" />
+        </div>
         <a className="button primary menu-cta" href={HEADER_CTA.href}>
           {HEADER_CTA.label}
         </a>

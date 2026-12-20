@@ -12,7 +12,7 @@ import {
   applyRead,
   beatCaption,
   botFact,
-  ledgerText,
+  ledgerId,
   newestExit,
   nextBoardDelay,
   nextDelay,
@@ -166,7 +166,7 @@ export function LiveFeed() {
   const top = beatCaption(beat);
   const report = board.report;
   const boardStale = board.status === 'failed' && report !== undefined;
-  const asOf = boardStale && report !== undefined ? ` As of ledger ${ledgerText(report.ledger)}.` : '';
+  const asOf = boardStale && report !== undefined ? ` As of ledger ${ledgerId(report.ledger)}.` : '';
   const waitText = board.status === 'failed' ? LIVE.neverRead : LIVE.waiting;
   const bot: Fact = report === undefined ? { state: 'unread', text: waitText } : botFact(report.bot);
   const pools = report === undefined ? [{ name: '', state: 'unread' as const, text: waitText }] : poolFacts(report.stacks);
@@ -176,7 +176,7 @@ export function LiveFeed() {
     <>
       <div className="live-panel" data-stale={top.stale ? '' : undefined}>
         <div className="live-top">
-          {beat.newest !== undefined ? <Ticker value={ledgerText(beat.newest)} /> : <p className="live-wait">{top.caption}</p>}
+          {beat.newest !== undefined ? <Ticker value={ledgerId(beat.newest)} /> : <p className="live-wait">{top.caption}</p>}
           {beat.newest !== undefined && <p className="live-cap">{top.caption}</p>}
         </div>
         {/* no style until a ledger has been read: the server's markup must carry no style attribute (the policy would refuse it), so the first style is written in the browser */}
