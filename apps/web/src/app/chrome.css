@@ -34,6 +34,8 @@
 
 .site-header {
   --hp: 0;
+  --ha: 0; /* 0 shown, 1 aside over the footer (written by the script) */
+  --hdr-away: calc(var(--hdr-h) + 1rem);
   position: fixed;
   z-index: 40;
   top: 0;
@@ -60,7 +62,14 @@
   border: 1px solid color-mix(in srgb, var(--oxblood-line) calc(var(--hp) * 100%), transparent);
   border-radius: calc(var(--hp) * var(--hdr-pill-r));
   transform: translateX(-50%);
+  /* over the footer the bar slides up and fades out on the morph's own spring (the script drives --ha) */
+  translate: 0 calc(var(--ha) * var(--hdr-away) * -1);
+  opacity: calc(1 - var(--ha));
   pointer-events: auto;
+}
+/* while it is aside it is out of the tab order and out of the accessibility tree; the skip link and the footer's links stay */
+.site-header[data-aside='true'] .hdr-bar {
+  visibility: hidden;
 }
 /* the full header's line along its bottom edge; it fades as the pill's own border arrives */
 .hdr-bar::after {
@@ -410,7 +419,7 @@ html.menu-open {
 }
 .foot-top {
   display: grid;
-  gap: var(--space-8) var(--space-7);
+  gap: var(--space-6) var(--space-7); /* the lead, then the columns: one short gap on a phone, not a loose one */
 }
 .foot-statement {
   max-width: 11ch;
@@ -525,7 +534,7 @@ html.menu-open {
 }
 .foot-rule {
   height: 0;
-  margin: var(--space-8) 0 var(--space-4);
+  margin: var(--space-6) 0 var(--space-4);
   border: 0;
   border-top: 1px solid var(--foot-rule);
 }
@@ -535,7 +544,7 @@ html.menu-open {
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2) var(--space-5);
-  /* the back-to-top button docks here, at the right end: the line leaves its place free */
+  /* the back-to-top button docks here, at the right end of this row: the row leaves its place free (the button is 2.75rem, 2.5rem on a phone) */
   padding-right: 3.75rem;
   font-family: var(--font-mono);
   font-size: var(--step--2);
@@ -569,7 +578,7 @@ html.menu-open {
   background: currentColor;
 }
 .foot-mark {
-  margin-top: clamp(2.5rem, 6vw, 5rem);
+  margin-top: var(--space-5); /* about one line of small print under it: the base row and the wordmark read as one block */
   line-height: 0;
   overflow: hidden;
 }
@@ -601,6 +610,88 @@ html.menu-open {
   .menu-list li,
   .foot-commit,
   .foot-col a {
+    transition: none;
+  }
+}
+
+/*
+ * The back-to-top button: fixed at the bottom right (inside the safe area), an oxblood square with a hairline, a crisp arrow and a square frame that fills with how far down
+ * the page the visitor is. Hidden (and out of the tab order) near the top; it fades and rises in. Hover steps the surface up and lifts the arrow; a press sinks it.
+ */
+button.to-top {
+  position: fixed;
+  right: max(var(--space-4), env(safe-area-inset-right));
+  bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: 0;
+  padding: 0;
+  color: var(--text);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+  border-radius: 0;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(0, 10px, 0);
+  translate: 0 calc(var(--lift, 0) * -1px); /* where the page ends in the footer, the button rides up to the small-print row and docks at its right end */
+  transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), background-color 0.25s ease, border-color 0.25s ease, visibility 0s linear 0.35s;
+}
+button.to-top[data-visible='true'] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+button.to-top:hover:not(:disabled) {
+  background: var(--oxblood-raised);
+  border-color: var(--muted);
+}
+button.to-top[data-visible='true']:active {
+  transform: translate3d(0, 1px, 0) scale(0.94);
+  transition-duration: 0.08s;
+}
+.to-top-frame {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  pointer-events: none;
+}
+.to-top-frame rect {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - var(--p, 0));
+  transition: stroke-dashoffset 0.25s ease;
+}
+.to-top-arrow {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+button.to-top:hover .to-top-arrow {
+  transform: translate3d(0, -2px, 0);
+}
+@media (max-width: 47.99rem) {
+  button.to-top {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.to-top,
+  button.to-top[data-visible='true'],
+  .to-top-frame rect,
+  .to-top-arrow {
     transition: none;
   }
 }

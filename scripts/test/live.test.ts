@@ -76,8 +76,8 @@ test('the words hold no dash and (but the key line) no digit; the heading has on
   for (const w of [LIVE.label, LIVE.headingParts.text, LIVE.intro, ...Object.values(LIVE.facts), LIVE.waiting, LIVE.noScript, LIVE.neverRead, LIVE.link.text, ...Object.values(LIVE.key)]) assert.ok(!/[\u2013\u2014]/.test(w), `a dash in: ${w}`);
   assert.equal(LIVE.headingParts.before + LIVE.headingParts.mark + LIVE.headingParts.after, LIVE.headingParts.text);
   assert.equal(LIVE.headingParts.text, 'Is the bot watching?');
-  assert.equal(LIVE.link.href, '#live-board');
-  assert.match(read('../../apps/web/src/app/BoardPanel.tsx'), /<section id="live-board">/, 'the link lands on the board');
+  assert.equal(LIVE.link.href, '/live');
+  assert.match(read('../../apps/web/src/app/BoardPanel.tsx'), /<section id="live-board">/, 'the board keeps its id, so a link to /live#live-board lands on it');
   assert.equal(LIVE.intro.split('. ').length, 1, 'one sentence');
   assert.match(LIVE.key.ledger, /Stellar test network, about 5 seconds/);
   assert.equal(LIVE.key.look, 'a recorded look at the pool. The bot makes one about every 5 minutes');
@@ -411,7 +411,8 @@ test('the stylesheet: one column from 320, three from 48rem; the row clips and t
   assert.ok(!declarationsOf(css, '.live').some((d) => /padding-bottom|margin/.test(d)));
   assert.ok(!declarationsOf(css, '.live-actions').some((d) => /margin-bottom|padding-bottom/.test(d)));
   const page = read('../../apps/web/src/app/page.tsx');
-  assert.ok(page.indexOf('<How />') < page.indexOf('<Live />') && page.indexOf('<Live />') < page.indexOf('<div className="home-rest">'));
+  assert.ok(page.indexOf('<How />') < page.indexOf('<Live />') && page.indexOf('<Live />') < page.indexOf('<Faq />'));
+  assert.ok(!page.includes('home-rest') && !page.includes('<BoardPanel'), 'the old home panels are on /live, not here');
 });
 
 // ---- the check the live page is held to
@@ -424,7 +425,7 @@ const served =
   '<dl class="live-facts"><div class="live-fact" data-live-part=""><dt>The last recorded look</dt><dd><i class="live-state" data-state="unread" aria-hidden="true"></i><span>Not read yet.</span></dd></div>' +
   '<div class="live-fact" data-live-part=""><dt>The pools, now</dt><dd><ul class="live-list"><li><span>Not read yet.</span></li></ul></dd></div>' +
   '<div class="live-fact" data-live-part=""><dt>The newest exit</dt><dd><span>Not read yet.</span></dd></div></dl>' +
-  '<p class="live-actions" data-live-part=""><a class="quiet-link" href="#live-board">Read the whole live board</a></p></div></section></main>';
+  '<p class="live-actions" data-live-part=""><a class="quiet-link" href="/live">Read the whole live board</a></p></div></section></main>';
 
 test('the page check accepts the strip as the server sends it and names what is wrong otherwise', () => {
   assert.deepEqual(liveProblems(served), []);
@@ -438,7 +439,7 @@ test('the page check accepts the strip as the server sends it and names what is 
   assert.match(liveProblems(served.replace('<dt>The pools, now</dt>', '<dt>Pools</dt>')).join(), /fact 2 is not labelled/);
   assert.match(liveProblems(served.replace('<span>Not read yet.</span></dd></div></dl>', '<span>6,340,031</span></dd></div></dl>')).join(), /fact 3 should say "Not read yet\."/);
   assert.match(liveProblems(served.replace(/<noscript>[\s\S]*<\/noscript>/, '')).join(), /without a script/);
-  assert.match(liveProblems(served.replace('href="#live-board"', 'href="#x"')).join(), /one link/);
+  assert.match(liveProblems(served.replace('href="/live"', 'href="#x"')).join(), /one link/);
   assert.match(liveProblems(served.replace('</p></div></section>', '</p><a href="/s">x</a></div></section>')).join(), /one link/);
   assert.match(liveProblems(served.replace('<div class="live-row"', '<div style="--count:120" class="live-row"')).join(), /style attribute/);
   assert.match(liveProblems(served.replace('</dl>', '</dl><script>1</script>')).join(), /script tag/);

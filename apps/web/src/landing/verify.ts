@@ -12,7 +12,7 @@ export const VERIFY_WORDS = {
   intro: 'Three checks of the recorded rescue. None of them needs us.',
   explorer: { title: 'Read the exit', line: 'The bot\'s exit for wallet {W} on a public explorer: the call, the amount and who paid.', link: 'Open on stellar.expert' },
   verify: { title: 'Check the record', line: 'Your browser reads each exit from Horizon, the network\'s public history, and ticks success, ledger and sender.', link: 'Run the check', href: '/replay#verify' },
-  status: { title: 'See the wallet now', line: 'Reads wallet {W} from the chain just now: its exit rule, its alarm and what it holds in the pool.', left: 'Reads wallet {W} from the chain just now. Nothing is left in the pool: the money is back in the wallet.', link: 'Open the status page' },
+  status: { title: 'See the wallet now', line: 'Reads wallet {W} from the chain just now: its exit rule, its alarm and what it holds in the pool.', left: 'Reads wallet {W} from the chain just now. Nothing is left in the pool: the money is back in the wallet.', alarm: ' If its alarm shows on, that is the pool now, not the rescue.', link: 'Open the status page' },
   note: 'The test network is sometimes reset, and an explorer then loses its history. The record on /replay stays.',
 } as const;
 
@@ -64,7 +64,7 @@ export function buildVerify(replay: PublicReplay, stacks: readonly { id: string;
     checks: [
       { id: 'explorer', title: w.explorer.title, line: fill(w.explorer.line), link: { text: w.explorer.link, href: explorerTxUrl(exit.tx), external: true }, code: { full: exit.tx, short: shorten(exit.tx), label: `Transaction ${exit.tx}` } },
       { id: 'verify', title: w.verify.title, line: w.verify.line, link: { text: w.verify.link, href: w.verify.href, external: false } },
-      { id: 'status', title: w.status.title, line: fill(nothingLeft ? w.status.left : w.status.line), link: { text: w.status.link, href: `/s/${wallet.address}?stack=${stack}`, external: false }, code: { full: wallet.address, short: shorten(wallet.address), label: `Wallet ${wallet.address}` } },
+      { id: 'status', title: w.status.title, line: fill(nothingLeft ? w.status.left : w.status.line) + w.status.alarm, link: { text: w.status.link, href: `/s/${wallet.address}?stack=${stack}`, external: false }, code: { full: wallet.address, short: shorten(wallet.address), label: `Wallet ${wallet.address}` } },
     ],
     note: w.note,
   };

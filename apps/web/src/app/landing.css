@@ -111,17 +111,6 @@
   color: var(--read);
 }
 
-/* what is below the scene: the current home content, in the reading column, on the left of the grid */
-.home-rest {
-  width: min(100%, var(--wide-width));
-  margin-inline: auto;
-  padding-inline: var(--wide-pad);
-  padding-top: var(--section-gap);
-}
-.home-rest-inner {
-  max-width: var(--page-width);
-}
-
 /* the pinned layout */
 .scene[data-dissolve='on'] {
   height: calc(100svh + var(--pin) + var(--story-pin));
@@ -2172,88 +2161,6 @@ main[tabindex='-1']:focus,
 h1[tabindex='-1']:focus,
 [data-top-focus][tabindex='-1']:focus {
   outline: none;
-}
-
-/*
- * The back-to-top button: fixed at the bottom right (inside the safe area), an oxblood square with a hairline, a crisp arrow and a square frame that fills with how far down
- * the page the visitor is. Hidden (and out of the tab order) near the top; it fades and rises in. Hover steps the surface up and lifts the arrow; a press sinks it.
- */
-button.to-top {
-  position: fixed;
-  right: max(var(--space-4), env(safe-area-inset-right));
-  bottom: max(var(--space-4), env(safe-area-inset-bottom));
-  z-index: 30;
-  display: grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  margin: 0;
-  padding: 0;
-  color: var(--text);
-  background: var(--oxblood);
-  border: 1px solid var(--oxblood-line);
-  border-radius: 0;
-  opacity: 0;
-  visibility: hidden;
-  transform: translate3d(0, 10px, 0);
-  translate: 0 calc(var(--lift, 0) * -1px); /* the button rests above the footer's wordmark when the page ends */
-  transition: opacity 0.3s ease, transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), background-color 0.25s ease, border-color 0.25s ease, visibility 0s linear 0.35s;
-}
-button.to-top[data-visible='true'] {
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-  transition-delay: 0s;
-}
-button.to-top:hover:not(:disabled) {
-  background: var(--oxblood-raised);
-  border-color: var(--muted);
-}
-button.to-top[data-visible='true']:active {
-  transform: translate3d(0, 1px, 0) scale(0.94);
-  transition-duration: 0.08s;
-}
-.to-top-frame {
-  position: absolute;
-  inset: -1px;
-  width: calc(100% + 2px);
-  height: calc(100% + 2px);
-  pointer-events: none;
-}
-.to-top-frame rect {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  stroke-dasharray: 1;
-  stroke-dashoffset: calc(1 - var(--p, 0));
-  transition: stroke-dashoffset 0.25s ease;
-}
-.to-top-arrow {
-  width: 1rem;
-  height: 1rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: square;
-  stroke-linejoin: miter;
-  transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-button.to-top:hover .to-top-arrow {
-  transform: translate3d(0, -2px, 0);
-}
-@media (max-width: 47.99rem) {
-  button.to-top {
-    width: 2.5rem;
-    height: 2.5rem;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  button.to-top,
-  button.to-top[data-visible='true'],
-  .to-top-frame rect,
-  .to-top-arrow {
-    transition: none;
-  }
 }
 
 /* the plain-words line under the hero sentence: a smaller line, so that the hero grows by little */

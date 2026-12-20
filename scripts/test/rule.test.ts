@@ -37,15 +37,16 @@ test('the proof count is the number of harnesses in proofs.rs', () => {
   assert.ok(RULE_PROOFS > 0);
 });
 
-test('the panel claims no more of Kani than proofs.rs does: every input within the bounds each proof sets, lists of up to three requests for the decision', () => {
+test("the panel claims no more of Kani than proofs.rs does: every input within each proof's bounds, not a sample", () => {
   const proofs = readFileSync(`${repoRoot}/${RULE_PROOFS_FILE}`, 'utf8');
   assert.match(proofs, /a model checker that tries every input rather than a sample/);
   assert.match(proofs, /Lists of up to three requests are covered/);
   assert.match(proofs, /kani::assume\(length <= 3\)/);
   assert.match(proofs, /#\[kani::unwind\(5\)\]/, 'the proofs set their own bounds');
-  assert.match(RULE_WORDS.proofsTail, /every input within the bounds each proof sets, not a sample/);
-  assert.match(RULE_WORDS.proofsTail, /lists of up to three requests/);
+  assert.equal(RULE_WORDS.proofsTail, "proof harnesses in proofs.rs. Kani, a model checker, tries every input within each proof's bounds, not a sample. The proofs cover the decision and the alarm arithmetic.");
   assert.ok(!/every input instead of a sample|all inputs|proves? (it|the rule) (is|cannot)/i.test(RULE_WORDS.proofsTail));
+  // the bounds are the proofs' own, so the words name none of them (no number, no list length)
+  assert.ok(!/\d|three|up to/.test(RULE_WORDS.proofsTail.replace(/proofs\.rs/, '')));
 });
 
 test('the colour only wraps the text: joined again, every shown line is the line, and each kind of piece has a class of our palette', () => {

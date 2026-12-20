@@ -12,6 +12,7 @@ export const HEADER_LINKS: readonly NavLink[] = [
   { label: 'Home', href: '/', current: ['/'] },
   { label: 'App', href: '/w', current: ['/w'] },
   { label: 'The rescue', href: '/replay', current: ['/replay'] },
+  { label: 'Live', href: '/live', current: ['/live'] },
   { label: 'Check a wallet', href: '/s', current: ['/s'] },
 ];
 export const HEADER_CTA = { label: 'Enter the app', href: '/w' } as const;
@@ -57,7 +58,7 @@ export const FOOTER = {
         { label: 'Enter the app', href: '/w' },
         { label: 'Check a wallet', href: '/s' },
         { label: 'The recorded rescue', href: '/replay' },
-        { label: 'The live strip', href: '/#live' },
+        { label: 'The live board', href: '/live' },
       ],
     },
     {

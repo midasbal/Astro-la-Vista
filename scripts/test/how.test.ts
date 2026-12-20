@@ -194,11 +194,10 @@ test('the section is one column from 320 up, two from 40rem, four from 64rem; no
 
 test('the section is one gap below the trust section and the rest of the page is one gap below it, by the one spacing token', () => {
   assert.ok(declarationsOf(landing, '.how').some((d) => /padding-top:\s*var\(--section-gap\)/.test(d)));
-  assert.ok(declarationsOf(landing, '.home-rest').some((d) => /padding-top:\s*var\(--section-gap\)/.test(d)));
   assert.ok(!declarationsOf(landing, '.how').some((d) => /padding-bottom|margin/.test(d)), 'no second gap under the last block');
   assert.ok(!declarationsOf(landing, '.how-actions').some((d) => /margin-bottom|padding-bottom/.test(d)));
   const page = read('../../apps/web/src/app/page.tsx');
-  assert.ok(page.indexOf('<Trust trust={trust} />') < page.indexOf('<How />') && page.indexOf('<How />') < page.indexOf('<div className="home-rest">'), 'trust, then how it works, then the rest');
+  assert.ok(page.indexOf('<Trust trust={trust} />') < page.indexOf('<How />') && page.indexOf('<How />') < page.indexOf('<Live />'), 'trust, then how it works, then the live strip');
 });
 
 test('the heading carries one key word on the same band as the other headings, the number is crimson and the link is a quiet one', () => {

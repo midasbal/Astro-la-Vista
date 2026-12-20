@@ -124,7 +124,7 @@ test('the markup: label with a computed chip, a heading with one key word, nativ
   assert.ok(!/style=|dangerouslySetInnerHTML|<script/.test(component), 'no style attribute, no raw html, no script tag');
   assert.ok(!/\bopen\b/.test(component.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').replace(/\{item\.[^}]*\}/g, '')), 'nothing is served open');
   const page = read('apps/web/src/app/page.tsx');
-  assert.ok(page.indexOf('<Live />') < page.indexOf('<Faq />') && page.indexOf('<Faq />') < page.indexOf('<div className="home-rest">'), 'between the live strip and the rest');
+  assert.ok(page.indexOf('<Live />') < page.indexOf('<Faq />') && page.indexOf('<Faq />') < page.indexOf('<Closing />'), 'between the live strip and the closing section');
   const scene = read('apps/web/src/landing/faq-scene.ts').replace(/\/\/.*$/gm, '');
   assert.match(scene, /summary\.addEventListener\('click'/, 'the whole question row is the summary, so a click anywhere on it toggles');
   assert.match(scene, /event\.preventDefault\(\)/);

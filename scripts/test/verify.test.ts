@@ -47,9 +47,11 @@ test('what the record lacks, the band does not invent: no bot exit, no address, 
   assert.equal(buildVerify(replay, []), undefined);
   assert.equal(buildVerify(replay, config.stacks.map((s) => ({ ...s, runs: (s.runs ?? []).map((r) => ({ ...r, served: false })) }))), undefined, 'a run that is not served would read as not armed on /s: no link');
   // the line about the pool is said only when the record says it
-  assert.match(verify.checks[2]?.line ?? '', /Nothing is left in the pool: the money is back in the wallet\.$/);
+  assert.match(verify.checks[2]?.line ?? '', /Nothing is left in the pool: the money is back in the wallet\. If its alarm shows on, that is the pool now, not the rescue\.$/);
   const w = (r: PublicReplay): void => r.wallets.forEach((x) => { if (x.wallet === 'W') x.stillInPool = '5'; });
   assert.ok(!/Nothing is left/.test(buildVerify(copy(w), config.stacks)?.checks[2]?.line ?? ''));
+  assert.match(buildVerify(copy(w), config.stacks)?.checks[2]?.line ?? '', /If its alarm shows on, that is the pool now, not the rescue\.$/, 'the clause about the pool\'s alarm is there in either case');
+  assert.ok(!/alarm (is|was) on|alarm 2/i.test(verify.checks[2]?.line ?? ''), 'it says what the page may show, never what the alarm is');
   assert.equal(buildVerify(copy((r) => r.exits.forEach((e) => (e.tx = 'abc'))), config.stacks), undefined);
 });
 

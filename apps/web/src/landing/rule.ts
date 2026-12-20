@@ -10,7 +10,7 @@ export const RULE_WORDS = {
   label: 'Source',
   heading: 'The whole rule',
   lead: 'These lines decide which single call an exit may be: the submit of the armed pool, with your own wallet as every party, for withdrawals of supply only, never collateral. The lines after them check that an alarm is on.',
-  proofsTail: 'proof harnesses in proofs.rs. A model checker, Kani, tries every input within the bounds each proof sets, not a sample (the decision\'s proofs cover lists of up to three requests), for the decision and the alarm arithmetic.',
+  proofsTail: 'proof harnesses in proofs.rs. Kani, a model checker, tries every input within each proof\'s bounds, not a sample. The proofs cover the decision and the alarm arithmetic.',
   review: 'No outside reviewer has gone over the code yet.',
   link: 'Read the file on GitHub',
 } as const;

@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { TOP_MAX_MS, pageProgress, scrollAt, scrollDuration, topVisible } from '../landing/to-top.ts';
 
 /**
- * The back-to-top button: fixed at the bottom right, hidden near the top and shown once the visitor is a window below it, with a square frame that fills as the page is read.
+ * The back-to-top button: fixed at the bottom right (on the footer's small-print row at the end of the page), hidden near the top and shown once the visitor is a window below it, with a square frame that fills as the page is read.
  * A click scrolls to the top along a sine curve that never takes longer than TOP_MAX_MS however far it is, stops at once if the visitor scrolls, touches a key or the screen,
  * and is an instant jump with reduced motion. Afterwards focus moves to the main region (or the element marked data-top-focus). It works on any page: nothing in it knows the landing.
  */
@@ -30,9 +30,14 @@ export function BackToTop() {
         shown = next;
         button.dataset.visible = shown ? 'true' : 'false';
       }
-      // where the page ends in a footer, the button rests above the element marked data-top-dock instead of covering it
+      // where the page ends in a footer, the button rides up with the element marked data-top-dock (the footer's small-print row) and docks at its right end, centred on it
       if (dock === undefined) dock = document.querySelector<HTMLElement>('[data-top-dock]');
-      const lift = dock === null ? 0 : Math.max(0, Math.round((vh - dock.getBoundingClientRect().top) * 2) / 2);
+      let lift = 0;
+      if (dock !== null) {
+        const row = dock.getBoundingClientRect();
+        const rest = vh - (parseFloat(getComputedStyle(button).bottom) || 0);
+        lift = Math.max(0, Math.round((rest - (row.top + row.height / 2 + button.offsetHeight / 2)) * 2) / 2);
+      }
       if (lift !== lastLift) {
         lastLift = lift;
         button.style.setProperty('--lift', String(lift));
@@ -104,6 +109,9 @@ export function BackToTop() {
       requestAnimationFrame(step);
     };
 
+    // the page can grow or shrink without a scroll (a panel that fills in): the dock position is judged again then
+    const grown = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
+    grown?.observe(document.body);
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule);
     document.addEventListener('focusin', onFocusIn);
@@ -111,6 +119,7 @@ export function BackToTop() {
     button.addEventListener('click', onClick);
     update();
     return () => {
+      grown?.disconnect();
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
       document.removeEventListener('focusin', onFocusIn);

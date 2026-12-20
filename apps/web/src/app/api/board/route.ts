@@ -4,7 +4,7 @@ import type { BoardReport, StackConfig } from '@astro/chain';
 import { appConfig } from '../../../lib/config';
 import published from '../../../replay/published.json';
 
-// The live board on the home page: pool-wide alarm conditions per stack, the independent feed's price, the bot's last look and its recent
+// The live board (the /live page; the landing's live strip and the footer's live line read it too): pool-wide alarm conditions per stack, the independent feed's price, the bot's last look and its recent
 // exits, all read from the chain. No key, no wallet of a visitor, read only. A read that fails is "unknown" in the answer, never a guess.
 // Kept for 20 seconds per server instance, so a crowd of visitors makes one set of reads, not many.
 export const runtime = 'nodejs';

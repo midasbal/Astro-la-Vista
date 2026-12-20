@@ -29,7 +29,7 @@ export interface AppConfig {
   practiceControls?: { jumper: string; dispenser: string; cover2?: string; trader?: string };
   /** The bot's paying accounts (public keys), for the replay check on the site. Absent when the deployment record lists none. */
   botSources?: string[];
-  /** One armed wallet of ours per stack, whose policy reading the home page's board uses for the independent feed's price (public contract addresses). */
+  /** One armed wallet of ours per stack, whose policy reading the live page's board uses for the independent feed's price (public contract addresses). */
   checkWallets?: { stack: 'stack1' | 'stack2'; run?: number; wallet: string; rule: number }[];
   /** Our own probe wallet (a public contract address): the board says whose wallet an exit was. It is never armed. */
   probeWallet?: string;

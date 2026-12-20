@@ -43,7 +43,7 @@ export function SiteFooter() {
           </nav>
         </div>
         <hr className="foot-rule" />
-        <div className="foot-base">
+        <div className="foot-base" data-top-dock="">
           <p className="foot-fine">{FOOTER.fine}</p>
           <p className="foot-build">
             Test network
@@ -58,7 +58,7 @@ export function SiteFooter() {
           </p>
         </div>
       </div>
-      <div className="foot-mark" aria-hidden="true" data-top-dock="">
+      <div className="foot-mark" aria-hidden="true">
         <Wordmark size="giant" />
       </div>
     </footer>

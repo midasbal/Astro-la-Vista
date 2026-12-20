@@ -1,0 +1,111 @@
+/*
+ * The live page: the old home panels (board, health, host, build) on the site's surfaces. A heading in the display face, two plain lines, then blocks with a small mono label,
+ * oxblood ground and hairlines; the panels keep their own markup and the base styles for their lines and states (sage for quiet, crimson for alarms). Tokens only.
+ */
+main.live-page {
+  width: min(100%, var(--wide-width));
+  padding-inline: var(--wide-pad);
+  padding-bottom: var(--space-7);
+}
+.lp-head {
+  padding-top: clamp(2.5rem, 7svh, 4.5rem);
+  margin-bottom: clamp(2rem, 5svh, 3.5rem);
+}
+.lp-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 var(--space-3);
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.lp-label::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--accent);
+}
+.live-page h1 {
+  max-width: none;
+  margin: 0 0 var(--space-4);
+  font-size: clamp(2.4rem, 1.4rem + 4.4vw, 4.6rem);
+  line-height: 1.1;
+}
+.lp-intro {
+  margin: 0 0 var(--space-3);
+  max-width: 40rem;
+  font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.25rem);
+  line-height: 1.5;
+  color: var(--read);
+}
+.lp-note {
+  margin: 0;
+  max-width: 40rem;
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.lp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+.lp-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  min-width: 0;
+}
+.lp-block {
+  min-width: 0;
+  padding: var(--space-5);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+}
+.lp-block > section > h2,
+.lp-block > h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--step-2);
+}
+.lp-block h3 {
+  margin: var(--space-5) 0 var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--oxblood-line);
+  font-size: var(--step-0);
+}
+.lp-block :is(p, ul, ol) {
+  max-width: none;
+}
+.lp-block > p:last-child {
+  margin-bottom: 0;
+}
+.lp-block a {
+  color: var(--text);
+}
+.lp-block details {
+  margin: 0 0 var(--space-4);
+}
+.lp-block summary {
+  cursor: pointer;
+}
+.lp-block ul:has(> li[data-state]) > li:not([data-state]) {
+  list-style: none;
+  padding-inline-start: 1.5rem; /* a plain line among marked ones lines up with their text */
+}
+.lp-block .alert {
+  background: var(--oxblood-raised);
+  border-color: var(--oxblood-line);
+}
+@media (min-width: 72rem) {
+  .lp-grid {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: var(--space-6);
+  }
+  .lp-block {
+    padding: var(--space-6);
+  }
+}

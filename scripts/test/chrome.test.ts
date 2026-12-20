@@ -90,16 +90,20 @@ test('the menu: Tab wraps from the last control to the first and Shift+Tab the o
 });
 
 test('the links: header and footer go only to pages and sections that exist; the current page is marked', () => {
-  const pages = ['/', '/w', '/s', '/replay', '/gate'];
+  const pages = ['/', '/w', '/s', '/replay', '/live', '/gate'];
   for (const href of chromeHrefs().filter((h) => !h.startsWith('https://'))) {
     const [path = '', hash = ''] = href.split('#');
     assert.ok(pages.includes(path), `${href} is a page of the site`);
     if (hash !== '') assert.ok((path === '/' && (CHROME_ANCHORS as readonly string[]).includes(hash)) || (path === '/replay' && hash === 'verify'), `${href} is a section that exists`);
   }
-  assert.deepEqual(HEADER_LINKS.map((l) => l.href), ['/', '/w', '/replay', '/s']);
+  assert.deepEqual(HEADER_LINKS.map((l) => l.href), ['/', '/w', '/replay', '/live', '/s']);
   assert.equal(HEADER_CTA.href, '/w');
   const home = HEADER_LINKS[0]!;
-  const wallet = HEADER_LINKS[3]!;
+  const wallet = HEADER_LINKS[4]!;
+  const live = HEADER_LINKS[3]!;
+  assert.ok(isCurrent(live, '/live') && isCurrent(live, '/live/') && !isCurrent(live, '/') && !isCurrent(live, '/liver'), 'the live page is marked on /live');
+  assert.ok(FOOTER.columns.some((col) => col.label === 'Product' && col.links.some((l) => l.href === '/live' && l.label === 'The live board')), 'the footer\'s Product column has The live board at /live');
+  assert.ok(!chromeHrefs().includes('/#live'), 'the strip\'s anchor is no longer a footer link: the page has its own place');
   assert.ok(isCurrent(home, '/') && !isCurrent(home, '/w'));
   assert.ok(isCurrent(wallet, '/s') && isCurrent(wallet, '/s/GABC') && isCurrent(wallet, '/s/'));
   assert.ok(!isCurrent(wallet, '/sx'));
@@ -143,7 +147,7 @@ test('the stylesheet: tokens only, no shadow, gradient, blur or will-change, tra
   for (const m of css.matchAll(/transition:([^;]*);/g)) {
     for (const part of (m[1] ?? '').replace(/\([^)]*\)/g, '').split(',')) {
       const prop = part.trim().split(/\s+/)[0] ?? '';
-      assert.ok(['opacity', 'transform', 'text-decoration-color', 'none'].includes(prop), `a transition of ${prop}`);
+      assert.ok(['opacity', 'transform', 'text-decoration-color', 'background-color', 'border-color', 'visibility', 'stroke-dashoffset', 'none'].includes(prop), `a transition of ${prop}`);
     }
   }
   assert.match(css, /@media \(max-width: 63\.99rem\)[\s\S]*--hp:\s*1/, 'below 64rem the pill is the header');
@@ -230,7 +234,7 @@ test('check-site: header, menu and footer pass when right and fail when not', ()
   assert.ok(chromeProblems(sampleBody({ commit: 'unlinked' })).length > 0, 'a hash with no link');
   assert.ok(chromeProblems('<html><body></body></html>').length > 0);
   assert.deepEqual(anchorProblems(CHROME_ANCHORS.map((id) => `<section id="${id}">`).join('')), []);
-  assert.equal(anchorProblems('<section id="how">').length, 3);
+  assert.equal(anchorProblems('<section id="how">').length, 2);
 });
 
 test('the layout guard from 320 up: the bar never wider than the screen less a margin, the columns shrink, the wordmark scales to the width, long strings break', () => {

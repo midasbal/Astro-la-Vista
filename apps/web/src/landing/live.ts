@@ -33,7 +33,7 @@ export const LIVE: Live = {
   // that the bot runs.
   key: { ledger: 'Each square is a ledger of the Stellar test network, about 5 seconds.', look: 'a recorded look at the pool. The bot makes one about every 5 minutes', exit: 'an exit' },
   now: 'now',
-  link: { text: 'Read the whole live board', href: '#live-board' },
+  link: { text: 'Read the whole live board', href: '/live' },
 };
 
 /** The test network closes a ledger about every 5 seconds. */

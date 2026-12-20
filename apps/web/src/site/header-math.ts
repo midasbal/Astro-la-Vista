@@ -26,6 +26,24 @@ export function nextHeaderState(was: HeaderState, y: number, travel: number, sin
   return travel <= -PILL_UP_TRAVEL ? 'full' : 'pill';
 }
 
+/** The pill's lower edge, in rem from the top of the window (its top gap 0.75 plus its height 3.25: chrome.css), and the full header's height. */
+export const PILL_EDGE_REM = 4;
+export const FULL_EDGE_REM = 4.5;
+/** Once aside, the pill comes back only when the footer's top is this many pixels below its edge (so a wobble at the edge never makes it flicker). */
+export const ASIDE_BACK_PX = 24;
+
+/** Where the header's lower edge is, in pixels, for a root font size: the full header's or the pill's. */
+export const asideEdge = (rootPx: number, fullHeader: boolean): number => (fullHeader ? FULL_EDGE_REM : PILL_EDGE_REM) * rootPx;
+
+/**
+ * Whether the header steps aside over the footer: it goes once the footer's top (its distance from the top of the window) reaches the header's lower edge, and it comes back only
+ * when the footer's top is ASIDE_BACK_PX below that edge again. Between the two it stays as it was.
+ */
+export function nextAside(was: boolean, footerTop: number, edge: number): boolean {
+  if (was) return footerTop <= edge + ASIDE_BACK_PX;
+  return footerTop <= edge;
+}
+
 /** The morph's state: where it is (0 the full header, 1 the pill) and how fast it is moving. */
 export interface Morph {
   readonly p: number;

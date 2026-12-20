@@ -13,6 +13,7 @@ import { CLOSING } from '../apps/web/src/landing/closing.ts';
 import { FOOTER, HEADER_CTA, HEADER_LINKS, REPOSITORY_URL, SKIP_LABEL } from '../apps/web/src/site/chrome.ts';
 import { FAQ, faqCount } from '../apps/web/src/landing/faq.ts';
 import { LIVE } from '../apps/web/src/landing/live.ts';
+import { LIVE_PAGE } from '../apps/web/src/landing/live-page.ts';
 import { buildTrust, CHECK_HREF, indexText } from '../apps/web/src/landing/trust.ts';
 import { buildVerify, explorerTxUrl } from '../apps/web/src/landing/verify.ts';
 import type { Verify } from '../apps/web/src/landing/verify.ts';
@@ -83,7 +84,7 @@ export function scriptUrls(body: string, base: string): string[] {
  * Requests, and what each must show: the three pages (the gate twice, to see a fresh nonce), a page that does not exist, and a prefetch
  * request, which once slipped past the proxy. Every one must carry the full set of headers.
  */
-const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; assets?: true; landing?: true | 'debug' }> = [
+const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; assets?: true; landing?: true | 'debug'; live?: true }> = [
   // the home page also has its icons and fonts fetched (see assetProblems) and its hero read (see landingProblems)
   { path: '/', status: 200, assets: true, landing: true },
   // the debug readout of the scene exists only for this query (see notes/61)
@@ -96,6 +97,8 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
   { path: '/w', status: 200, headers: { Purpose: 'prefetch' } },
   // the replay page: static data from the published record, no chain read
   { path: '/replay', status: 200 },
+  // the live page: the board, health, host and build panels that the home page used to carry, served in their waiting state
+  { path: '/live', status: 200, live: true },
   // the wallet lookup page the home page links to
   { path: '/s', status: 200 },
   // the public status page: a well formed address is served (200), the page reads the chain in the browser
@@ -400,7 +403,7 @@ export function howProblems(body: string): string[] {
 /**
  * The live strip as the server sends it, before the browser has read anything: its label, its heading with exactly one word on the colour block, its sentence, the
  * row of ledgers hidden from a screen reader and carrying no style, the key line, the three facts as real text (a label and a plain "not read yet" each, never a number
- * that was not read), the message for a browser without scripts, and its one link, to the full board further down. No style attribute and no script tag.
+ * that was not read), the message for a browser without scripts, and its one link, to the full board on /live. No style attribute and no script tag.
  */
 export function liveProblems(body: string): string[] {
   const text = (html: string): string =>
@@ -500,9 +503,9 @@ export function topProblems(body: string): string[] {
   return problems;
 }
 
-/** The landing's sections that the header, the menu and the footer link to by anchor. */
-export const CHROME_ANCHORS = ['live', 'how', 'trust', 'faq'] as const;
-const CHROME_ROUTES = ['/', '/w', '/s', '/replay', '/gate'];
+/** The landing's sections that the footer links to by anchor (the live strip has its own page now: the footer goes to /live). */
+export const CHROME_ANCHORS = ['how', 'trust', 'faq'] as const;
+const CHROME_ROUTES = ['/', '/w', '/s', '/replay', '/live', '/gate'];
 
 /** Every anchor the footer links to must be the id of a section of the served landing page. */
 export function anchorProblems(body: string): string[] {
@@ -684,6 +687,47 @@ export function jsonProblems(contentType: string | null, body: string): string[]
   return problems;
 }
 
+/** The /live page as the server sends it: one h1, the label and the two plain lines, the four labelled blocks in order, each panel in its waiting state, no style attribute, no script of its own. */
+export function livePageProblems(body: string): string[] {
+  const problems: string[] = [];
+  const text = (html: string): string =>
+    html
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&#x27;|&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, '&')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const main = /<main\b[^>]*class="live-page"[\s\S]*?<\/main>/.exec(body)?.[0];
+  if (main === undefined) return ['the live page has no main region of its own'];
+  const h1s = [...main.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)];
+  if (h1s.length !== 1 || text(h1s[0]?.[1] ?? '') !== LIVE_PAGE.heading) problems.push(`the live page should have the one heading "${LIVE_PAGE.heading}"`);
+  const head = /<header class="lp-head">([\s\S]*?)<\/header>/.exec(main)?.[1] ?? '';
+  for (const [cls, expected] of [['lp-label', LIVE_PAGE.label], ['lp-intro', LIVE_PAGE.intro], ['lp-note', LIVE_PAGE.note]] as const) {
+    const part = new RegExp(`<p class="${cls}">([\\s\\S]*?)</p>`).exec(head)?.[1];
+    if (part === undefined || text(part) !== expected) problems.push(`the live page's ${cls} line is not "${expected}"`);
+  }
+  const labels = [...main.matchAll(/<div class="lp-block[^"]*"><p class="lp-label">([^<]*)<\/p>/g)].map((m) => text(m[1] ?? ''));
+  if (labels.join('|') !== LIVE_PAGE.blocks.join('|')) problems.push(`the live page's blocks are "${labels.join(', ')}", expected "${LIVE_PAGE.blocks.join(', ')}"`);
+  for (const [what, pattern] of [['the board', /<section id="live-board"><h2>Live board<\/h2>/], ['the board in its waiting state', /Reading the chain\./], ['the health panel', /<h2>Health<\/h2>/], ['the host panel', /Checking the host\./], ['the build list', /<h2>Build<\/h2><ul><li>Commit: /]] as const)
+    if (!pattern.test(main)) problems.push(`the live page lacks ${what}`);
+  if (/\sstyle=/.test(main)) problems.push('the live page is served with a style attribute');
+  if (/<script\b/.test(main.replace(/<script\b[^>]*nonce="[^"]*"[^>]*>/g, ''))) problems.push('the live page has a script tag without a nonce');
+  if (/[\u2013\u2014]/.test(text(main))) problems.push('the live page has a dash');
+  return problems;
+}
+
+/** The home page no longer carries the old panels: they are on /live. */
+export function homeWithoutLivePanels(body: string): string[] {
+  const problems: string[] = [];
+  if (/id="live-board"/.test(body)) problems.push('the home page still has the board (id live-board): it is on /live');
+  if (/Checking the host\./.test(body)) problems.push('the home page still has the host panel: it is on /live');
+  if (/<h2>Health<\/h2>/.test(body)) problems.push('the home page still has the health panel: it is on /live');
+  if (/class="home-rest"/.test(body)) problems.push('the home page still has the old content wrapper');
+  return problems;
+}
+
 export async function checkSite(base: string, development: boolean, fetcher: typeof fetch = fetch): Promise<HeaderReport[]> {
   const reports: HeaderReport[] = [];
   const nonces = new Set<string>();
@@ -702,7 +746,9 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
       problems.push(...markupProblems(body, nonce, base));
       if (request.assets === true && response.status === 200) problems.push(...(await assetProblems(body, base, fetcher)));
       if (request.json !== true && request.headers === undefined && /<html\b/.test(body)) problems.push(...chromeProblems(body));
+      if (request.live === true && response.status === 200) problems.push(...livePageProblems(body));
       if (request.landing !== undefined && response.status === 200) {
+        problems.push(...homeWithoutLivePanels(body));
         problems.push(...landingProblems(body, request.landing === 'debug'));
         problems.push(...storyProblems(body, storyOfRecord()));
         problems.push(...verifyProblems(body, verifyOfRecord()));

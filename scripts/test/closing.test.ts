@@ -15,7 +15,9 @@ import { closingProblems, topProblems } from '../check-site.ts';
 const root = new URL('../../', import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, root), 'utf8');
 const css = read('apps/web/src/app/landing.css');
-const closingCss = css.slice(css.lastIndexOf('/*', css.indexOf('The closing section: on an oxblood band')));
+const chromeAll = read('apps/web/src/app/chrome.css');
+// the back-to-top button's rules live in chrome.css now (it is on every page that ends in the footer), after the closing section's in landing.css
+const closingCss = css.slice(css.lastIndexOf('/*', css.indexOf('The closing section: on an oxblood band'))) + chromeAll.slice(chromeAll.lastIndexOf('/*', chromeAll.indexOf('The back-to-top button')));
 const stripComments = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, '');
 const G: OrbitGeometry = { halfW: 720, halfH: 330, boxHalfW: 260, boxHalfH: 180, narrow: false };
 

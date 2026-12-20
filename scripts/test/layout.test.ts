@@ -34,7 +34,7 @@ test('no rule makes the page itself scroll sideways or hides its overflow (that 
   // the same for the replay section: its sections and the scene around its sticky stage (the stage itself clips, as the hero's does)
   for (const selector of ['.reveal', '.reveal-inner', '.story-steps', '.story-visual'])
     for (const d of declarationsOf(landing, selector)) assert.ok(!/overflow|transform|contain:|will-change/.test(d), `${selector} has: ${d.trim()}`);
-  for (const d of [...declarationsOf(landing, '.scene'), ...declarationsOf(landing, '.home-rest')]) assert.ok(!/overflow|transform|contain:|will-change/.test(d), `an ancestor of the stage has: ${d.trim()}`);
+  for (const d of [...declarationsOf(landing, '.scene')]) assert.ok(!/overflow|transform|contain:|will-change/.test(d), `an ancestor of the stage has: ${d.trim()}`);
 });
 
 test('the pages that show a table put it in a box that scrolls', () => {
@@ -98,7 +98,7 @@ test('the landing\'s sections are one space apart: the scene hands over into the
   const tokens = readFileSync(new URL('../../apps/web/src/app/tokens.css', import.meta.url), 'utf8');
   assert.match(tokens, /--section-gap:\s*clamp\(/);
   assert.ok(declarationsOf(landing, '.trust').some((d) => /padding-top:\s*var\(--section-gap\)/.test(d)), 'the trust section starts one gap below what is above it');
-  assert.ok(declarationsOf(landing, '.home-rest').some((d) => /padding-top:\s*var\(--section-gap\)/.test(d)), 'the home content starts one gap below the trust section');
+  assert.ok(!/\.home-rest/.test(landing), 'the old home content is not on the landing any more: the page ends in the closing section and the footer');
   assert.ok(declarationsOf(landing, '.trust-figure').some((d) => /margin:[^;]*var\(--section-gap\)/.test(d)), 'the dependencies start one gap below the card');
   // the pinned scene lets its empty lower part go: the stage's tail is drawn into by what follows
   assert.ok(declarationsOf(landing, ".scene[data-dissolve='on']").some((d) => /margin-bottom:\s*calc\(-1 \* var\(--scene-tail, 0px\)\)/.test(d)));

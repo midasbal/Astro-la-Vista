@@ -1,7 +1,8 @@
 // The header in the browser: the morph from the full header to the floating pill and back, and the phone menu. On a screen narrower than 64rem the pill is the header all
 // the time (the stylesheet says so by itself) and only the menu runs. With reduced motion the morph is instant. The scroll is read once per frame; the morph is one number
-// (--hp, 0 the full header, 1 the pill) written to the header, and the stylesheet derives width, height, corner, padding and the parts' opacity from it.
-import { MORPH_REST_FULL, effectiveState, morphAtRest, morphStep, nextHeaderState, travelAfter, trapTarget } from './header-math.ts';
+// (--hp, 0 the full header, 1 the pill) written to the header, and the stylesheet derives width, height, corner, padding and the parts' opacity from it. Over the footer the header
+// (pill or full) steps aside: a second number (--ha, 0 shown, 1 aside) on the same spring slides it up and fades it out, and while it is out it is hidden from Tab and from assistive technology.
+import { MORPH_REST_FULL, PILL_EXIT_Y, asideEdge, effectiveState, morphAtRest, morphStep, nextAside, nextHeaderState, travelAfter, trapTarget } from './header-math.ts';
 import type { HeaderState, Morph } from './header-math.ts';
 
 const WIDE = '(min-width: 64rem)';
@@ -28,6 +29,12 @@ export function startHeader(header: HTMLElement): () => void {
   let frame = 0;
   let lastNow = 0;
   let written = '';
+  let aside = false;
+  let asideMorph: Morph = MORPH_REST_FULL;
+  let writtenAside = '';
+  let rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const footer = document.querySelector<HTMLElement>('.site-footer');
+  const asideTarget = (): number => (aside ? 1 : 0);
   const target = (): number => (state === 'pill' ? 1 : 0);
   const paint = (): void => {
     const p = Math.round(morph.p * 10000) / 10000;
@@ -38,14 +45,26 @@ export function startHeader(header: HTMLElement): () => void {
     // the links are hidden from Tab only once the header has become a pill, and are back the moment it starts to open
     header.dataset.pill = state === 'pill' && p >= 0.5 ? 'true' : 'false';
   };
+  const paintAside = (): void => {
+    const a = Math.round(asideMorph.p * 10000) / 10000;
+    const key = `${a}|${aside}`;
+    if (key === writtenAside) return;
+    writtenAside = key;
+    header.style.setProperty('--ha', String(a));
+    // out of Tab and out of the accessibility tree (the stylesheet hides it) from the middle of the move out until it starts to come back
+    header.dataset.aside = aside && a >= 0.5 ? 'true' : 'false';
+  };
   const tick = (now: number): void => {
     frame = 0;
     const dt = lastNow === 0 ? 16 : now - lastNow;
     lastNow = now;
     morph = morphStep(morph, target(), dt);
     if (morphAtRest(morph, target())) morph = { p: target(), v: 0 };
-    paint();
-    if (morph.p !== target() || morph.v !== 0) frame = requestAnimationFrame(tick);
+    asideMorph = morphStep(asideMorph, asideTarget(), dt);
+    if (morphAtRest(asideMorph, asideTarget())) asideMorph = { p: asideTarget(), v: 0 };
+    if (wide.matches) paint();
+    paintAside();
+    if (morph.p !== target() || morph.v !== 0 || asideMorph.p !== asideTarget() || asideMorph.v !== 0) frame = requestAnimationFrame(tick);
     else lastNow = 0;
   };
   const kick = (): void => {
@@ -74,13 +93,29 @@ export function startHeader(header: HTMLElement): () => void {
       paint();
     } else kick();
   };
+  /** Steps aside over the footer, comes back below it; never while keyboard focus is in the header, and never at the very top of a page. */
+  const judgeAside = (): void => {
+    if (footer === null) return;
+    const next = focusInside || window.scrollY <= PILL_EXIT_Y ? false : nextAside(aside, footer.getBoundingClientRect().top, asideEdge(rootPx, wide.matches && state === 'full'));
+    if (next === aside) return;
+    aside = next;
+    if (reduce.matches) {
+      asideMorph = { p: asideTarget(), v: 0 };
+      paintAside();
+    } else kick();
+  };
   let scrollFrame = 0;
   const onScroll = (): void => {
     if (scrollFrame !== 0) return;
     scrollFrame = requestAnimationFrame((now) => {
       scrollFrame = 0;
       if (wide.matches) decide(now);
+      judgeAside();
     });
+  };
+  const onResize = (): void => {
+    rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    judgeAside();
   };
   const applyMode = (): void => {
     if (!wide.matches) {
@@ -104,6 +139,7 @@ export function startHeader(header: HTMLElement): () => void {
     const target = e.target as HTMLElement;
     if (!target.matches(':focus-visible')) return;
     focusInside = true;
+    judgeAside();
     show(performance.now());
   };
   const onFocusOut = (e: FocusEvent): void => {
@@ -111,13 +147,16 @@ export function startHeader(header: HTMLElement): () => void {
     const to = e.relatedTarget as Node | null;
     if (to !== null && header.contains(to)) return;
     focusInside = false;
+    judgeAside();
     // the way back is judged like any other change: not before the dwell is over
     const wait = Math.max(0, 320 - (performance.now() - changedAt));
     if (wait === 0) show(performance.now());
     else window.setTimeout(() => { if (!focusInside) show(performance.now()); }, wait);
   };
   applyMode();
+  judgeAside();
   wide.addEventListener('change', applyMode);
+  window.addEventListener('resize', onResize);
   header.addEventListener('focusin', onFocusIn);
   header.addEventListener('focusout', onFocusOut);
   window.addEventListener('scroll', onScroll, { passive: true });
@@ -126,6 +165,9 @@ export function startHeader(header: HTMLElement): () => void {
     header.removeEventListener('focusin', onFocusIn);
     header.removeEventListener('focusout', onFocusOut);
     window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('resize', onResize);
+    header.style.removeProperty('--ha');
+    header.removeAttribute('data-aside');
     if (frame !== 0) cancelAnimationFrame(frame);
     if (scrollFrame !== 0) cancelAnimationFrame(scrollFrame);
     header.style.removeProperty('--hp');
