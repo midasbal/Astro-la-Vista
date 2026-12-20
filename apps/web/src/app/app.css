@@ -883,7 +883,7 @@
  * The wallet page and the notification system.
  *   actions   .ap-action      one action: title, what it does, the form, the facts (prompts, fee, undo), the buttons, where it stands
  *   buttons   .ap-actions     a row of buttons and, under it, the reason for each one that is not available (aria-disabled buttons stay reachable)
- *   notices   .ap-dock        the notifications, entering on the header's spring (--np is written by the script); .ap-recent is the list of what finished
+ *   notices   (the corner card is components/app/notices.css); .ap-recent is the list of what finished
  */
 
 /* a button that is not available: still reachable by keyboard, never silent (its reason is under the row) */
@@ -1080,124 +1080,6 @@ button.primary[aria-disabled='true']:hover {
 .ap-meta .ap-actions {
   margin: 0;
 }
-/* the notifications */
-.ap-dock {
-  position: fixed;
-  z-index: 36;
-  left: max(var(--space-3), env(safe-area-inset-left));
-  right: max(var(--space-3), env(safe-area-inset-right));
-  bottom: max(var(--space-3), env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  max-height: min(42svh, calc(100svh - 7rem));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  pointer-events: none;
-}
-.ap-dock[data-empty='true'] {
-  display: none;
-}
-.ap-ncard {
-  --np: 0;
-  position: relative;
-  box-sizing: border-box;
-  flex: none;
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  background: var(--oxblood);
-  border: 1px solid var(--oxblood-line);
-  border-left: 3px solid var(--muted);
-  opacity: var(--np);
-  translate: 0 calc((1 - var(--np)) * 1.25rem);
-  pointer-events: auto;
-}
-.ap-ncard[data-state='working'] {
-  border-left-style: dashed;
-}
-.ap-ncard[data-state='done'] {
-  border-left-color: var(--state-quiet);
-}
-.ap-ncard[data-state='failed'] {
-  border-left-color: var(--accent);
-}
-.ap-ncard-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  min-height: 1.5rem;
-}
-.ap-ncard-state {
-  font-family: var(--font-mono);
-  font-size: var(--step--2);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.ap-ncard-action {
-  order: 3;
-  flex-basis: 100%;
-  min-width: 0;
-  font-weight: 700;
-  color: var(--text);
-}
-.ap-ncard-close {
-  display: grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  order: 2;
-  margin: -0.6rem -0.75rem -0.6rem auto;
-  padding: 0;
-  color: var(--muted);
-  border-color: transparent;
-}
-.ap-ncard-close:hover:not(:disabled) {
-  color: var(--text);
-  background: transparent;
-  border-color: var(--muted);
-}
-.ap-ncard p {
-  max-width: none;
-  margin: var(--space-2) 0 0;
-}
-.ap-ncard-text {
-  font-size: var(--step--1);
-  line-height: 1.5;
-  color: var(--text);
-}
-.ap-ncard-wait,
-.ap-ncard-next {
-  font-size: var(--step--1);
-  line-height: 1.5;
-  color: var(--read);
-}
-.ap-ncard-wait {
-  color: var(--muted);
-}
-.ap-ncard-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  font-family: var(--font-mono);
-  font-size: var(--step--2);
-  color: var(--muted);
-}
-.ap-ncard-meta a {
-  color: var(--read);
-}
-.ap-ncard-clock {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 2px;
-  width: calc(var(--left, 1) * 100%);
-  background: var(--state-quiet);
-}
-.ap-ncard[data-held='true'] .ap-ncard-clock {
-  background: var(--muted);
-}
-
 /* what finished, newest first */
 .ap-recent {
   display: grid;
@@ -1259,23 +1141,6 @@ button.primary[aria-disabled='true']:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-/* from 64rem the dock sits in the title column at the foot of the window: the actions are in the content column and the header is at the top */
-@media (min-width: 64rem) {
-  .ap-dock {
-    max-height: calc(100svh - 7rem);
-    --dock-gap: clamp(2rem, 5vw, 6rem);
-    right: auto;
-    left: calc(max(0px, (100vw - var(--wide-width)) / 2) + var(--wide-pad));
-    bottom: var(--space-5);
-    width: min(24rem, calc((min(100vw, var(--wide-width)) - 2 * var(--wide-pad) - var(--dock-gap) - 1rem) / 3));
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ap-ncard {
-    translate: none;
-  }
-}
-
 /* The passkey check (/passkey-check): the one-line result in a box the visitor can select and copy. */
 .ap-lineout {
   box-sizing: border-box;

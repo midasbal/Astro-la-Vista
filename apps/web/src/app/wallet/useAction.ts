@@ -25,9 +25,8 @@ export interface ActionMeta {
   /** The sentence for a finished action, in plain words, and the next sensible step. */
   done: string;
   next?: string;
-  /** The steps of the whole flow this action is part of: where this action's two steps begin (0 for the first) and how many there are in all (2 for a single action, 4 for Supply more). */
-  first?: number;
-  of?: number;
+  /** For an action that asks for more than one passkey prompt: which prompt this action is, of how many (Supply more: 1 of 2 for the supply, 2 of 2 for the new exit rule). Never a count of steps. */
+  prompt?: { n: number; of: number };
   /** False when another action of the same flow follows (the supply of Supply more): the notice goes on working instead of finishing. */
   final?: boolean;
   /** The contracts of the stack, so that a refusal by the policy or the batch helper is said with its own words. */
@@ -60,13 +59,14 @@ export function useAction(onDone: (hash: string) => Promise<void>, meta: () => A
   const [text, setText] = useState('');
   const again = useRef(0);
 
-  const first = (): number => meta().first ?? 0;
-  const of = (): number => meta().of ?? 2;
-  const step = (n: 1 | 2): { n: number; of: number } => ({ n: first() + n, of: of() });
+  const prompt = (): { prompt: { n: number; of: number } } | Record<string, never> => {
+    const p = meta().prompt;
+    return p === undefined ? {} : { prompt: p };
+  };
   const progress = (line: string) => {
     setLines((all) => [...all, line]);
     const m = meta();
-    notify({ id: m.id, action: m.name, state: 'working', text: line, step: step(1), waiting: 'the network' });
+    notify({ id: m.id, action: m.name, state: 'working', text: line, ...prompt(), waiting: 'the network' });
   };
 
   async function prepare(how: (how: Preparing) => Promise<Prepared>, fresh = true) {
@@ -81,7 +81,7 @@ export function useAction(onDone: (hash: string) => Promise<void>, meta: () => A
     prepared.current = undefined;
     dispatch({ type: 'prepare' });
     const m = meta();
-    notify({ id: m.id, action: m.name, state: 'working', text: `Checking ${m.name.toLowerCase()} on the network. Nothing is signed yet.`, step: step(1), waiting: 'the network' });
+    notify({ id: m.id, action: m.name, state: 'working', text: `Checking ${m.name.toLowerCase()} on the network. Nothing is signed yet.`, ...prompt(), waiting: 'the network' });
     try {
       const made = await how({ progress: (line) => mine === latest.current && progress(line), fresh });
       if (mine !== latest.current) return;
@@ -90,7 +90,7 @@ export function useAction(onDone: (hash: string) => Promise<void>, meta: () => A
       const summary = { label: made.call.label, fee: made.call.fee, cap: made.call.cap, prompts: made.call.prompts, ...(made.call.note ? { note: made.call.note } : {}) };
       dispatch({ type: 'prepared', summary });
       const again2 = meta();
-      notify({ id: again2.id, action: again2.name, state: 'working', label: 'Ready to confirm', text: readyLine(made.text, summary), step: step(2), waiting: 'you: press "Confirm with passkey" when you are ready' });
+      notify({ id: again2.id, action: again2.name, state: 'working', label: 'Ready to confirm', text: readyLine(made.text, summary), ...prompt(), waiting: 'you: press "Confirm with passkey" when you are ready' });
     } catch (error) {
       if (mine === latest.current) fail(error);
     }
@@ -112,7 +112,7 @@ export function useAction(onDone: (hash: string) => Promise<void>, meta: () => A
     // nothing is awaited before the passkey is asked: a phone browser counts the tap as the person's only for a moment
     dispatch({ type: 'confirm' });
     const m = meta();
-    notify({ id: m.id, action: m.name, state: 'working', text: `Confirming ${m.name.toLowerCase()}: approve the passkey prompt, then the network takes it in. This takes a few seconds.`, step: step(2), waiting: 'your passkey, then the network' });
+    notify({ id: m.id, action: m.name, state: 'working', text: `Confirming ${m.name.toLowerCase()}: approve the passkey prompt, then the network takes it in. This takes a few seconds.`, ...prompt(), waiting: 'your passkey, then the network' });
     try {
       const done = await call.confirm();
       // from here on a read at an older ledger than this transaction's is a node that is behind, and is read again
@@ -120,7 +120,7 @@ export function useAction(onDone: (hash: string) => Promise<void>, meta: () => A
       dispatch({ type: 'confirmed', hash: done.hash, signatures: done.passkeySignatures });
       setDoneAt(done.ledger);
       const d = meta();
-      if (d.final === false) notify({ id: d.id, action: d.name, state: 'working', text: d.done, ...(first() + 3 <= of() ? { step: { n: first() + 3, of: of() } } : {}), waiting: 'the network', tx: done.hash, ledger: done.ledger });
+      if (d.final === false) notify({ id: d.id, action: d.name, state: 'working', text: d.done, waiting: 'the network', tx: done.hash, ledger: done.ledger });
       else notify({ id: d.id, action: d.name, state: 'done', text: d.done, ...(d.next !== undefined ? { next: d.next } : {}), tx: done.hash, ledger: done.ledger });
       await onDone(done.hash);
     } catch (error) {
@@ -136,7 +136,7 @@ export function useAction(onDone: (hash: string) => Promise<void>, meta: () => A
           return;
         }
         const r = meta();
-        notify({ id: r.id, action: r.name, state: 'working', label: 'Checking again', text: 'The network refused this after a clean check. Nothing changed. It is being checked again; press "Confirm with passkey" once more and the passkey will ask again.', step: step(1), waiting: 'the network' });
+        notify({ id: r.id, action: r.name, state: 'working', label: 'Checking again', text: 'The network refused this after a clean check. Nothing changed. It is being checked again; press "Confirm with passkey" once more and the passkey will ask again.', ...prompt(), waiting: 'the network' });
         await prepare(make.current, false);
         return;
       }

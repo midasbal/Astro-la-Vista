@@ -2,27 +2,25 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Chain, TxSource } from '@astro/chain';
-import { LEVELS, SUPPLY_MORE_TEXT, messages, owns, resultLine, resultStillTrue, parseAmount, planWithdraw, prepareArming, prepareDisarm, prepareRearm, prepareSupply, nextExitRound, prepareWithdraw, supplyMoreOffer } from '@astro/wallet';
+import { LEVELS, SUPPLY_MORE_TEXT, messages, owns, resultLine, resultStillTrue, parseAmount, supplyMoreOffer } from '@astro/wallet';
 import type { ActionName, ExitNext, Messages, PoolState, SmartWallet, WithdrawPlan } from '@astro/wallet';
-import { Facts, Notice, Section } from '../../components/app/kit.tsx';
+import { Facts, Notice } from '../../components/app/kit.tsx';
 import { useNotify } from '../../components/app/Notices.tsx';
 import { explain } from '../../landing/wallet-errors.ts';
-import { BRIEFS, SECTIONS, WHY, amountProblem, exitEndWords, exitRoundWords, levelName, stackName, withdrawWords } from '../../landing/wallet-page.ts';
+import { BRIEFS, WHY, amountProblem, exitEndWords, exitRoundWords, levelName, stackName, withdrawWords } from '../../landing/wallet-page.ts';
 import type { StackKey } from '../../landing/wallet-page.ts';
-import { poolRead, stackIds, stackOf, txUrl, type StackId } from '../../lib/client.ts';
+import { stackIds, stackOf, txUrl, type StackId } from '../../lib/client.ts';
 import { amountText } from '../../lib/numbers.ts';
-import { ActionCard, Field } from './parts.tsx';
+import { ActionButtons, ActionCard, Field } from './parts.tsx';
 import { PracticeFunds } from './practice-parts.tsx';
 import { StackSwitch } from './StackSwitch.tsx';
+import { StepSection, useShow } from './shell.tsx';
+import { useWalletApi } from './wallet-api.tsx';
 import { useAction } from './useAction.ts';
 
 interface Props {
   address: string;
   wallet: SmartWallet;
-  chain: () => Chain;
-  /** The throwaway account, opened when something is sent. It pays fees only. */
-  payer: () => Promise<TxSource>;
   stack: StackId;
   onStack: (id: StackId) => void;
   /** What the wallet page read for this wallet on this stack, as one snapshot; undefined while it is being read. */
@@ -31,12 +29,17 @@ interface Props {
   reload: (done?: (pool: PoolState) => boolean) => Promise<boolean>;
   /** Told whenever one of the pool's actions starts or stops working, so another action of the page can wait for it. */
   onBusy: (busy: boolean) => void;
+  /** True while the visitor is in the middle of an action here (working, or checked and waiting for the confirm, or the second prompt of Supply more): the page does not move on to another section meanwhile. */
+  onHold: (holding: boolean) => void;
   /** Another action of the page (a payment) is working. */
   busyElsewhere: boolean;
   /** Practice funds arrived: the page reads the wallet again. */
   onFunded: () => void;
-  /** The practice controls, shown between Protect your savings and Manage. */
+  /** The practice controls (the section Try an alarm), shown between Turn on protection and Manage. */
   between: ReactNode;
+  /** Whether the visitor pressed "Use this pool", and what that press does. */
+  chosen: boolean;
+  onChosen: () => void;
   /** More actions for the Manage section (the payment). */
   manageExtra: ReactNode;
 }
@@ -44,8 +47,10 @@ interface Props {
 const NO_STACK = 'The wallet is still being read on this stack. This is available in a few seconds.';
 
 /** The pool: which pool, what the wallet holds there, protecting savings (supply and arm, supply more, re-arm) and managing them (withdraw, Exit now, disarm). Every flow is prepare, then confirm with the passkey. */
-export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state, reload, onBusy, busyElsewhere, onFunded, between, manageExtra }: Props) {
+export function PoolPanel({ address, wallet, stack, onStack, state, reload, onBusy, onHold, busyElsewhere, onFunded, between, manageExtra, chosen, onChosen }: Props) {
   const { notify } = useNotify();
+  const flows = useWalletApi().pool;
+  const show = useShow();
   const held = state?.held;
   // null: read, and there is no exit rule; undefined: not read yet
   const rule = state === undefined ? undefined : (state.rule ?? null);
@@ -85,7 +90,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
       setProblem(undefined);
       try {
         const settled = await reload(done);
-        if (!settled) setProblem({ text: 'The change went through, but this node has not shown it yet.', next: 'Tap Refresh in a few seconds.' });
+        if (!settled) setProblem({ text: 'The change went through, but this node has not shown it yet.', next: 'The page reads again by itself in a few seconds.' });
       } catch (error) {
         setProblem(explain(error));
       }
@@ -98,28 +103,28 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
     setOutPlan('');
     if (outSymbol === '') return;
     let current = true;
-    planWithdraw(poolRead(chain(), stack), address, outSymbol)
+    flows.planWithdraw(stack, address, outSymbol)
       .then((plan: WithdrawPlan) => current && setOutPlan(`Supplied: ${amountText(plan.position)} ${outSymbol}. You can withdraw up to ${amountText(plan.max)} now.${plan.partial ? ' That is less than your whole position: the pool lends most of what is supplied, and the rest can be withdrawn later.' : ''}`))
       .catch((error: unknown) => current && setOutPlan(explain(error, known).text));
     return () => {
       current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [address, chain, outSymbol, stack, state]);
+  }, [address, flows, outSymbol, stack, state]);
 
   // what each action waits to see after it went through
   const before = useRef<{ rule?: number; balance?: bigint; symbol?: string }>({});
   const balanceOf = (pool: PoolState, wanted: string | undefined): bigint => pool.held.find((a) => a.symbol === wanted)?.balance ?? 0n;
   // whose messages are on the screen: each action shows its own, and the result of the last one is a line of its own
   const [msgs, msg] = useReducer(messages, {} as Messages);
-  const meta = (id: string, name: string, done: () => string, more: { next?: string; first?: number; of?: number; final?: boolean } = {}) => () => ({ id, name, done: done(), known, ...more });
+  const meta = (id: string, name: string, done: () => string, more: { next?: string; prompt?: { n: number; of: number }; final?: boolean } = {}) => () => ({ id, name, done: done(), known, ...more });
 
   const arm = useAction(
     async (hash) => {
       msg({ type: 'done', action: 'arm', hash });
       await load((d) => d.rule !== undefined);
     },
-    meta('arm', 'Supply and arm', () => said.current['arm'] ?? 'Supplied and armed.', { next: 'Next: try an alarm (step 4).' }),
+    meta('arm', 'Supply and arm', () => said.current['arm'] ?? 'Supplied and armed.', { next: 'Next: try an alarm.' }),
   );
   const rearm = useAction(
     async (hash) => {
@@ -133,7 +138,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
       msg({ type: 'done', action: 'disarm', hash });
       await load((d) => d.rule === undefined);
     },
-    meta('disarm', 'Disarm', () => 'Disarmed: your exit rule is removed. Your passkey rule stays.', { next: 'Your money stays supplied. Arm again with Supply and arm whenever you like.' }),
+    meta('disarm', 'Disarm', () => 'Disarmed: your exit rule is removed. Your passkey still signs for this wallet.', { next: 'Your money stays supplied. Arm again with Supply and arm whenever you like.' }),
   );
   const out = useAction(
     async (hash) => {
@@ -150,7 +155,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
       setMoreStep2(before.current.symbol);
       doMoreRearm(before.current.symbol as string);
     },
-    meta('more', 'Supply more', () => 'Supplied. Now the exit rule is replaced so that it covers the new money: you will be asked for one more passkey prompt.', { first: 0, of: 4, final: false }),
+    meta('more', 'Supply more', () => 'Supplied. Now the exit rule is replaced so that it covers the new money: you will be asked for one more passkey prompt.', { prompt: { n: 1, of: 2 }, final: false }),
   );
   const moreRearm = useAction(
     async (hash) => {
@@ -158,7 +163,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
       setMoreStep2(undefined);
       await load((d) => d.rule !== undefined && d.rule.rule !== before.current.rule);
     },
-    meta('more', 'Supply more', () => 'Supplied and re-armed: the exit rule now covers everything the wallet has supplied here.', { first: 2, of: 4 }),
+    meta('more', 'Supply more', () => 'Supplied and re-armed: the exit rule now covers everything the wallet has supplied here.', { prompt: { n: 2, of: 2 } }),
   );
   // Exit now: one round per passkey prompt. After each round the pool is read again; the next round is prepared at once (no prompt for that)
   // and the sentence says so, until nothing is left, the pool lets nothing more out, or the round limit is reached.
@@ -170,13 +175,13 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
       let next: ExitNext | undefined;
       for (let tries = 0; tries < 6 && next === undefined; tries++) {
         // a node can answer a moment late: read until the position has moved
-        const seen = await nextExitRound(poolRead(chain(), stack), address, exitRound.current + 1, took).catch(() => undefined);
+        const seen = await flows.nextExitRound(stack, address, exitRound.current + 1, took).catch(() => undefined);
         if (seen !== undefined && (seen.kind !== 'take' || seen.plan.position < (took?.position ?? 0n))) next = seen;
         else await new Promise((resolve) => setTimeout(resolve, 1500));
       }
       await load();
       if (next === undefined) {
-        const line = 'The round went through, but this node has not shown it yet. Tap Refresh, then press the button again.';
+        const line = 'That went through, but this node has not shown it yet. The page reads again by itself; then press the button again.';
         setExitLog((all) => [...all, line]);
         notify({ id: 'exit', action: 'Exit now', state: 'done', text: line, tx: hash });
         return;
@@ -187,11 +192,12 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
       if (next.kind === 'take') await startExitRound(next);
       else notify({ id: 'exit', action: 'Exit now', state: 'done', text: next.kind === 'done' ? `Everything is back in your wallet. ${line}` : line, tx: hash });
     },
-    meta('exit', 'Exit now', () => (lastRound.current === undefined ? 'A round of Exit now went through.' : `${amountText(lastRound.current.amount)} ${lastRound.current.symbol} is back in your wallet.`), { first: 0, of: 2, final: false }),
+    meta('exit', 'Exit now', () => (lastRound.current === undefined ? 'A round of Exit now went through.' : `${amountText(lastRound.current.amount)} ${lastRound.current.symbol} is back in your wallet.`), { final: false }),
   );
   const anyBusy = arm.busy || rearm.busy || disarm.busy || out.busy || exit.busy || more.busy || moreRearm.busy;
   useEffect(() => onBusy(anyBusy), [anyBusy, onBusy]);
-  const env = async () => ({ ...poolRead(chain(), stack), payer: await payer() });
+  const holding = anyBusy || moreStep2 !== undefined || [arm, rearm, disarm, out, exit, more, moreRearm].some((a) => a.state.step === 'ready');
+  useEffect(() => onHold(holding), [holding, onHold]);
   const all = { arm, rearm, disarm, withdraw: out, exit, more, moreRearm };
   const clear = () => {
     Object.values(all).forEach((action) => action.reset());
@@ -206,7 +212,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
     onStack(stack);
   };
 
-  const recorded = (seen: { symbol: string }) => `Recorded the ${seen.symbol} reserve the exit rule will watch, in a transaction of its own. The throwaway account (the free test-XLM account this page keeps in this browser) paid for it, and it needed no passkey.`;
+  const recorded = (seen: { symbol: string }) => `Recorded the ${seen.symbol} reserve the exit rule will watch, in a transaction of its own. The fee account (a temporary account this browser keeps, funded with free test XLM) paid for it, and it needed no passkey.`;
 
   const doArm = () => {
     begin('arm');
@@ -215,7 +221,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
     const shown = amountText(safe(picked.amount));
     said.current['arm'] = `Supplied ${shown} ${picked.symbol} and armed the ${levelName(picked.level)} exit rule.`;
     void arm.prepare(async ({ progress, fresh }) => {
-      const result = await prepareArming(await env(), wallet, { symbol: picked.symbol, amount: parseAmount(picked.amount), level: picked.level }, { progress, observe: fresh });
+      const result = await flows.prepareArming(stack, wallet, { symbol: picked.symbol, amount: parseAmount(picked.amount), level: picked.level }, { progress, observe: fresh });
       for (const seen of result.observed) progress(recorded(seen));
       return { call: result.prepared, text: `Ready to supply ${shown} ${picked.symbol} and arm the ${levelName(picked.level)} exit rule.` };
     });
@@ -226,7 +232,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
     before.current = { rule: picked.old };
     said.current['rearm'] = `Re-armed with the ${levelName(picked.level)} level: a new exit rule with today's prices replaced the old one.`;
     void rearm.prepare(async ({ progress, fresh }) => {
-      const result = await prepareRearm(await env(), wallet, picked.level, { progress, observe: fresh });
+      const result = await flows.prepareRearm(stack, wallet, picked.level, { progress, observe: fresh });
       for (const seen of result.observed) progress(recorded(seen));
       before.current = { rule: result.oldRule };
       return { call: result.prepared, text: `Ready to re-arm with the ${levelName(picked.level)} level: your current exit rule is replaced by a new one.` };
@@ -238,24 +244,24 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
     const shown = amountText(safe(picked.amount));
     before.current = { symbol: picked.symbol, balance: held?.find((a) => a.symbol === picked.symbol)?.balance ?? 0n, rule: picked.rule };
     void more.prepare(async () => {
-      const result = await prepareSupply(await env(), wallet, picked.symbol, parseAmount(picked.amount));
-      return { call: result.prepared, text: `Step 1 of 2: ready to supply ${shown} ${picked.symbol} to the pool.` };
+      const result = await flows.prepareSupply(stack, wallet, picked.symbol, parseAmount(picked.amount));
+      return { call: result.prepared, text: `Prompt 1 of 2: ready to supply ${shown} ${picked.symbol} to the pool.` };
     });
   };
   const doMoreRearm = (assetSymbol: string) => {
     const keep = rule?.level ?? level;
     before.current = { ...before.current, rule: rule?.rule };
     void moreRearm.prepare(async ({ progress, fresh }) => {
-      const result = await prepareRearm(await env(), wallet, keep, { progress, observe: fresh, symbol: assetSymbol });
+      const result = await flows.prepareRearm(stack, wallet, keep, { progress, observe: fresh, symbol: assetSymbol });
       for (const seen of result.observed) progress(recorded(seen));
       before.current = { ...before.current, rule: result.oldRule };
-      return { call: result.prepared, text: `Step 2 of 2: ready to re-arm with the ${levelName(keep)} level, so that the exit rule covers the new money.` };
+      return { call: result.prepared, text: `Prompt 2 of 2: ready to put the new exit rule on (${levelName(keep)} level), so that it covers the new money.` };
     });
   };
   const doDisarm = () => {
     begin('disarm');
     void disarm.prepare(async () => {
-      const result = await prepareDisarm(await env(), wallet);
+      const result = await flows.prepareDisarm(stack, wallet);
       return { call: result.prepared, text: 'Ready to remove your exit rule.' };
     });
   };
@@ -264,7 +270,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
     const picked = { symbol: outSymbol, amount: outAmount.trim() };
     before.current = { symbol: picked.symbol, balance: held?.find((a) => a.symbol === picked.symbol)?.balance ?? 0n };
     void out.prepare(async ({ progress }) => {
-      const result = await prepareWithdraw(await env(), wallet, picked.symbol, picked.amount === '' ? undefined : parseAmount(picked.amount));
+      const result = await flows.prepareWithdraw(stack, wallet, picked.symbol, picked.amount === '' ? undefined : parseAmount(picked.amount));
       progress(withdrawWords(result.plan));
       said.current['withdraw'] = `Withdrawn: ${amountText(result.plan.amount)} ${result.plan.symbol} is back in your wallet.`;
       return { call: result.prepared, text: `Ready to withdraw ${amountText(result.plan.amount)} ${result.plan.symbol} to your wallet.` };
@@ -276,7 +282,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
     const symbolNow = next.plan.symbol;
     const sentence = exitRoundWords(next.plan, exitRound.current, exitRound.current > 1 ? lastRound.current : undefined);
     await exit.prepare(async () => {
-      const result = await prepareWithdraw(await env(), wallet, symbolNow);
+      const result = await flows.prepareWithdraw(stack, wallet, symbolNow);
       lastRound.current = { amount: result.plan.amount, symbol: symbolNow, position: result.plan.position };
       return { call: result.prepared, text: `Ready: ${sentence.charAt(0).toLowerCase()}${sentence.slice(1)}` };
     });
@@ -287,7 +293,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
     exitRound.current = 1;
     lastRound.current = undefined;
     try {
-      const first = await nextExitRound(poolRead(chain(), stack), address, 1);
+      const first = await flows.nextExitRound(stack, address, 1);
       setExitLog([first.kind === 'take' ? exitRoundWords(first.plan, 1) : exitEndWords(first.line)]);
       if (first.kind === 'take') await startExitRound(first);
     } catch (error) {
@@ -319,6 +325,14 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
   const outProblem = reading ?? (supplied.length === 0 ? WHY.nothingSupplied : outAmount.trim() === '' ? undefined : amountProblem(outAmount, state?.supplied.find((p) => p.symbol === outSymbol)?.value, outSymbol));
   const rearmProblem = reading ?? (supplied.length === 0 ? 'There is nothing supplied to re-arm over. Supply more puts money in and re-arms in the same go.' : rule !== null && rule !== undefined && rule.alarm !== 0 ? WHY.alarmOn(rule.alarm) : undefined);
 
+  const poolSummary = chosen || armedNow || supplied.length > 0 ? stackName(key) : undefined;
+  const protectSummary =
+    armedNow && rule !== undefined && rule !== null
+      ? supplied.length > 0
+        ? `Supplied ${(state?.supplied ?? []).map((p) => `${amountText(p.value)} ${p.symbol}`).join(', ')}, ${levelName(rule.level)} exit rule`
+        : 'Exit rule on, nothing supplied'
+      : undefined;
+
   const levels = (name: string, onPick: (id: number) => void, disabled: boolean) => (
     <fieldset className="ap-choices" disabled={disabled}>
       <legend className="ap-field-label">Level</legend>
@@ -336,7 +350,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
 
   return (
     <>
-      <Section {...SECTIONS.pool}>
+      <StepSection id="pool" summary={poolSummary}>
         <StackSwitch
           ids={ids}
           value={stack}
@@ -363,18 +377,32 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
             <p className="ap-sub-text">
               {key === 'stack2'
                 ? 'Nothing yet: this pool lends practice USDC, and the wallet holds none. Press "Get practice funds" right here for free practice USDC; it shows in this list in a few seconds.'
-                : 'Nothing yet: this pool takes test XLM, and the wallet holds none. Put test XLM in the wallet (step 1) and it shows here.'}
+                : 'Nothing yet: this pool takes test XLM, and the wallet holds none. Add test money first, and it shows here.'}
             </p>
             {key === 'stack2' && <PracticeFunds address={address} stack="stack2" after={onFunded} busyElsewhere={anyBusy || busyElsewhere} anchor={false} />}
           </>
         )}
+        <ActionButtons
+          specs={[
+            {
+              key: 'use-pool',
+              label: `Use ${stackName(key)}`,
+              primary: !chosen && !armedNow && supplied.length === 0,
+              blocked: reading ?? (holds.length === 0 ? WHY.nothingHeld(key) : undefined),
+              onClick: () => {
+                onChosen();
+                show('protect');
+              },
+            },
+          ]}
+        />
         <p className="ap-small">
           Anyone with the address can read your wallet&apos;s{' '}
           <a href={`/check/${address}?stack=${stack}`}>public status page</a>, with no sign-in.
         </p>
-      </Section>
+      </StepSection>
 
-      <Section {...SECTIONS.protect}>
+      <StepSection id="protect" summary={protectSummary}>
         {result(['arm', 'rearm', 'more', 'moreRearm'])}
         {rule === null && (
           <ActionCard
@@ -388,7 +416,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
             busyElsewhere={elsewhere(arm.busy)}
             visible={owns(msgs, 'arm')}
             done={said.current['arm'] ?? 'Supplied and armed.'}
-            next="Next: try an alarm (step 4)."
+            next="Next: try an alarm."
           >
             <div className="ap-form">
               <Field label="Asset">
@@ -446,10 +474,10 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
               action={more}
               prepareLabel="Check the supply"
               onPrepare={doMore}
-              blocked={moreStep2 !== undefined ? 'Step 2 of 2 is waiting below: finish it first. This is available again when it is done.' : moreProblem}
+              blocked={moreStep2 !== undefined ? 'The second prompt is waiting below: finish it first. This is available again when it is done.' : moreProblem}
               busyElsewhere={elsewhere(more.busy || moreRearm.busy)}
               visible={owns(msgs, 'more')}
-              steps={{ first: 0, of: 4 }}
+              prompt={{ n: 1, of: 2 }}
               done="Supplied."
             >
               <p className="ap-small">{SUPPLY_MORE_TEXT}</p>
@@ -486,7 +514,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
               {moreStep2 !== undefined && (
                 <div className="ap-step2">
                   <p className="ap-sub-text">
-                    <strong>Step 2 of 2: re-arm.</strong> It is prepared for you; confirm to finish.
+                    <strong>Prompt 2 of 2: the new exit rule.</strong> It is prepared for you; confirm to finish.
                   </p>
                   <ActionCard
                     id="supply-more-rearm"
@@ -496,7 +524,7 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
                     prepareLabel="Check the re-arm"
                     onPrepare={() => doMoreRearm(moreStep2)}
                     busyElsewhere={elsewhere(moreRearm.busy)}
-                    steps={{ first: 2, of: 4 }}
+                    prompt={{ n: 2, of: 2 }}
                     done="Supplied and re-armed."
                   />
                 </div>
@@ -523,11 +551,11 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
             )}
           </>
         )}
-      </Section>
+      </StepSection>
 
       {between}
 
-      <Section {...SECTIONS.manage}>
+      <StepSection id="manage">
         {result(['withdraw', 'exit', 'disarm'])}
         <ActionCard
           id="withdraw"
@@ -607,12 +635,12 @@ export function PoolPanel({ address, wallet, chain, payer, stack, onStack, state
             blocked={reading}
             busyElsewhere={elsewhere(disarm.busy)}
             visible={owns(msgs, 'disarm')}
-            done="Disarmed: your exit rule is removed. Your passkey rule stays."
+            done="Disarmed: your exit rule is removed. Your passkey still signs for this wallet."
             next="Your money stays supplied."
           />
         )}
         {manageExtra}
-      </Section>
+      </StepSection>
     </>
   );
 }

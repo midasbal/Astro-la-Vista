@@ -1,0 +1,241 @@
+/*
+ * The corner card (components/app/Notices.tsx). Tokens only. Its entrance and exit are the header's spring, driven from script (--np is its position, 0 away and 1 shown); the squares that fill while
+ * an action works are the only other motion, and reduced motion stops them. Solid surface, hairline, no bar, no shadow.
+ */
+.ap-dock {
+  position: fixed;
+  z-index: 36;
+  right: max(var(--space-5), env(safe-area-inset-right));
+  bottom: max(var(--space-5), env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(26rem, calc(100vw - 3rem));
+  max-height: min(60svh, calc(100svh - 7rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: none;
+}
+@media (max-width: 40rem) {
+  .ap-dock {
+    left: max(var(--space-3), env(safe-area-inset-left));
+    right: max(var(--space-3), env(safe-area-inset-right));
+    bottom: max(var(--space-3), env(safe-area-inset-bottom));
+    width: auto;
+    max-height: min(42svh, calc(100svh - 7rem));
+  }
+}
+.ap-dock[data-empty='true'] {
+  display: none;
+}
+.ap-ncard {
+  --np: 0;
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--oxblood-raised);
+  border: 1px solid var(--oxblood-line);
+  opacity: var(--np);
+  translate: 0 calc((1 - var(--np)) * 1.25rem);
+  pointer-events: auto;
+}
+.ap-ncard-marks {
+  display: flex;
+  gap: 0.25rem;
+  padding-top: 0.35rem;
+}
+.ap-ncard-marks i {
+  display: block;
+  box-sizing: border-box;
+  width: 0.5rem;
+  height: 0.5rem;
+  border: 1px solid var(--muted);
+}
+.ap-ncard[data-state='working'] .ap-ncard-marks {
+  gap: 0.2rem;
+}
+.ap-ncard[data-state='working'] .ap-ncard-marks i {
+  width: 0.5rem;
+  height: 0.5rem;
+  animation: ap-fill 1.8s infinite;
+}
+.ap-ncard[data-state='working'] .ap-ncard-marks i:nth-child(2) { animation-delay: 0.15s; }
+.ap-ncard[data-state='working'] .ap-ncard-marks i:nth-child(3) { animation-delay: 0.3s; }
+.ap-ncard[data-state='working'] .ap-ncard-marks i:nth-child(4) { animation-delay: 0.45s; }
+.ap-ncard[data-state='working'] .ap-ncard-marks i:nth-child(5) { animation-delay: 0.6s; }
+/* waiting for the person: the squares stand still, nearly full */
+.ap-ncard[data-wait='you'] .ap-ncard-marks i {
+  animation: none;
+  background: var(--text);
+  border-color: var(--text);
+}
+.ap-ncard[data-wait='you'] .ap-ncard-marks i:last-child {
+  background: transparent;
+  border-color: var(--muted);
+}
+.ap-ncard[data-state='done'] .ap-ncard-marks i {
+  width: 0.7rem;
+  height: 0.7rem;
+  background: var(--state-quiet);
+  border-color: var(--state-quiet);
+}
+.ap-ncard[data-state='failed'] .ap-ncard-marks i {
+  width: 0.7rem;
+  height: 0.7rem;
+  background: var(--state-alarm);
+  border-color: var(--state-alarm);
+}
+@keyframes ap-fill {
+  0%,
+  100% {
+    background: transparent;
+    border-color: var(--muted);
+  }
+  15%,
+  80% {
+    background: var(--text);
+    border-color: var(--text);
+  }
+}
+.ap-ncard-main {
+  min-width: 0;
+}
+.ap-ncard-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  margin: 0;
+}
+.ap-ncard-action {
+  font-weight: 700;
+  color: var(--text);
+}
+.ap-ncard-state {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ap-ncard p {
+  max-width: none;
+}
+.ap-ncard-text {
+  margin: var(--space-1) 0 0;
+  font-size: var(--step--1);
+  line-height: 1.5;
+  color: var(--read);
+}
+.ap-ncard[data-more='false'] .ap-ncard-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
+.ap-ncard-detail {
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--oxblood-line);
+}
+.ap-ncard-detail p {
+  margin: 0 0 var(--space-2);
+  font-size: var(--step--1);
+  line-height: 1.5;
+  color: var(--read);
+}
+.ap-ncard-wait {
+  color: var(--muted);
+}
+.ap-ncard-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  color: var(--muted);
+}
+.ap-ncard-meta a {
+  color: var(--read);
+}
+.ap-ncard-ctl {
+  display: flex;
+  gap: var(--space-4);
+  margin: 0;
+}
+.ap-ncard-ctl button {
+  margin: 0;
+  padding: 0.3em 0;
+  min-height: 2.75rem;
+  font-size: var(--step--1);
+  font-weight: 400;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+}
+.ap-ncard-ctl button:hover:not(:disabled) {
+  color: var(--text);
+  background: none;
+}
+.ap-ncard-clock {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: calc(var(--left, 1) * 100%);
+  background: var(--state-quiet);
+}
+.ap-ncard[data-held='true'] .ap-ncard-clock {
+  background: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ap-ncard[data-state='working'] .ap-ncard-marks i {
+    animation: none;
+    background: var(--text);
+    border-color: var(--text);
+  }
+  .ap-ncard[data-state='working'] .ap-ncard-marks i:nth-child(n + 4) {
+    background: transparent;
+    border-color: var(--muted);
+  }
+}
+
+/* on a phone a card is two short rows: the action, its state and the controls on the first, the text on the second; the details open under them */
+@media (max-width: 40rem) {
+  .ap-ncard {
+    padding: var(--space-1) var(--space-3) var(--space-2);
+  }
+  .ap-ncard-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'head ctl'
+      'text text'
+      'detail detail';
+    column-gap: var(--space-3);
+    align-items: center;
+  }
+  .ap-ncard-head {
+    grid-area: head;
+  }
+  .ap-ncard-ctl {
+    grid-area: ctl;
+    gap: var(--space-3);
+  }
+  .ap-ncard-text {
+    grid-area: text;
+    margin: 0;
+  }
+  .ap-ncard-detail {
+    grid-area: detail;
+  }
+  .ap-ncard-marks {
+    padding-top: 0.9rem;
+    align-self: start;
+  }
+}

@@ -9,15 +9,16 @@ const run = (events: NoticeEvent[], from: Notices = noNotices): Notices => event
 const show = (n: NoticeInput, now = 1000): NoticeEvent => ({ type: 'show', notice: n, now });
 
 test('one notice per action: a new step of the same action updates its notice in place and never stacks', () => {
-  const s = run([show(input({ step: { n: 1, of: 2 } })), show(input({ text: 'Ready.', step: { n: 2, of: 2 } })), show(input({ text: 'Confirming.', step: { n: 2, of: 2 } }))]);
+  const s = run([show(input({ prompt: { n: 1, of: 2 } })), show(input({ text: 'Ready.', prompt: { n: 2, of: 2 } })), show(input({ text: 'Confirming.', prompt: { n: 2, of: 2 } }))]);
   assert.equal(s.live.length, 1);
   assert.equal(s.live[0]?.text, 'Confirming.');
   assert.equal(s.recent.length, 0, 'a notice that is still working is not in Recent');
   assert.equal(s.live[0]?.run, 1);
 });
 
-test('working says what is happening and which step; done and failed have their own words; the state word is the step', () => {
-  assert.equal(stateWord({ state: 'working', step: { n: 2, of: 4 } }), 'Working, step 2 of 4');
+test('working says what is happening and which passkey prompt, never a step count; done and failed have their own words', () => {
+  assert.equal(stateWord({ state: 'working', prompt: { n: 2, of: 2 } }), 'Working, prompt 2 of 2');
+  assert.ok(!/step \d/i.test(stateWord({ state: 'working', prompt: { n: 1, of: 2 } })), 'a prompt is not a step'); 
   assert.equal(stateWord({ state: 'working' }), 'Working');
   assert.equal(stateWord({ state: 'working', label: 'Ready to confirm' }), 'Ready to confirm');
   assert.equal(stateWord({ state: 'done' }), 'Done');
@@ -85,12 +86,11 @@ test('failures are read out at once, everything else in its turn; the clock bar 
 // ---- the component, at the source level (the browser review looks at the pixels)
 const read = (path: string): string => readFileSync(new URL(`../../apps/web/src/${path}`, import.meta.url), 'utf8');
 
-test('the dock: two live regions (polite and assertive), a dismiss button that is a real button, focus never moved, the header\'s spring, instant with reduced motion', () => {
+test('the corner card: two live regions (polite and assertive), a close that is a real button, focus never moved, the header\'s spring, instant with reduced motion', () => {
   const c = read('components/app/Notices.tsx');
   assert.match(c, /aria-live="polite"/);
   assert.match(c, /role="alert" aria-live="assertive"/);
-  assert.match(c, /<button type="button" className="ap-ncard-close"/);
-  assert.match(c, /Dismiss the notice: /);
+  assert.match(c, /<button type="button" onClick=\{onDismiss\}>\s*Close<span className="visually-hidden"> the notice: /);
   assert.ok(!/\.focus\(/.test(c), 'a notice never moves focus');
   assert.match(c, /morphStep\(spring\.current, target/);
   assert.match(c, /from '\.\.\/\.\.\/site\/header-math\.ts'/);
@@ -100,14 +100,27 @@ test('the dock: two live regions (polite and assertive), a dismiss button that i
   // no style attribute is ever written as markup, only custom properties through the CSSOM
   assert.ok(!/style=\{/.test(c));
   assert.match(c, /style\.setProperty\('--np'/);
+  // one line by default; the details (and the transaction link) open on a press, and an error opens them by itself
+  assert.match(c, /aria-expanded=\{more\}/);
+  assert.match(c, /useState\(notice\.state === 'failed'\)/);
+  assert.match(c, /rel="noopener noreferrer"/);
 });
 
-test('the dock sits in the title column from 64rem, along the foot of the window below it, never at the top, and the back-to-top button rides above it', () => {
-  const css = read('app/app.css');
-  assert.match(css, /\.ap-dock \{[^}]*bottom: max\(var\(--space-3\), env\(safe-area-inset-bottom\)\)/);
+test('the corner card sits at the bottom right from 40rem and along the foot of the window below it, never at the top, never over the safe area, and the back-to-top button rides above it', () => {
+  const css = read('components/app/notices.css');
+  assert.match(css, /\.ap-dock \{[^}]*right: max\(var\(--space-5\), env\(safe-area-inset-right\)\)/);
+  assert.match(css, /\.ap-dock \{[^}]*bottom: max\(var\(--space-5\), env\(safe-area-inset-bottom\)\)/);
   assert.ok(!/\.ap-dock \{[^}]*\btop:/.test(css), 'never at the top: the header pill is there');
-  assert.match(css, /@media \(min-width: 64rem\) \{\s*\.ap-dock \{[^}]*width: min\(24rem/);
-  assert.match(css, /\.ap-dock \{[^}]*max-height: min\(42svh/);
+  assert.match(css, /\.ap-dock \{[^}]*width: min\(26rem/);
+  assert.match(css, /@media \(max-width: 40rem\) \{\s*\.ap-dock \{[^}]*left: max\(var\(--space-3\), env\(safe-area-inset-left\)\)[^}]*bottom: max\(var\(--space-3\), env\(safe-area-inset-bottom\)\)/);
+  assert.match(css, /max-height: min\(42svh/, 'on a phone it never takes more than the lower part of the window');
   assert.match(read('app/chrome.css'), /bottom: calc\(max\(var\(--space-4\), env\(safe-area-inset-bottom\)\) \+ var\(--notice-h, 0px\)\)/);
   assert.match(css, /z-index: 36/);
+  // solid surface and hairline, no dashed bar, no shadow, tokens only, the squares stop with reduced motion
+  assert.ok(!/dashed|box-shadow|gradient|filter:|backdrop|will-change|transition/.test(css));
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(css), 'every colour is a token');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /\.ap-ncard\[data-state='done'\] \.ap-ncard-marks i \{[^}]*var\(--state-quiet\)/, 'a sage square when it is done');
+  assert.match(css, /\.ap-ncard\[data-state='failed'\] \.ap-ncard-marks i \{[^}]*var\(--state-alarm\)/, 'a crimson square when it did not work');
+  assert.ok(!/ap-dock|ap-ncard/.test(read('app/app.css').replace(/\/\*[\s\S]*?\*\//g, '')), 'the old dock rules are gone from the app stylesheet');
 });

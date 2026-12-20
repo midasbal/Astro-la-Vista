@@ -1,14 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ALARM_2_NOTE, COVER_LIMITS, coverTargetOf, judgePull, judgeReplace, ledgersText, readCoverFacts, standingFor, waitText } from '@astro/chain';
+import { useCallback, useRef, useState } from 'react';
+import { ALARM_2_NOTE, COVER_LIMITS, judgePull, judgeReplace, ledgersText, standingFor, waitText } from '@astro/chain';
 import type { CoverFacts } from '@astro/chain';
 import { Facts, Notice } from '../../components/app/kit.tsx';
 import { RecentList } from '../../components/app/Notices.tsx';
 import { PRACTICE_BRIEFS, freeIn, WHY } from '../../landing/wallet-page.ts';
 import { appConfig } from '../../lib/config.ts';
 import { percentText } from '../../lib/numbers.ts';
-import { makeChain, stackOf } from '../../lib/client.ts';
+import { stackOf } from '../../lib/client.ts';
+import { ledgersSince } from '../../landing/live-read.ts';
+import { useNow, useSectionOpen } from './shell.tsx';
+import { usePolled } from './usePolled.ts';
+import { useWalletApi } from './wallet-api.tsx';
 import { NextStep, type PracticePanelProps } from './PracticePanel.tsx';
 import { PracticeCard, PracticeFunds, usePracticeCall } from './practice-parts.tsx';
 
@@ -18,36 +22,38 @@ import { PracticeCard, PracticeFunds, usePracticeCall } from './practice-parts.t
  */
 export function CoverPanel({ address, stack, onWatch, onFunded, wallet, where = 'wallet', recent = false }: PracticePanelProps) {
   const cover2 = appConfig.practiceControls?.cover2;
-  const [facts, setFacts] = useState<CoverFacts | undefined>();
+  const api = useWalletApi().practice;
+  const open = useSectionOpen('try');
+  const [read1, setFacts] = useState<{ facts: CoverFacts; at: number } | undefined>();
+  const now = useNow(1000);
+  // between two reads the ledger is counted on from the last one, so that a wait counts down and a button unlocks by itself (the next read confirms it)
+  const facts = read1 === undefined ? undefined : { ...read1.facts, latest: read1.facts.latest + ledgersSince(read1.at, now) };
   const [problem, setProblem] = useState('');
   const watch = useRef(onWatch);
   watch.current = onWatch;
 
-  const read = useCallback(async () => {
-    const target = cover2 === undefined ? undefined : coverTargetOf(stackOf('stack2'), cover2);
-    if (target === undefined) return;
+  const read = useCallback(async (): Promise<boolean> => {
+    if (cover2 === undefined) return false;
     try {
-      const found = await readCoverFacts(makeChain(), target, { pulls: false });
-      setFacts(found);
+      const found = await api.readCover();
+      if (found === undefined) return false;
+      setFacts({ facts: found, at: Date.now() });
       setProblem('');
-      // while the cover is pulled the page that shows the wallet's alarm and exit is refreshed with every read
-      if (found.queued > 0n) watch.current?.();
-    } catch {
-      setProblem('The state of the cover could not be read just now. It is not known, not assumed. Wait a minute and try again; it is also read again every few seconds.');
+      // while the cover is pulled the status page is refreshed with every read (the wallet page watches by itself)
+      if (found.queued > 0n && where === 'status') watch.current?.();
+      return found.queued > 0n;
+    } catch (error) {
+      setProblem('The state of the cover could not be read just now. It is not known, not assumed. The page tries again by itself, a little later each time.');
+      throw error;
     }
-  }, [cover2]);
+  }, [cover2, api, where]);
 
-  useEffect(() => {
-    void read();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void read();
-    }, 8000);
-    return () => clearInterval(timer);
-  }, [read]);
+  // read when this section opens and while it is open, on the page's schedule; nothing is read while it is shut
+  usePolled(read, open || where === 'status');
 
   const after = useCallback(
     (ok: boolean) => {
-      void read();
+      void read().catch(() => undefined);
       // the alarm and the exit show the change a few ledgers later; the page looks again now and with the next reads
       if (ok) watch.current?.();
     },
@@ -76,10 +82,10 @@ export function CoverPanel({ address, stack, onWatch, onFunded, wallet, where = 
       {facts !== undefined && (
         <Facts
           rows={[
-            { label: 'The second cover', value: `${queued ? 'Pulled' : 'In place'}${queued && stood !== undefined ? ` (since ledger ${facts.lastChange}, ${ledgersText(stood)} ago)` : ''}. It is a practice account that backs the Stack 2 pool with half of its backstop.` },
-            { label: 'Queued share', value: `${percentText(facts.queuedPct)} of the backstop is queued to leave; alarm 2 starts at ${percentText(COVER_LIMITS.queueLimit)}.` },
+            { label: 'The second cover', value: `${queued ? 'Pulled' : 'In place'}${queued && stood !== undefined ? ` (since ledger ${facts.lastChange}, ${ledgersText(stood)} ago)` : ''}. It is a practice account of ours that provides half of this pool\'s safety fund.` },
+            { label: 'Queued share', value: `${percentText(facts.queuedPct)} of the safety fund (the backstop) is waiting to leave; alarm 2 starts at ${percentText(COVER_LIMITS.queueLimit)}.` },
             ...(queued && byItself !== undefined ? [{ label: 'Back by itself', value: `Our service puts it back ${COVER_LIMITS.maxStanding} ledgers after the pull${byItself > 0 ? `, in ${waitText(byItself)}` : ', which is now due'}.` }] : []),
-            { label: 'Read', value: `At ledger ${facts.latest}, again every few seconds.` },
+            { label: 'Read', value: 'Read by itself while this section is open. The wait counts down between reads.' },
           ]}
         />
       )}

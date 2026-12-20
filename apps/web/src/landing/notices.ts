@@ -19,8 +19,8 @@ export interface NoticeInput {
   action: string;
   /** What is happening, what changed, or what went wrong, in plain words. */
   text: string;
-  /** While working: which step of how many ("Step 1 of 2"). */
-  step?: { n: number; of: number };
+  /** While working: which passkey prompt of how many ("Prompt 1 of 2"), only for an action that asks for more than one. */
+  prompt?: { n: number; of: number };
   /** While working: what is waited for ("your passkey", "the network"). */
   waiting?: string;
   /** Replaces the state's own word above the text ("Ready to confirm": the action is checked and waits for the visitor). */
@@ -137,8 +137,12 @@ export function notices(state: Notices, event: NoticeEvent): Notices {
 export const liveRole = (state: NoticeState): 'alert' | 'status' => (state === 'failed' ? 'alert' : 'status');
 
 /** The small label above a notice's text. */
-export const stateWord = (n: Pick<NoticeInput, 'state' | 'step' | 'label'>): string =>
-  n.label !== undefined ? n.label : n.state === 'working' ? (n.step !== undefined && n.step.of > 1 ? `Working, step ${n.step.n} of ${n.step.of}` : 'Working') : n.state === 'done' ? 'Done' : 'Did not work';
+export const stateWord = (n: Pick<NoticeInput, 'state' | 'prompt' | 'label'>): string => {
+  const prompt = n.prompt !== undefined && n.prompt.of > 1 ? `prompt ${n.prompt.n} of ${n.prompt.of}` : undefined;
+  if (n.label !== undefined) return prompt === undefined ? n.label : `${n.label}, ${prompt}`;
+  if (n.state === 'working') return prompt === undefined ? 'Working' : `Working, ${prompt}`;
+  return n.state === 'done' ? 'Done' : 'Did not work';
+};
 
 /** The seconds left on a done notice, rounded up (for the thin bar and for tests). */
 export const secondsLeft = (n: Pick<Notice, 'left'>): number => Math.ceil(n.left / 1000);

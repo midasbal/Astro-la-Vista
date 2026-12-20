@@ -8,16 +8,17 @@ import { PRACTICE_BRIEFS, practiceFailureNext, stackName } from '../../landing/w
 import type { Brief, StackKey } from '../../landing/wallet-page.ts';
 import { Facts } from '../../components/app/kit.tsx';
 import { ActionButtons } from './parts.tsx';
-import { post } from './practiceCalls.ts';
+import { useWalletApi } from './wallet-api.tsx';
 
 /** What a practice request answers, said as notices: working while it is sent, then the answer in its own plain words with its transaction. */
 export function usePracticeCall(after: (ok: boolean) => void) {
   const { notify } = useNotify();
+  const post = useWalletApi().practice.post;
   const [busy, setBusy] = useState('');
   const run = useCallback(
     async (id: string, name: string, path: string, body: unknown, next?: string): Promise<Said> => {
       setBusy(id);
-      notify({ id, action: name, state: 'working', text: `Sending ${name.toLowerCase()} to the site. A practice account signs and pays; this takes a few seconds.`, step: { n: 1, of: 1 }, waiting: 'the network' });
+      notify({ id, action: name, state: 'working', text: `Sending ${name.toLowerCase()} to the site. A practice account signs and pays; this takes a few seconds.`, waiting: 'the network' });
       const answer = await post(path, body);
       setBusy('');
       if (answer.ok) notify({ id, action: name, state: 'done', text: answer.what, ...(next !== undefined ? { next } : {}), ...(answer.hash !== undefined ? { tx: answer.hash } : {}) });
@@ -25,25 +26,31 @@ export function usePracticeCall(after: (ok: boolean) => void) {
       after(answer.ok);
       return answer;
     },
-    [notify, after],
+    [notify, after, post],
   );
   return { busy, run };
 }
 
 /** One practice action: what it does, what it costs the visitor (nothing), whether it can be undone, and its button with the reason when it is not available. */
-export function PracticeCard({ id, title, brief, label, blocked, onClick, anchor = true, children }: { id: string; anchor?: boolean; title: string; brief: Brief; label: string; blocked?: string | undefined; onClick: () => void; children?: ReactNode }) {
+export function PracticeCard({ id, title, brief, label, blocked, onClick, anchor = true, working = false, children }: { id: string; anchor?: boolean; title: string; brief: Brief; label: string; blocked?: string | undefined; onClick: () => void; working?: boolean; children?: ReactNode }) {
   return (
     <div className="ap-action" {...(anchor ? { id } : {})}>
       <h3 className="ap-sub">{title}</h3>
       <p className="ap-sub-text">{brief.what}</p>
       {children}
-      <Facts
-        rows={[
-          { label: 'Passkey prompts', value: brief.prompts },
-          { label: 'Can it be undone?', value: brief.undo },
-        ]}
-      />
-      <ActionButtons specs={[{ key: id, label, onClick, blocked, primary: true }]} />
+      <ActionButtons specs={[{ key: id, label, onClick, blocked, primary: true, working }]} />
+      <details className="wp-fold">
+        <summary>What happens</summary>
+        <div className="wp-fold-body">
+          {brief.more !== undefined && <p className="ap-small">{brief.more}</p>}
+          <Facts
+            rows={[
+              { label: 'Passkey prompts', value: brief.prompts },
+              { label: 'Can it be undone?', value: brief.undo },
+            ]}
+          />
+        </div>
+      </details>
     </div>
   );
 }
@@ -60,6 +67,7 @@ export function PracticeFunds({ address, stack, after, busyElsewhere, anchor = t
       title={`Get practice funds on ${stackName(stack)}`}
       brief={brief}
       label="Get practice funds"
+      working={call.busy === 'practice-funds'}
       blocked={blocked}
       onClick={() => void call.run('practice-funds', 'Practice funds', '/api/practice/drip', { wallet: address, stack }, 'They show in your wallet in a few seconds.')}
     />

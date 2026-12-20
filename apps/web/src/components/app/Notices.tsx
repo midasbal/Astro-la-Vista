@@ -3,20 +3,19 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { agoText, clockFraction, noNotices, notices, stateWord } from '../../landing/notices.ts';
-import type { Notice, NoticeInput, NoticeState } from '../../landing/notices.ts';
+import type { Notice, NoticeInput } from '../../landing/notices.ts';
 import { MORPH_REST_FULL, morphAtRest, morphStep } from '../../site/header-math.ts';
 import type { Morph } from '../../site/header-math.ts';
 import { txUrl } from '../../lib/links.ts';
 import { Mark } from './kit.tsx';
-import type { Tone } from './kit.tsx';
+import './notices.css';
 
 /**
- * The notification system of the app pages. One notice per action, which a new step of that action updates in place. Where it lives:
- *   - from 64rem up, in the left column at the foot of the window, as wide as that column (the actions are in the right column, the pill is at the top);
- *   - below that, as a strip along the foot of the window, above the safe area; the page keeps that much room free at its end (the --notice-h property), the back-to-top
- *     button rides above it, and the button that was just pressed is scrolled clear if the strip would sit over it.
- * It enters and leaves on the header's own spring (site/header-math.ts), instantly with reduced motion. Focus is never moved. A finished notice stays at least 8 seconds, held while it is hovered or focused;
- * an error stays until it is dismissed. Everything that finished is also listed in `RecentList`. Screen readers are told through two quiet live regions (polite, and assertive for an error).
+ * The notification system of the app pages: the corner card. One notice per action, which a new step of that action updates in place. Where it lives: the lower right corner of the window from 40rem
+ * up, along the foot of the window above the safe area below that; the back-to-top button rides above it (the --notice-h property), and the page keeps the button that was just pressed clear of it. A card is one
+ * line by default, with a row of squares that fills while the action works (a sage square when it is done, a crimson one when it did not work) and "Details" for the rest, with the transaction. It enters and
+ * leaves on the header's own spring (site/header-math.ts), instantly with reduced motion. Focus is never moved. A finished notice stays at least 8 seconds, held while it is hovered or focused; an error stays
+ * until it is closed and opens its details by itself. Everything that finished is also listed in `RecentList`. Screen readers are told through two quiet live regions (polite, and assertive for an error).
  */
 interface Api {
   notify: (notice: NoticeInput) => void;
@@ -34,7 +33,6 @@ export function useNotify(): { notify: (notice: NoticeInput) => void; drop: (id:
 }
 const noop = (): void => undefined;
 
-const toneOf = (state: NoticeState): Tone => (state === 'working' ? 'unread' : state === 'done' ? 'quiet' : 'alarm');
 
 export function NoticeProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(notices, noNotices);
@@ -73,16 +71,15 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // the room the strip takes at the foot of a narrow window, written for the page (its end, the back-to-top button) and read by the stylesheet only below 64rem
-  const signature = state.live.map((n) => `${n.id}:${n.state}:${n.step?.n ?? 0}:${n.leaving ? 1 : 0}:${n.label ?? ''}`).join('|');
+  // the room the cards take at the foot of the window, written for the page (the back-to-top button rides above it)
+  const signature = state.live.map((n) => `${n.id}:${n.state}:${n.prompt?.n ?? 0}:${n.leaving ? 1 : 0}:${n.label ?? ''}`).join('|');
   useEffect(() => {
     const el = dock.current;
     const root = document.documentElement;
     if (el === null) return undefined;
     const measure = (): void => {
       const box = el.getBoundingClientRect();
-      const narrow = !window.matchMedia('(min-width: 64rem)').matches;
-      root.style.setProperty('--notice-h', state.live.length > 0 && narrow ? `${Math.ceil(box.height + 16)}px` : '0px');
+      root.style.setProperty('--notice-h', state.live.length > 0 ? `${Math.ceil(box.height + 16)}px` : '0px');
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -194,45 +191,80 @@ function NoticeCard({ notice, onHold, onDismiss, onGone }: { notice: Notice; onH
   }, []);
 
   const fraction = notice.state === 'done' ? clockFraction(notice) : 0;
+  const [more, setMore] = useState(notice.state === 'failed');
+  // an error opens its details by itself: what to do is the part that matters
+  useEffect(() => {
+    if (notice.state === 'failed') setMore(true);
+  }, [notice.state]);
+  const long = notice.text.length > 64;
+  const hasDetail = long || notice.next !== undefined || notice.tx !== undefined || notice.ledger !== undefined || (notice.state === 'working' && notice.waiting !== undefined);
+  const finished = notice.state !== 'working';
+  const detail = `ncard-${notice.id}-${notice.run}-detail`;
   return (
     <div
       ref={card}
       className="ap-ncard"
       data-state={notice.state}
+      data-wait={notice.state === 'working' && notice.label !== undefined ? 'you' : 'network'}
       data-leaving={notice.leaving ? 'true' : 'false'}
       data-held={notice.held ? 'true' : 'false'}
+      data-more={more ? 'true' : 'false'}
       data-run={notice.run}
       onPointerEnter={(event) => event.pointerType === 'mouse' && onHold(true)}
       onPointerLeave={(event) => event.pointerType === 'mouse' && onHold(false)}
       onFocus={() => onHold(true)}
       onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && onHold(false)}
     >
-      <div className="ap-ncard-head">
-        <Mark tone={toneOf(notice.state)} />
-        <span className="ap-ncard-state">{stateWord(notice)}</span>
-        <span className="ap-ncard-action">{notice.action}</span>
-        {notice.state !== 'working' && (
-          <button type="button" className="ap-ncard-close" onClick={onDismiss}>
-            <span className="visually-hidden">Dismiss the notice: {notice.action}</span>
-            <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true" focusable="false">
-              <path d="M1 1 L9 9 M9 1 L1 9" fill="none" stroke="currentColor" strokeWidth="1.5" />
-            </svg>
-          </button>
+      <div className="ap-ncard-marks" aria-hidden="true">
+        {notice.state === 'working' ? (
+          <>
+            <i />
+            <i />
+            <i />
+            <i />
+            <i />
+          </>
+        ) : (
+          <i />
         )}
       </div>
-      <p className="ap-ncard-text">{notice.text}</p>
-      {notice.state === 'working' && notice.waiting !== undefined && <p className="ap-ncard-wait">Waiting for {notice.waiting}.</p>}
-      {notice.next !== undefined && <p className="ap-ncard-next">{notice.next}</p>}
-      {(notice.tx !== undefined || notice.ledger !== undefined) && (
-        <p className="ap-ncard-meta">
-          {notice.ledger !== undefined && <span>Ledger {notice.ledger}</span>}
-          {notice.tx !== undefined && (
-            <a href={txUrl(notice.tx)} rel="noopener noreferrer" target="_blank">
-              Transaction {notice.tx.slice(0, 8)}
-            </a>
-          )}
+      <div className="ap-ncard-main">
+        <p className="ap-ncard-head">
+          <span className="ap-ncard-action">{notice.action}</span>
+          <span className="ap-ncard-state">{stateWord(notice)}</span>
         </p>
-      )}
+        <p className="ap-ncard-text">{notice.text}</p>
+        {hasDetail && more && (
+          <div className="ap-ncard-detail" id={detail}>
+            {notice.state === 'working' && notice.waiting !== undefined && <p className="ap-ncard-wait">Waiting for {notice.waiting}.</p>}
+            {notice.next !== undefined && <p className="ap-ncard-next">{notice.next}</p>}
+            {(notice.tx !== undefined || notice.ledger !== undefined) && (
+              <p className="ap-ncard-meta">
+                {notice.ledger !== undefined && <span>Ledger {notice.ledger}</span>}
+                {notice.tx !== undefined && (
+                  <a href={txUrl(notice.tx)} rel="noopener noreferrer" target="_blank">
+                    Transaction {notice.tx.slice(0, 8)}
+                  </a>
+                )}
+              </p>
+            )}
+          </div>
+        )}
+        {(hasDetail || finished) && (
+          <p className="ap-ncard-ctl">
+            {hasDetail && (
+              <button type="button" aria-expanded={more} aria-controls={detail} onClick={() => setMore((v) => !v)}>
+                {more ? 'Less' : 'Details'}
+              </button>
+            )}
+            {finished && (
+              <button type="button" onClick={onDismiss}>
+                Close<span className="visually-hidden"> the notice: {notice.action}</span>
+              </button>
+            )}
+          </p>
+        )}
+      </div>
       {notice.state === 'done' && <i className="ap-ncard-clock" ref={(el) => el?.style.setProperty('--left', fraction.toFixed(3))} />}
     </div>
   );

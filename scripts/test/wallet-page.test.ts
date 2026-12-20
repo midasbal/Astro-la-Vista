@@ -44,7 +44,7 @@ test('the wallet panel follows the selected stack: no "State on Stack 1" text, t
   const wallet = W('WalletClient.tsx');
   assert.ok(!/State on Stack 1/.test(wallet) && !/view\.state/.test(wallet), 'the state of Stack 1 is no longer printed for every stack');
   assert.match(wallet, /snapshot\.pool\.stack === stack \? snapshot\.pool : undefined/);
-  assert.match(wallet, /loadPoolState\(poolRead\(c, id\), address\)/);
+  assert.match(W('wallet-api.tsx'), /loadPoolState\(poolRead\(c, stack\), address\)|loadPoolState\(poolRead\(c, id\), address\)/);
   assert.match(wallet, /\[stack, sessionAddress, refresh\]/);
   const pool = W('PoolPanel.tsx');
   assert.match(pool, /const begin = \(name: ActionName\) => \{[\s\S]*?onStack\(stack\);/, 'an action selects the stack it acts on');
@@ -150,7 +150,7 @@ test('words: one name for the coin on the wallet page (XLM), explained once; no 
   assert.ok(!/replacing rule \$\{/.test(all), 'rule numbers mean nothing to a visitor');
   assert.ok(!/\[limit: /.test(all), 'a limit code is never shown');
   assert.ok(!/Rules: \{|Rules:/.test(W('WalletClient.tsx')), 'the rule count is not shown');
-  assert.match(W('PoolPanel.tsx'), /The throwaway account \(the free test-XLM account this page keeps in this browser\) paid for it/);
+  assert.match(W('PoolPanel.tsx'), /The fee account \(a temporary account this browser keeps, funded with free test XLM\) paid for it/);
 });
 
 test('a wallet that is about to be created says where the passkey may be kept and that it needs a screen lock (finding a)', () => {
@@ -187,7 +187,7 @@ test('every action of the page says itself as a notice, and the Recent list is o
 });
 
 test('the sections are named once, in order, and the opening says what the page is', () => {
-  assert.deepEqual(Object.keys(SECTIONS), ['fund', 'pool', 'protect', 'try', 'manage', 'recent']);
+  assert.deepEqual(Object.keys(SECTIONS), ['wallet', 'fund', 'pool', 'protect', 'try', 'manage', 'recent']);
   assert.equal(WALLET_PAGE.heading.text, 'Your wallet, on test money.');
   assert.match(WALLET_PAGE.lead, /passkey instead of a seed phrase/);
 });

@@ -61,14 +61,14 @@ test('every button and section the words name is in the app, under that name', (
   assert.ok(HOW.steps[3]?.text.includes('status page'));
 });
 
-test('the section\'s claims that rest on the code are the code\'s: one prompt to create, one signature to supply and arm, the throwaway pays, the rule only returns the owner\'s supply', () => {
+test('the section\'s claims that rest on the code are the code\'s: one prompt to create, one signature to supply and arm, the fee account pays, the rule only returns the owner\'s supply', () => {
   const words = read('../../apps/web/src/landing/wallet-page.ts');
-  assert.match(words, /puts an exit rule on your wallet, in one signature/);
+  assert.match(words, /puts an exit rule on your wallet, in one passkey prompt/);
   assert.match(words, /Makes a new wallet and a new passkey for it on this device/);
   assert.match(read('../../packages/wallet/src/throwaway.ts'), /it pays fees/);
   assert.match(read('../../apps/web/src/landing/trust.ts'), /your own supply, back to your wallet/);
   assert.match(read('../../apps/web/src/app/wallet/PracticePanel.tsx'), /for every wallet armed in the shared Stack 1 practice pool, other people(&apos;|')s included/);
-  assert.match(HOW.steps[0]?.text ?? '', /throwaway account in your browser/);
+  assert.match(HOW.steps[0]?.text ?? '', /temporary account that this browser keeps, paid with free test XLM, covers the fees/);
   assert.match(HOW.intro, /twice/, 'two uses of the passkey: create, and supply and arm');
 });
 

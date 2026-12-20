@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Facts, Mark, Notice } from '../../components/app/kit.tsx';
 import { agoText } from '../../landing/notices.ts';
-import { BRIEFS, FEE_BEFORE, WHY } from '../../landing/wallet-page.ts';
+import { BRIEFS, FEE_BEFORE, WHAT_YOU_SEE, WHY } from '../../landing/wallet-page.ts';
 import type { Brief } from '../../landing/wallet-page.ts';
 import { feeWords, readyLine } from '../../lib/format.ts';
 import { txUrl } from '../../lib/links.ts';
@@ -29,17 +29,27 @@ export function BriefFacts({ brief, action }: { brief: Brief; action?: Action })
   );
 }
 
-/** Where an action stands, said next to its buttons: what is happening (step N of M, what is waited for), what is ready, what changed, or what went wrong and what to do. */
-export function ActionStatus({ action, steps = { first: 0, of: 2 }, done, next }: { action: Action; steps?: { first: number; of: number }; done: string; next?: string }) {
+/** The details of an action, folded: what it does in full, what the person will see, the passkey prompts, the fee with its limit, and whether it can be undone. */
+export function WhatHappens({ brief, action }: { brief: Brief; action?: Action }) {
+  return (
+    <details className="wp-fold">
+      <summary>What happens</summary>
+      <div className="wp-fold-body">
+        {brief.more !== undefined && <p className="ap-small">{brief.more}</p>}
+        <p className="ap-small">{WHAT_YOU_SEE}</p>
+        <BriefFacts brief={brief} {...(action !== undefined ? { action } : {})} />
+      </div>
+    </details>
+  );
+}
+
+/** Where an action stands, said next to its buttons: what is happening, what is ready, what changed, or what went wrong and what to do. `prompt` is only for an action that asks for more than one passkey prompt. */
+export function ActionStatus({ action, prompt, done, next }: { action: Action; prompt?: { n: number; of: number }; done: string; next?: string }) {
   const { state } = action;
-  const at = (n: number) => `Step ${steps.first + n} of ${steps.of}`;
+  const which = prompt === undefined ? '' : `Prompt ${prompt.n} of ${prompt.of}. `;
   return (
     <div className="ap-flow">
-      {state.step === 'preparing' && (
-        <p className="ap-status">
-          {at(1)}: checking on the network. Nothing is signed yet.
-        </p>
-      )}
+      {state.step === 'preparing' && <p className="ap-status">Checking on the network. Nothing is signed yet.</p>}
       {'notice' in state && state.notice !== undefined && <Notice tone="warning"><p>{state.notice}</p></Notice>}
       {action.lines.length > 0 && state.step !== 'done' && (
         <ul className="ap-flow-lines">
@@ -50,14 +60,10 @@ export function ActionStatus({ action, steps = { first: 0, of: 2 }, done, next }
       )}
       {state.step === 'ready' && (
         <p className="ap-status ap-status-ready">
-          Checked ({at(1).toLowerCase()}). {readyLine(action.text, state.summary)} Next, {at(2).toLowerCase()}: press &ldquo;Confirm with passkey&rdquo;.
+          Checked. {readyLine(action.text, state.summary)} {which}Now press &ldquo;Confirm with passkey&rdquo;.
         </p>
       )}
-      {state.step === 'confirming' && (
-        <p className="ap-status">
-          {at(2)}: waiting for your passkey, then the network. This takes a few seconds.
-        </p>
-      )}
+      {state.step === 'confirming' && <p className="ap-status">{which}Waiting for your passkey, then the network. This takes a few seconds.</p>}
       {state.step === 'done' && (
         <p className="ap-status ap-status-done">
           {done}{' '}
@@ -80,8 +86,9 @@ export function ActionStatus({ action, steps = { first: 0, of: 2 }, done, next }
 }
 
 /**
- * One action of the wallet page, the same everywhere: what it does and costs (before), the form, the two buttons, and where it stands (during and after). `blocked` is why the
- * first button cannot be used now (it says when it will be, if that is known). With `ask`, the first button first asks "are you sure", saying what the action takes away.
+ * One action of the wallet page, the same everywhere: one plain sentence about it, the form, the two buttons (check, then confirm with the passkey; the one that is next is the main one), and where it
+ * stands. Everything else about it is folded under "What happens". `blocked` is why the first button cannot be used now (it says when it will be, if that is known). With `ask`, the first button
+ * first asks "are you sure", saying what the action takes away.
  */
 export function ActionCard({
   id,
@@ -93,7 +100,7 @@ export function ActionCard({
   blocked,
   busyElsewhere,
   visible = true,
-  steps,
+  prompt,
   done,
   next,
   children,
@@ -108,7 +115,8 @@ export function ActionCard({
   /** Another action of the page is working. */
   busyElsewhere?: boolean;
   visible?: boolean;
-  steps?: { first: number; of: number };
+  /** Only for an action that asks for more than one passkey prompt: which one this card is, of how many. */
+  prompt?: { n: number; of: number };
   done: string;
   next?: string;
   children?: ReactNode;
@@ -118,12 +126,12 @@ export function ActionCard({
   const own = action.busy;
   const firstBlocked = blocked ?? (own ? 'Working: available again when it finishes.' : busyElsewhere === true ? WHY.busy : undefined);
   const secondBlocked = action.state.step === 'ready' ? undefined : own ? 'Available once the check has finished.' : WHY.needCheck;
+  const ready = action.state.step === 'ready';
   return (
     <div className="ap-action" id={id}>
       <h3 className="ap-sub">{title}</h3>
       <p className="ap-sub-text">{brief.what}</p>
       {children}
-      <BriefFacts brief={brief} action={action} />
       {asking && ask !== undefined && (
         <div className="ap-ask" role="group" aria-label={ask.title}>
           <p className="ap-ask-title">{ask.title}</p>
@@ -147,11 +155,12 @@ export function ActionCard({
       )}
       <ActionButtons
         specs={[
-          { key: 'check', label: `1. ${prepareLabel}`, onClick: ask !== undefined ? () => setAsking(true) : onPrepare, blocked: firstBlocked },
-          { key: 'confirm', label: '2. Confirm with passkey', onClick: () => void action.confirm(), blocked: secondBlocked, primary: true },
+          { key: 'check', label: prepareLabel, onClick: ask !== undefined ? () => setAsking(true) : onPrepare, blocked: firstBlocked, primary: !ready, working: action.state.step === 'preparing' },
+          { key: 'confirm', label: 'Confirm with passkey', onClick: () => void action.confirm(), blocked: secondBlocked, primary: ready, working: action.state.step === 'confirming' },
         ]}
       />
-      {visible && <ActionStatus action={action} {...(steps !== undefined ? { steps } : {})} done={done} {...(next !== undefined ? { next } : {})} />}
+      {visible && <ActionStatus action={action} {...(prompt !== undefined ? { prompt } : {})} done={done} {...(next !== undefined ? { next } : {})} />}
+      <WhatHappens brief={brief} action={action} />
     </div>
   );
 }

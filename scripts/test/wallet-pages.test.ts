@@ -14,9 +14,11 @@ const practice = read('app/wallet/PracticePanel.tsx');
 const cover = read('app/wallet/CoverPanel.tsx');
 
 test('one snapshot: the wallet block, its rules and the pool of the chosen stack are read together, at one ledger, and the page says which', () => {
-  assert.match(wallet, /readSnapshot\(chain\(\), async \(c\) => \{\s*const \[view, rule, pool\] = await Promise\.all\(/);
-  assert.match(wallet, /loadPoolState\(poolRead\(c, id\), id === undefined \? address : address\)|loadPoolState\(poolRead\(c, id\), address\)/);
-  assert.match(wallet, /<ReadLine reading=\{reading\} at=\{readAt\} ledger=\{snapshot\?\.ledger\} consistent=\{snapshot\?\.consistent \?\? true\}/);
+  const api = read('app/wallet/wallet-api.tsx');
+  assert.match(api, /readSnapshot\(chain\(\), async \(c\) => \{\s*const \[view, rule, pool\] = await Promise\.all\(/);
+  assert.match(api, /loadPoolState\(poolRead\(c, stack\), address\)|loadPoolState\(poolRead\(c, id\), address\)/);
+  // the wallet page says when it was read, from the one snapshot, in the live state beside the sections
+  assert.match(wallet, /<ReadFull reading=\{reading\} at=\{live\.at\}/);
   assert.match(status, /<ReadLine reading=\{reading\} at=\{readAt\} ledger=\{status\?\.ledger\} consistent=\{status\?\.consistent !== false\}/);
   // the status page reads every stack of the site at once, each as one snapshot (readPoolStatus), and shows the one the wallet is on
   assert.match(statusClient, /Promise\.allSettled\(ids\.map\(\(id\) => readPoolStatus\(poolRead\(chain, id\), address\)\)\)/);
@@ -25,8 +27,9 @@ test('one snapshot: the wallet block, its rules and the pool of the chosen stack
 });
 
 test('after any action the page reads until the result shows, and after sign-in it reads from the newest ledger it can know', () => {
-  assert.match(wallet, /await chain\(\)\.latestLedger\(\)\.then\(noteLedger/);
-  assert.match(wallet, /noteLedger\(result\.ledger\)/);
+  assert.match(wallet, /await api\.noteLatest\(\)/);
+  assert.match(read('app/wallet/wallet-api.tsx'), /latestLedger\(\)\.then\(noteLedger/);
+  assert.match(read('app/wallet/wallet-api.tsx'), /noteLedger\(result\.ledger\)/);
   assert.match(read('app/wallet/useAction.ts'), /noteLedger\(done\.ledger\)/);
   for (const action of ['arm', 'rearm', 'disarm', 'out', 'more', 'moreRearm']) assert.match(pool, new RegExp(`const ${action} = useAction\\(\\s*async \\(hash\\) => \\{[\\s\\S]*?await load\\(`));
 });
@@ -89,7 +92,7 @@ test('with the rule armed and nothing supplied, Supply more is offered, and the 
   assert.match(pool, /title="Supply more"/);
   assert.match(pool, /\{SUPPLY_MORE_TEXT\}/);
   assert.match(pool, /supplyMoreOffer\(\{ rule: rule \?\? null, held: held \?\? \[\] \}\)/);
-  assert.match(pool, /prepareRearm\(await env\(\), wallet, keep, \{ progress, observe: fresh, symbol: assetSymbol \}\)/);
+  assert.match(pool, /flows\.prepareRearm\(stack, wallet, keep, \{ progress, observe: fresh, symbol: assetSymbol \}\)/);
   // Re-arm has nothing to do over an empty position and says to use Supply more
   assert.match(pool, /There is nothing supplied to re-arm over\. Supply more puts money in and re-arms in the same go\./);
 });

@@ -5,8 +5,7 @@
 // limit from the chain. The state shown is read from the chain by this page, as everything else is.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { armedStateOf } from '@astro/wallet';
-import { PRACTICE_LIMITS, exitCauseText, judgeJump, judgeRestore, ledgersText, readExits, readMoveFacts, waitText } from '@astro/chain';
-import type { MoveFacts } from '@astro/chain';
+import { PRACTICE_LIMITS, exitCauseText, judgeJump, judgeRestore, ledgersText, waitText } from '@astro/chain';
 import { Facts, Notice } from '../../components/app/kit.tsx';
 import { RecentList } from '../../components/app/Notices.tsx';
 import { MOVE_ALARMS_WHY, PRACTICE_BRIEFS, SETTLING, WHY, jumpBlocked, practiceNextWords, restoreBlocked } from '../../landing/wallet-page.ts';
@@ -14,10 +13,13 @@ import { appConfig } from '../../lib/config.ts';
 import { priceText } from '../../lib/numbers.ts';
 import { CoverPanel } from './CoverPanel.tsx';
 import { PracticeCard, PracticeFunds, usePracticeCall } from './practice-parts.tsx';
-import { makeChain, stack1 } from '../../lib/client.ts';
 import type { StackId } from '../../lib/client.ts';
+import { ledgersSince } from '../../landing/live-read.ts';
+import { useNow, useSectionOpen } from './shell.tsx';
+import { usePolled } from './usePolled.ts';
+import { useWalletApi } from './wallet-api.tsx';
+import type { PriceFacts } from './wallet-api.tsx';
 
-type Facts1 = MoveFacts & { price: bigint | undefined; reference: bigint | undefined; displaced: bigint };
 /** Prices carry 14 decimals. */
 const priceOf = (value: bigint | undefined): string => (value === undefined ? 'not read' : priceText(value, 14));
 
@@ -59,35 +61,36 @@ export function PracticePanel(props: PracticePanelProps) {
 
 function PricePanel({ address, stack, alarm, onWatch, onFunded, wallet, where = 'wallet', recent = false }: PracticePanelProps) {
   const controls = appConfig.practiceControls;
-  const [facts, setFacts] = useState<Facts1 | undefined>();
+  const api = useWalletApi().practice;
+  const open = useSectionOpen('try');
+  const [read1, setFacts] = useState<{ facts: PriceFacts; at: number } | undefined>();
+  const now = useNow(1000);
+  // between two reads the ledger is counted on from the last one, so that a wait counts down and a button unlocks by itself (the next read confirms it)
+  const facts = read1 === undefined ? undefined : { ...read1.facts, latest: read1.facts.latest + ledgersSince(read1.at, now) };
   const [problem, setProblem] = useState('');
   const [exits, setExits] = useState<{ ledger: number; reason: number }[]>([]);
   const [alarmSeen, setAlarmSeen] = useState<{ jump: number | undefined; ledger: number } | undefined>();
   const watch = useRef(onWatch);
   watch.current = onWatch;
 
-  const read = useCallback(async () => {
-    if (controls === undefined) return;
+  const read = useCallback(async (): Promise<boolean> => {
+    if (controls === undefined) return false;
     try {
-      const chain = makeChain();
-      const found = await readMoveFacts(chain, stack1(), controls.jumper);
-      setFacts(found);
+      const found = await api.readMove(address);
+      setFacts({ facts: found.facts, at: Date.now() });
       setProblem('');
-      const policy = stack1().policy;
-      if (address !== undefined && policy !== undefined && found.lastJumpLedger !== undefined) setExits(await readExits(chain, policy, address, found.lastJumpLedger).catch(() => []));
-      if (found.moved) watch.current?.();
-    } catch {
-      setProblem('The practice state could not be read just now. It is not known, not assumed. Wait a minute and try again; it is also read again every few seconds.');
+      setExits(found.exits);
+      // the status page has no watch of its own: while the price stands moved it is read again with every read; the wallet page watches by itself
+      if (found.facts.moved && where === 'status') watch.current?.();
+      return found.facts.moved;
+    } catch (error) {
+      setProblem('The practice state could not be read just now. It is not known, not assumed. The page tries again by itself, a little later each time.');
+      throw error;
     }
-  }, [controls, address]);
+  }, [controls, address, api, where]);
 
-  useEffect(() => {
-    void read();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void read();
-    }, 8000);
-    return () => clearInterval(timer);
-  }, [read]);
+  // read when this section opens and while it is open, on the page's schedule; nothing is read while it is shut
+  usePolled(read, open || where === 'status');
 
   // the ledger at which this page first saw the alarm on for this jump
   useEffect(() => {
@@ -97,7 +100,7 @@ function PricePanel({ address, stack, alarm, onWatch, onFunded, wallet, where = 
 
   const after = useCallback(
     (ok: boolean) => {
-      void read();
+      void read().catch(() => undefined);
       if (ok) watch.current?.();
     },
     [read],
@@ -128,7 +131,7 @@ function PricePanel({ address, stack, alarm, onWatch, onFunded, wallet, where = 
             { label: 'Practice price now', value: `${priceOf(facts.price)} (the last closed one-minute round)`, mono: true },
             { label: 'Real XLM price', value: `${priceOf(facts.reference)} (Reflector). The practice price follows it in small steps and pauses while a visitor's move stands.`, mono: true },
             { label: 'Is it moved?', value: facts.moved ? `Yes${since !== undefined ? `, ${ledgersText(since)} ago, by a visitor of this site` : ''}` : 'No' },
-            { label: 'Read', value: `At ledger ${facts.latest}, again every few seconds. After a move or a restore the price shows the new value within about two minutes.` },
+            { label: 'Read', value: `Read by itself while this section is open. After a move or a restore the price shows the new value within about two minutes.` },
           ]}
         />
       )}

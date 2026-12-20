@@ -9,6 +9,8 @@ export interface ButtonSpec {
   onClick: () => void;
   blocked?: string | undefined;
   primary?: boolean;
+  /** This button's own action is working: its squares fill while the notice tells the story. */
+  working?: boolean;
 }
 
 /**
@@ -28,11 +30,21 @@ export function ActionButtons({ specs }: { specs: readonly ButtonSpec[] }) {
             type="button"
             className={s.primary === true ? 'primary' : undefined}
             aria-disabled={s.blocked !== undefined ? 'true' : undefined}
+            aria-busy={s.working === true ? 'true' : undefined}
+            data-working={s.working === true ? 'true' : undefined}
             aria-describedby={s.blocked !== undefined ? `${base}-${s.key}` : undefined}
             onClick={() => {
               if (s.blocked === undefined) s.onClick();
             }}
           >
+            {s.working === true && (
+              <span className="wp-working" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
             {s.label}
           </button>
         ))}

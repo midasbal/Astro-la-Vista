@@ -545,11 +545,11 @@ export function networkProblems(body: string, needsPage: boolean): string[] {
   if (needsPage) parts.push(['page', /<main\b[\s\S]*?<\/main>/]);
   for (const [name, pattern] of parts) {
     const part = pattern?.exec(clean)?.[0] ?? '';
-    const group = /<div class="net net-(header|sheet|page)" role="group" aria-label="Network"[^>]*>([\s\S]*?)<div class="net-why"[^>]*hidden=""[^>]*>([\s\S]*?)<\/div><\/div>/.exec(part);
+    const group = /<div class="net net-(header|sheet|page)" role="group" aria-label="Network"[^>]*>([\s\S]*?)<div class="net-why"[^>]*data-open="false"[^>]*>([\s\S]*?)<\/div><\/div>/.exec(part);
     if (group === null) { problems.push(`the ${name} has no network indicator (a labelled group with the explanation closed)`); continue; }
     const inner = group[2] ?? '';
     if (!inner.includes(NETWORK.active.label)) problems.push(`the ${name} indicator does not say "${NETWORK.active.label}"`);
-    if (!/<button type="button" class="net-item net-locked"[^>]*aria-disabled="true"[^>]*aria-expanded="false"/.test(inner)) problems.push(`the ${name} indicator's Mainnet item is not an unavailable button`);
+    if (!/<button type="button" class="net-chip net-locked"[^>]*aria-disabled="true"[^>]*aria-expanded="false"/.test(inner)) problems.push(`the ${name} indicator's chip is not an unavailable button`);
     if (!inner.includes(NETWORK.locked.label)) problems.push(`the ${name} indicator does not say "${NETWORK.locked.label}"`);
     if (!inner.includes(NETWORK.locked.hidden)) problems.push(`the ${name} indicator does not give its reason to a screen reader`);
     if (!(group[3] ?? '').includes(NETWORK.why)) problems.push(`the ${name} indicator's explanation is not the agreed sentence`);

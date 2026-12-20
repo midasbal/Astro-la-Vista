@@ -30,7 +30,7 @@ export const HOW: How = {
     {
       id: 'key',
       title: 'Make a passkey wallet',
-      text: "Tap Create a wallet and approve one passkey prompt: your device's own unlock, or your password manager's. No seed phrase, and nothing to pay: a throwaway account in your browser covers the fees. Then tap Send 100 test XLM.",
+      text: "Tap Create a wallet and approve one passkey prompt: your device's own unlock, or your password manager's. No seed phrase, and nothing to pay: a temporary account that this browser keeps, paid with free test XLM, covers the fees. Then tap Send 100 test XLM.",
     },
     {
       id: 'supply',

@@ -110,7 +110,7 @@ test('the network indicator: words, order, and what is served', () => {
   assert.ok(!/[\u2013\u2014]/.test(JSON.stringify(NETWORK)));
 });
 
-test('the network indicator is a labelled group, the locked item is an unavailable button, Escape closes it, and it sits in the header, the menu and the wallet page, not the pill', () => {
+test('the network chip is a labelled group, its one button is unavailable, Escape closes it, it grows on the header spring, and it sits in the header, the menu and the wallet page, not the pill', () => {
   const code = read('apps/web/src/components/NetworkStatus.tsx');
   assert.match(code, /role="group" aria-label=\{NETWORK\.group\}/);
   assert.match(code, /aria-disabled="true"/);
@@ -118,6 +118,8 @@ test('the network indicator is a labelled group, the locked item is an unavailab
   assert.match(code, /aria-describedby=\{note\}/);
   assert.match(code, /e\.key !== 'Escape'/);
   assert.match(code, /button\.current\?\.focus\(\)/);
+  assert.match(code, /pointerdown/, 'a press outside shuts it');
+  assert.match(code, /'scroll'/, 'a scroll shuts it');
   assert.ok(!/<select|role="switch"|role="radio"|type="radio"|onChange/.test(code), 'it is a status, not a switch');
   assert.ok(!/style=/.test(code));
   const header = read('apps/web/src/components/SiteHeader.tsx');
@@ -127,19 +129,21 @@ test('the network indicator is a labelled group, the locked item is an unavailab
   const pill = /className="hdr-pill[\s\S]*?<\/div>/.exec(header)?.[0] ?? '';
   assert.ok(!/NetworkStatus/.test(pill), 'not in the pill');
   const css = read('apps/web/src/app/chrome.css');
-  assert.match(css, /\.net-locked::before\s*\{[^}]*inset:\s*-0\.\d+rem/, 'the locked item has an extended touch area');
-  assert.match(css, /\.net-locked\[aria-disabled='true'\]\s*\{[^}]*opacity:\s*1;/, 'the app pages dim unavailable buttons; the locked item keeps full contrast');
+  assert.match(css, /\.net-locked::before\s*\{[^}]*inset:\s*-0\.\d+rem/, 'the chip has an extended touch area');
+  assert.match(css, /\.net-locked\[aria-disabled='true'\]\s*\{[^}]*opacity:\s*1;/, 'the app pages dim unavailable buttons; the chip keeps full contrast');
   assert.match(css, /\.hdr-net\s*\{[^}]*display:\s*none/);
-  assert.match(css, /@media \(min-width: 80rem\)\s*\{\s*\.hdr-net\s*\{\s*display:\s*block/, 'shown only where the centred links leave room (measured: from 1280)');
+  assert.match(css, /@media \(min-width: 72rem\)\s*\{\s*\.hdr-net\s*\{\s*display:\s*block/, 'shown from the width at which the resting chip fits beside the centred links');
+  assert.match(css, /\.hdr-net \.net-why\[data-open='false'\]\s*\{[^}]*scale\(0\.96\)/, 'the reason grows from about 0.96');
+  assert.match(css, /--spring-time:\s*0\.45s/, 'the header spring');
+  assert.match(css, /transform-origin:\s*top right/, 'it grows from the chip');
   const netCss = css.slice(css.indexOf('.net {') >= 0 ? css.indexOf('.net {') : css.indexOf('.net'));
   assert.ok(!/url\(|@font-face|<img/.test(netCss), 'no outside image and no icon font for the lock');
 });
 
 test('the served indicator is checked: a header, a menu and a page that have it pass; one without is named', () => {
-  const group = (where: string, open = ''): string =>
-    `<div class="net net-${where}" role="group" aria-label="Network"><span class="net-item net-on"><i class="net-sq" aria-hidden="true"></i>${NETWORK.active.label}<span class="visually-hidden">, active</span></span>` +
-    `<button type="button" class="net-item net-locked" aria-disabled="true" aria-expanded="false" aria-controls="x" aria-describedby="y"><i class="net-lock" aria-hidden="true"></i>${NETWORK.locked.label}</button>` +
-    `<span class="visually-hidden" id="y">${NETWORK.locked.hidden}</span><div class="net-why" id="x" hidden=""${open}><p>${NETWORK.why}</p><p><a href="${NETWORK.link.href}">${NETWORK.link.text}</a></p></div></div>`;
+  const group = (where: string): string =>
+    `<div class="net net-${where}" role="group" aria-label="Network" data-open="false"><button type="button" class="net-chip net-locked" aria-disabled="true" aria-expanded="false" aria-controls="x" aria-describedby="y"><span class="net-on"><i class="net-sq" aria-hidden="true"></i>${NETWORK.active.label}<span class="visually-hidden">, active.</span></span><i class="net-lock" aria-hidden="true"></i><span class="net-more"><span class="net-more-in">${NETWORK.locked.label}</span></span></button>` +
+    `<span class="visually-hidden" id="y">${NETWORK.locked.label} is ${NETWORK.locked.hidden}</span><div class="net-why" id="x" data-open="false"><p>${NETWORK.why}</p><p><a href="${NETWORK.link.href}">${NETWORK.link.text}</a></p></div></div>`;
   const page = `<body><header class="site-header">${group('header')}</header><div class="menu-sheet">${group('sheet')}<a class="button primary menu-cta" href="/wallet">x</a></div><main id="main">${group('page')}</main></body>`;
   assert.deepEqual(networkProblems(page, true), []);
   assert.deepEqual(networkProblems(page.replace(group('page'), ''), false), []);
@@ -161,7 +165,8 @@ test('the fallbacks: a wallet page that cannot create or sign in points to the p
   assert.match(board, /href="\/rescue"/);
   const walletClient = read('apps/web/src/app/wallet/WalletClient.tsx');
   assert.match(walletClient, /NoWalletWays/);
-  assert.match(walletClient, /'PublicKeyCredential' in window/);
+  assert.match(walletClient, /api\.passkeys\(\)/);
+  assert.match(read('apps/web/src/app/wallet/wallet-api.tsx'), /'PublicKeyCredential' in window/);
 });
 
 test('the root package has test and check scripts and a licence, and Cargo.toml is not touched by them', () => {

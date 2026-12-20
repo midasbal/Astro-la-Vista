@@ -1,0 +1,42 @@
+/*
+ * The second part of the network chip (components/NetworkStatus.tsx): "Mainnet", folded away at rest and opened by hover, focus or a press. Its width grows from nothing on the header's spring (the
+ * variables are the chrome's). Tokens only; with reduced motion it just shows.
+ */
+/* the second part, folded away at rest: its width grows from nothing on the spring */
+.net-more {
+  display: grid;
+  grid-template-columns: 0fr;
+  color: var(--muted);
+  transition: grid-template-columns var(--spring-time) var(--spring);
+}
+.net-more-in {
+  min-width: 0;
+  overflow: hidden;
+}
+.net:not(.net-header) .net-chip:focus-visible .net-more,
+.net:not(.net-header) .net-chip[aria-expanded='true'] .net-more {
+  grid-template-columns: 1fr;
+}
+@media (hover: hover) {
+  .net:not(.net-header) .net-chip:hover .net-more {
+    grid-template-columns: 1fr;
+  }
+}
+/* in the header the chip opens into its two parts only from 82rem: measured, the opened chip (about 204 px, growing to the left) meets the centred links below about 1304 px; narrower than that
+   the chip stays one and the press opens the reason, which names both parts */
+@media (min-width: 82rem) {
+  .net-header .net-chip:focus-visible .net-more,
+  .net-header .net-chip[aria-expanded='true'] .net-more {
+    grid-template-columns: 1fr;
+  }
+}
+@media (min-width: 82rem) and (hover: hover) {
+  .net-header .net-chip:hover .net-more {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .net-more {
+    transition: none;
+  }
+}

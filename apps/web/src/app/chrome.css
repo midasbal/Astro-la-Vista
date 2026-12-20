@@ -639,7 +639,7 @@ html.menu-open {
 button.to-top {
   position: fixed;
   right: max(var(--space-4), env(safe-area-inset-right));
-  /* the notification strip along the foot of a narrow window (--notice-h, written by components/app/Notices.tsx) keeps the button above it */
+  /* the corner card of the notices (--notice-h, written by components/app/Notices.tsx) keeps the button above it, at every width */
   bottom: calc(max(var(--space-4), env(safe-area-inset-bottom)) + var(--notice-h, 0px));
   z-index: 30;
   display: grid;
@@ -738,54 +738,60 @@ button.to-top:hover .to-top-arrow {
 }
 
 /*
- * The network indicator (components/NetworkStatus.tsx): two items side by side, "Test network" that is on and "Mainnet" that is locked. A status and not a switch: the locked item
- * only opens its reason. Our squares: the one that is on is a filled square, the locked one a hollow square with a smaller square inside (a keyhole). No icon, no image, no colour
- * that says "danger": the text colour and the muted one.
+ * The network chip (components/NetworkStatus.tsx): one chip, "Test network" with a small lock mark. When it is hovered or has focus it opens into its two parts, the one that is on and "Mainnet" that is
+ * locked; pressing it opens the reason, which grows from the chip on the header's spring (scaled from 0.96 and faded in, over about 0.45 s). A status and not a switch. Our squares: the one that is on is a
+ * filled square, the lock a hollow square with a smaller square inside (a keyhole). No icon, no image, no colour that says "danger": the text colour and the muted one.
  */
+:root {
+  --spring: linear(0, 0.06, 0.186, 0.33, 0.466, 0.584, 0.682, 0.76, 0.821, 0.868, 0.903, 0.929, 0.949, 0.963, 0.973, 0.981, 0.987, 0.992, 0.996, 1);
+  --spring-time: 0.45s;
+}
 .net {
   position: relative;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
+  display: block;
   font-family: var(--font-mono);
   font-size: var(--step--2);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   line-height: 1.2;
 }
-.net-item {
+.net-chip {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.5em;
+  gap: 0.6em;
   margin: 0;
-  padding: 0.35em 0;
+  padding: 0.5em 0.9em;
   white-space: nowrap;
   font: inherit;
   letter-spacing: inherit;
   text-transform: inherit;
   color: var(--text);
-  background: none;
-  border: 0;
+  background: var(--raised);
+  border: 1px solid var(--hairline);
   border-radius: 0;
   min-height: 0;
+  cursor: pointer;
 }
 .net-locked,
 .net-locked[aria-disabled='true'] {
-  color: var(--muted);
   opacity: 1; /* the app pages dim an unavailable button; this one is read at full strength (its text must keep its contrast) and opens its reason */
-  cursor: pointer;
 }
-.net-locked:hover,
-.net-locked[aria-expanded='true'] {
-  color: var(--text);
+.net-chip:hover,
+.net-chip[aria-expanded='true'] {
+  background: var(--raised);
+  border-color: var(--muted);
 }
-/* a hit area of 44 px for a touch, without making the item taller to the eye */
+/* a hit area of 44 px for a touch, without making the chip taller to the eye */
 .net-locked::before {
   content: '';
   position: absolute;
   inset: -0.8rem -0.5rem;
+}
+.net-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5em;
 }
 .net-sq {
   flex: none;
@@ -798,7 +804,7 @@ button.to-top:hover .to-top-arrow {
   flex: none;
   width: 0.625rem;
   height: 0.625rem;
-  border: 1px solid currentColor;
+  border: 1px solid var(--muted);
 }
 .net-lock::after {
   content: '';
@@ -808,12 +814,21 @@ button.to-top:hover .to-top-arrow {
   width: 0.2rem;
   height: 0.2rem;
   margin: -0.1rem 0 0 -0.1rem;
-  background: currentColor;
+  background: var(--muted);
+}
+.net-chip:hover .net-lock,
+.net-chip:focus-visible .net-lock,
+.net-chip[aria-expanded='true'] .net-lock {
+  border-color: var(--text);
+}
+.net-chip:hover .net-lock::after,
+.net-chip:focus-visible .net-lock::after,
+.net-chip[aria-expanded='true'] .net-lock::after {
+  background: var(--text);
 }
 .net-why {
-  flex-basis: 100%;
   box-sizing: border-box;
-  margin: 0.5rem 0 0;
+  margin: 0;
   padding: 0.75rem 1rem;
   font-family: var(--font-body);
   font-size: var(--step--1);
@@ -825,8 +840,8 @@ button.to-top:hover .to-top-arrow {
   border: 1px solid var(--oxblood-line);
   white-space: normal;
 }
-.net-why[hidden] {
-  display: none;
+.net-why[data-open='false'] {
+  visibility: hidden;
 }
 .net-why p {
   margin: 0;
@@ -865,29 +880,42 @@ button.to-top:hover .to-top-arrow {
   color: var(--text);
 }
 
-/* in the header: next to the main button, on the full header only, from 80rem (below that the centred links and the indicator would meet: measured at 1024, 1100 and 1200); the
-   reason is a small panel under it. Narrower screens have it in the phone menu and at the top of the wallet page. */
+/* in the header: next to the main button, on the full header only, from the width at which the chip at rest fits beside the centred links (measured, see the round's notes); the reason is a small
+   panel under it that grows from its right edge. Narrower screens have it in the phone menu and at the top of the wallet page. */
 .hdr-net {
   display: none;
   position: relative;
   opacity: calc(1 - var(--hp) * 2.4);
 }
-.hdr-net .net {
-  flex-wrap: nowrap;
-}
 .hdr-net .net-why {
   position: absolute;
   z-index: 5;
-  top: calc(100% + 0.9rem);
+  top: calc(100% + 0.75rem);
   right: 0;
   width: 20rem;
   max-width: calc(100vw - 2rem);
-  margin: 0;
+  transform-origin: top right;
+  transition:
+    transform var(--spring-time) var(--spring),
+    opacity var(--spring-time) var(--spring),
+    visibility 0s linear var(--spring-time);
+}
+.hdr-net .net-why[data-open='false'] {
+  opacity: 0;
+  transform: translateY(-0.25rem) scale(0.96);
+}
+.hdr-net .net-why[data-open='true'] {
+  opacity: 1;
+  transform: none;
+  transition:
+    transform var(--spring-time) var(--spring),
+    opacity var(--spring-time) var(--spring),
+    visibility 0s;
 }
 .site-header[data-pill='true'] .hdr-net {
   visibility: hidden;
 }
-@media (min-width: 80rem) {
+@media (min-width: 72rem) {
   .hdr-net {
     display: block;
   }
@@ -896,21 +924,54 @@ button.to-top:hover .to-top-arrow {
   }
 }
 
-/* in the phone menu: under the links, above the main button, the reason in the flow */
-.menu-net {
+/* in the phone menu and in a page's opening: the reason in the flow, under the chip, growing from it */
+.menu-net,
+.ap-open .net {
   margin-top: var(--space-3);
+}
+.menu-net {
   margin-bottom: var(--space-2);
+}
+.menu-net .net-why,
+.ap-open .net-why {
+  display: grid;
+  margin-top: var(--space-2);
+  transform-origin: top left;
+  transition:
+    transform var(--spring-time) var(--spring),
+    opacity var(--spring-time) var(--spring),
+    visibility 0s linear var(--spring-time);
+}
+.menu-net .net-why[data-open='false'],
+.ap-open .net-why[data-open='false'] {
+  position: absolute;
+  opacity: 0;
+  transform: scale(0.96);
+  pointer-events: none;
+  width: 100%;
+}
+.menu-net .net-why[data-open='true'],
+.ap-open .net-why[data-open='true'] {
+  opacity: 1;
+  transform: none;
+  transition:
+    transform var(--spring-time) var(--spring),
+    opacity var(--spring-time) var(--spring),
+    visibility 0s;
 }
 .menu-net .net-why {
   background: var(--oxblood-raised);
-}
-
-/* in a page's opening: under the lead, in the flow */
-.ap-open .net {
-  margin-top: var(--space-5);
 }
 .ap-open .net-why {
   max-width: 30rem;
   background: var(--raised);
   border-color: var(--hairline);
 }
+@media (prefers-reduced-motion: reduce) {
+  .hdr-net .net-why,
+  .menu-net .net-why,
+  .ap-open .net-why {
+    transition: none;
+  }
+}
+
