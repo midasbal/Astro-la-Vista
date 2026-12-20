@@ -111,7 +111,7 @@ export const TRUST_WORDS = {
       title: 'The code, not yet reviewed',
       text: 'The wallet is an OpenZeppelin smart account, an open-source wallet contract, and the exit rule is ours. No outside reviewer has gone over the code yet. Machine-checked proofs cover the rule\'s decision: which single call it lets through.',
     },
-    { id: 'network', title: 'The test network', text: 'Everything here runs on testnet, with play money.' },
+    { id: 'network', title: 'The test network', text: 'Everything here runs on the test network, with play money.' },
     { id: 'sender', title: 'Someone sending the exit', text: 'Our bot sends it, and anyone can. If no one does, nothing moves.' },
   ],
   checkLead: 'Paste any wallet address and read its status. Nothing is signed.',

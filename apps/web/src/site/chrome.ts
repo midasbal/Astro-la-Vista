@@ -83,7 +83,7 @@ export const FOOTER = {
       plain: ['Stellar test network', 'Blend', 'Reflector', 'OpenZeppelin smart accounts'],
     },
   ] as readonly FooterColumn[],
-  fine: '\u00a9 2026 Astro la Vista \u00b7 Testnet prototype built for Build Your Bridge (December 2026) \u00b7 Not financial advice',
+  fine: '\u00a9 2026 Astro la Vista \u00b7 Test network prototype built for Build Your Bridge (December 2026) \u00b7 Not financial advice',
 } as const;
 
 /** Every internal href the header, the menu and the footer use. */

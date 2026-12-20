@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { makeServer } from '@astro/chain';
-import { walletAddress } from '@astro/chain/deployer';
 import { hostMode, rpIdFor, type HostMode } from '@astro/chain/host';
 import { derToCompactLowS, spkiToRawKey, toBase64Url, toHex } from '@astro/wallet/conversions';
+import { gateError } from '../../landing/gate-page.ts';
+import type { Said } from '../../landing/gate-page.ts';
 import { appConfig } from '../../lib/config.ts';
+import { GateView } from './GateView.tsx';
 
 const bytesOf = (buffer: ArrayBuffer): Uint8Array => new Uint8Array(buffer);
 const random = (length: number): Uint8Array => crypto.getRandomValues(new Uint8Array(length));
@@ -24,40 +25,38 @@ interface Signed {
   flags: { up: boolean; uv: boolean; be: boolean; bs: boolean };
 }
 
-function describeError(error: unknown): string {
-  if (error instanceof DOMException) return `${error.name}: ${error.message}`;
-  return error instanceof Error ? error.message : String(error);
-}
-
 export function GateClient() {
   const [where, setWhere] = useState<{ mode: HostMode; rpId: string | undefined; origin: string; host: string } | undefined>();
   const [created, setCreated] = useState<Created | undefined>();
   const [signed, setSigned] = useState<Signed | undefined>();
   const [ledger, setLedger] = useState<{ ok: boolean; text: string } | undefined>();
-  const [note, setNote] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<(Said & { name: string }) | undefined>();
+  const [copyNote, setCopyNote] = useState('');
+  const [busy, setBusy] = useState<'create' | 'sign' | 'ledger' | undefined>();
+  const [lastStep, setLastStep] = useState<'create' | 'sign' | 'ledger' | undefined>();
+  const [api, setApi] = useState(true);
 
   useEffect(() => {
     setWhere({ mode: hostMode(window.location), rpId: rpIdFor(window.location), origin: window.location.origin, host: window.location.host });
+    setApi(typeof PublicKeyCredential !== 'undefined' && typeof navigator.credentials !== 'undefined');
   }, []);
 
-  if (where === undefined) return <p>Checking the host.</p>;
-  const rpId = where.rpId;
-
-  async function run(step: () => Promise<void>) {
-    setBusy(true);
-    setNote('');
+  async function run(which: 'create' | 'sign' | 'ledger', step: () => Promise<void>) {
+    setBusy(which);
+    setLastStep(which);
+    setProblem(undefined);
     try {
       await step();
     } catch (error) {
-      setNote(describeError(error));
+      const name = typeof error === 'object' && error !== null && typeof (error as { name?: unknown }).name === 'string' ? (error as { name: string }).name : 'error';
+      setProblem({ ...gateError(error, which), name });
     } finally {
-      setBusy(false);
+      setBusy(undefined);
     }
   }
 
   const create = () =>
-    run(async () => {
+    run('create', async () => {
       // The rp id comes from the host rule and nowhere else; a host that the rule refuses never reaches the browser prompt.
       const id = rpIdFor(window.location);
       if (id === undefined) throw new Error('Passkeys are not allowed on this host.');
@@ -79,11 +78,13 @@ export function GateClient() {
       if (spki === null) throw new Error('The browser did not return a public key.');
       const publicKey = spkiToRawKey(bytesOf(spki));
       const credentialId = bytesOf(credential.rawId);
+      // the Stellar libraries are loaded when they are first needed, so the page itself opens light
+      const { walletAddress } = await import('@astro/chain/deployer');
       setCreated({ credentialId, publicKey, address: walletAddress(appConfig.network.passphrase, credentialId) });
     });
 
   const sign = () =>
-    run(async () => {
+    run('sign', async () => {
       const id = rpIdFor(window.location);
       if (id === undefined || created === undefined) throw new Error('Create a passkey on this host first.');
       const challenge = random(32);
@@ -113,19 +114,21 @@ export function GateClient() {
     });
 
   const probe = () =>
-    run(async () => {
+    run('ledger', async () => {
       try {
+        const { makeServer } = await import('@astro/chain');
         const server = makeServer(appConfig.network.rpcs);
         const latest = await server.getLatestLedger();
         setLedger({ ok: true, text: `ledger ${latest.sequence}` });
-      } catch (error) {
-        setLedger({ ok: false, text: `failed: ${describeError(error)}` });
+      } catch {
+        setLedger({ ok: false, text: 'failed' });
       }
     });
 
+  const rpId = where?.rpId;
   const line = [
     'gate',
-    `host=${where.host}`,
+    `host=${where?.host ?? 'none'}`,
     `rpid=${rpId ?? 'none'}`,
     `create=${created !== undefined ? 'ok' : 'no'}`,
     created !== undefined ? `cred=${toBase64Url(created.credentialId).slice(0, 12)}` : '',
@@ -134,54 +137,27 @@ export function GateClient() {
     signed !== undefined ? `up=${+signed.flags.up} uv=${+signed.flags.uv} be=${+signed.flags.be} bs=${+signed.flags.bs}` : '',
     `rpc=${ledger === undefined ? 'no' : ledger.ok ? ledger.text.replace(' ', '') : 'FAIL'}`,
     `api=${typeof PublicKeyCredential !== 'undefined' ? 'yes' : 'no'}`,
+    problem !== undefined ? `err=${problem.name}` : '',
   ]
     .filter((part) => part !== '')
     .join(' ');
 
   return (
-    <section>
-      {rpId === undefined ? (
-        <p role="alert" className="alert">
-          Passkeys are switched off on {where.host}. Open the official host to run this check.
-        </p>
-      ) : (
-        <>
-          <h2>1. Create a passkey</h2>
-          <p>Passkey domain: {rpId}</p>
-          <button className="primary" disabled={busy} onClick={create}>
-            Create passkey
-          </button>
-          {created !== undefined && (
-            <ul>
-              <li>Credential id: <code>{toBase64Url(created.credentialId)}</code></li>
-              <li>Public key (65 bytes): <code>{toHex(created.publicKey)}</code></li>
-              <li>Address it would derive to: <code>{created.address}</code></li>
-            </ul>
-          )}
-          <h2>2. Sign a random challenge</h2>
-          <button disabled={busy || created === undefined} onClick={sign}>
-            Sign with passkey
-          </button>
-          {signed !== undefined && (
-            <p>
-              {signed.verified ? 'Verified in this browser.' : 'Not verified.'} {signed.detail}. Flags: presence {String(signed.flags.up)}, verification {String(signed.flags.uv)}, backup eligible {String(signed.flags.be)}, backed up {String(signed.flags.bs)}.
-            </p>
-          )}
-        </>
-      )}
-      <h2>{rpId === undefined ? '1' : '3'}. Read the latest ledger</h2>
-      <button disabled={busy} onClick={probe}>
-        Read ledger from the public testnet
-      </button>
-      {ledger !== undefined && <p>{ledger.text}</p>}
-      {note !== '' && (
-        <p role="alert" className="alert">
-          {note}
-        </p>
-      )}
-      <h2>Result line</h2>
-      <textarea readOnly value={line} rows={3} onFocus={(event) => event.currentTarget.select()} />
-      <button onClick={() => void navigator.clipboard.writeText(line).catch(() => setNote('Copy was blocked. Select the text and copy it by hand.'))}>Copy result line</button>
-    </section>
+    <GateView
+      where={where === undefined ? undefined : { host: where.host, rpId }}
+      api={api}
+      busy={busy}
+      created={created === undefined ? undefined : { credentialId: toBase64Url(created.credentialId), publicKey: toHex(created.publicKey), address: created.address }}
+      signed={signed}
+      ledger={ledger}
+      problem={problem}
+      lastStep={lastStep}
+      line={line}
+      copyNote={copyNote}
+      onCreate={() => void create()}
+      onSign={() => void sign()}
+      onProbe={() => void probe()}
+      onCopy={() => void navigator.clipboard.writeText(line).then(() => setCopyNote('Copied.'), () => setCopyNote('Copy was blocked. Select the text above and copy it by hand.'))}
+    />
   );
 }

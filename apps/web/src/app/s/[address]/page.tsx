@@ -1,4 +1,5 @@
 import { isPublicReplay } from '@astro/chain/replay';
+import type { Metadata } from 'next';
 import { replayReaction } from '@astro/chain/replay-check';
 import { BackToTop } from '../../../components/BackToTop.tsx';
 import { Notice, Opening } from '../../../components/app/kit.tsx';
@@ -7,10 +8,19 @@ import published from '../../../replay/published.json';
 import '../../app.css';
 import { StatusLookup } from '../StatusLookup.tsx';
 import { StatusClient } from './StatusClient.tsx';
+import { pageMeta } from '../../../lib/meta.ts';
 
 const CONTRACT = /^C[A-Z2-7]{55}$/;
 
-export const metadata = { title: 'Wallet status' };
+export async function generateMetadata({ params }: { params: Promise<{ address: string }> }): Promise<Metadata> {
+  const { address } = await params;
+  return pageMeta({
+    title: 'Wallet status',
+    description: 'Whether this wallet has an exit rule armed on its lending pool, whether an alarm is on, and what would happen if one went on, read from the test network.',
+    path: CONTRACT.test(address) ? `/s/${address}` : '/s',
+    hidden: true,
+  });
+}
 
 export default async function StatusPage({ params, searchParams }: { params: Promise<{ address: string }>; searchParams: Promise<{ stack?: string | string[] }> }) {
   const { address } = await params;

@@ -1,14 +1,20 @@
+import { BackToTop } from '../../components/BackToTop.tsx';
+import { Opening } from '../../components/app/kit.tsx';
+import { GATE_PAGE } from '../../landing/gate-page.ts';
+import '../app.css';
 import { GateClient } from './GateClient.tsx';
+import { pageMeta } from '../../lib/meta.ts';
+
+export const metadata = pageMeta({ title: 'Passkey check', description: 'Find out in about a minute whether this browser and device can make and use a passkey, the way a wallet here opens. It sends nothing and writes nothing to any chain.', path: '/gate' });
 
 export default function Gate() {
   return (
-    <main id="main">
-      <h1>Passkey gate</h1>
-      <p>
-        This page makes a throwaway passkey, signs a random challenge with it, checks the signature in your browser and reads the latest ledger from the public testnet.
-        It sends no transaction and writes nothing to any chain. Do not use a passkey made here for anything else.
-      </p>
-      <GateClient />
-    </main>
+    <>
+      <main id="main" className="ap-page">
+        <Opening label={GATE_PAGE.label} heading={GATE_PAGE.heading} lead={GATE_PAGE.lead} small={GATE_PAGE.small} />
+        <GateClient />
+      </main>
+      <BackToTop />
+    </>
   );
 }

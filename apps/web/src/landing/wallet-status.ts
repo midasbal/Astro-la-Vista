@@ -160,7 +160,7 @@ export function verdictLine(verdict: { code: number; text: string }): { tone: To
 export const STATUS_PAGE = {
   label: 'Check a wallet',
   headingParts: { before: 'Check a ', mark: 'wallet', after: '.', text: 'Check a wallet.' },
-  lead: 'Paste a wallet address to see, from the chain, whether its exit rule is armed, whether an alarm is on, and what would happen if one went on. Testnet only. Nothing here is signed.',
+  lead: 'Paste a wallet address to see, from the chain, whether its exit rule is armed, whether an alarm is on, and what would happen if one went on. Test network only. Nothing here is signed.',
   lookup: {
     label: 'Wallet address',
     hint: 'It starts with C and is 56 characters long.',
@@ -180,7 +180,7 @@ export const STATUS_PAGE = {
     ],
   },
   statusHeadingParts: { before: 'Wallet ', mark: 'status', after: '.', text: 'Wallet status.' },
-  statusLead: 'Read from the chain when this page opened, on every pool this site serves. Testnet only. Nothing here is signed with the wallet.',
+  statusLead: 'Read from the chain when this page opened, on every pool this site serves. Test network only. Nothing here is signed with the wallet.',
   invalidHeading: { before: 'Not a ', mark: 'wallet', after: ' address.', text: 'Not a wallet address.' },
   invalidNext: 'Check the address and try again.',
   reading: (names: readonly string[]): string => `Reading this wallet on ${names.join(' and ')} from the chain.`,

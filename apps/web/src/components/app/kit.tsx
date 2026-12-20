@@ -83,12 +83,13 @@ export function Row({ tone, label, tag, children }: { tone: Tone; label?: string
 }
 
 /** One record of a list (an exit, a wallet): a heading line with its state, a sentence, and labelled values that stack on a phone. Never a squeezed table. */
-export function Entry({ tone, title, tag, text, fields, children }: { tone: Tone; title: string; tag?: string; text?: ReactNode; fields: readonly { label: string; value: ReactNode; mono?: boolean }[]; children?: ReactNode }) {
+export function Entry({ tone, title, tag, text, fields, children, level = 3 }: { tone: Tone; title: string; tag?: string; text?: ReactNode; fields: readonly { label: string; value: ReactNode; mono?: boolean }[]; children?: ReactNode; level?: 3 | 4 }) {
+  const Heading = level === 3 ? 'h3' : 'h4';
   return (
     <li className="ap-entry" data-tone={tone}>
       <div className="ap-entry-head">
         <Mark tone={tone} />
-        <h4 className="ap-entry-title">{title}</h4>
+        <Heading className="ap-entry-title">{title}</Heading>
         {tag !== undefined && <span className="ap-row-tag">{tag}</span>}
       </div>
       {text !== undefined && <p className="ap-entry-text">{text}</p>}

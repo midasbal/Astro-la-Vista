@@ -57,13 +57,14 @@ test('no button on the wallet page can be unavailable without a reason: every bu
     for (const m of text.matchAll(/<button\b[^>]*>/g)) assert.ok(!/(?<![-\w])disabled\b/.test(m[0]), `${file}: a button with the disabled attribute: ${m[0].slice(0, 80)}`);
   }
   // the one component that draws the buttons keeps them reachable and ties the reason to them
-  const parts = W('parts.tsx');
+  const parts = read('components/app/ActionButtons.tsx');
+  assert.match(W('parts.tsx'), /export \{ ActionButtons \}/);
   assert.match(parts, /aria-disabled=\{s\.blocked !== undefined \? 'true' : undefined\}/);
   assert.match(parts, /aria-describedby=\{s\.blocked !== undefined \? `\$\{base\}-\$\{s\.key\}` : undefined\}/);
   assert.match(parts, /if \(s\.blocked === undefined\) s\.onClick\(\)/);
   // the cards pass a reason for every state in which a button waits
-  assert.match(parts, /const secondBlocked = action\.state\.step === 'ready' \? undefined :/);
-  assert.match(parts, /const firstBlocked = blocked \?\? \(own \?/);
+  assert.match(W('parts.tsx'), /const secondBlocked = action\.state\.step === 'ready' \? undefined :/);
+  assert.match(W('parts.tsx'), /const firstBlocked = blocked \?\? \(own \?/);
 });
 
 test('amounts: the reason an amount cannot be used is in plain words, with the real balance', () => {

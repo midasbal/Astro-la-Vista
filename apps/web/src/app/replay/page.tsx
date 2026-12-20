@@ -13,8 +13,9 @@ import { tidy } from '../../lib/numbers.ts';
 import published from '../../replay/published.json';
 import '../app.css';
 import { VerifyReplay } from './VerifyReplay.tsx';
+import { pageMeta } from '../../lib/meta.ts';
 
-export const metadata = { title: 'The replay', description: 'A staged replay on a practice pool of ours, on the test network: who got out, who lost, and every ledger in between.' };
+export const metadata = pageMeta({ title: 'The recorded rescue', description: 'A staged replay on a practice pool of ours, on the test network: who got out, who lost, and every ledger in between.', path: '/replay' });
 
 // Every fact on this page comes from the record through buildReplayView (packages/chain/src/replay-text.ts) and the landing's own figures (landing/story.ts); this file only lays it out.
 function Pieces({ of }: { of: Para | Piece[] }) {

@@ -9,7 +9,7 @@ import { healthLook, ledgerText } from '../../landing/live.ts';
 import { HEALTH_STATE, HEALTH_WORD, exitRecord, poolState, stackName, summarise } from '../../landing/live-board.ts';
 import type { Board, BoardRead, HealthRead } from '../../landing/live-board.ts';
 import { LIVE_PAGE } from '../../landing/live-page.ts';
-import { txUrl } from '../../lib/client.ts';
+import { txUrl } from '../../lib/links.ts';
 
 /** Reads a route now and every 30 seconds. `undefined` until the first answer, `'failed'` when the last ask did not come back (a good answer is never replaced by a guess). */
 function useFeed<T>(url: '/api/board' | '/api/health'): T | 'failed' | undefined {

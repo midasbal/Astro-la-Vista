@@ -199,7 +199,7 @@ test('money and mainnet: the page is the test network, with play money; nothing 
   assert.equal(config.network.name, 'testnet');
   assert.equal(config.network.passphrase, 'Test SDF Network ; September 2015');
   for (const url of config.network.rpcs) assert.match(url, /testnet/);
-  assert.match(TRUST_WORDS.stillItems.find((i) => i.id === 'network')?.text ?? '', /testnet, with play money/);
+  assert.match(TRUST_WORDS.stillItems.find((i) => i.id === 'network')?.text ?? '', /the test network, with play money/);
   assert.match(byId('money')?.answer ?? '', /test network, with play money/);
   assert.match(byId('mainnet')?.answer ?? '', /test network only/);
   // the one mainnet name in the chain code is a price adapter whose bytecode is installed for the practice pool, read only

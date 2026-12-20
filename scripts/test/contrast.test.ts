@@ -41,6 +41,16 @@ test('every text on a supporting colour passes WCAG AA (4.5 to 1)', () => {
     ['--muted', '--ground'],
     ['--read', '--ground'],
     ['--text', '--ground'],
+    // the app pages (notes/82): the states' words on the page ground and on the surfaces, the raised ground, the footer's pair, a primary button
+    ['--state-back', '--ground'],
+    ['--state-back', '--oxblood'],
+    ['--state-quiet', '--ground'],
+    ['--state-unread', '--ground'],
+    ['--text', '--raised'],
+    ['--read', '--raised'],
+    ['--muted', '--raised'],
+    ['--accent', '--raised'],
+    ['--button-text', '--paper'],
   ];
   for (const [text, surface] of pairs) assert.ok(ratio(colour(text), colour(surface)) >= 4.5, `${text} on ${surface} is ${ratio(colour(text), colour(surface)).toFixed(2)}`);
 });

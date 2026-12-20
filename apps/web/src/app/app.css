@@ -1275,3 +1275,47 @@ button.primary[aria-disabled='true']:hover {
     translate: none;
   }
 }
+
+/* The passkey check (/gate): the one-line result in a box the visitor can select and copy. */
+.ap-lineout {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  min-height: 6rem;
+  margin: 0 0 var(--space-3);
+  padding: 0.75em 0.9em;
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  line-height: 1.5;
+  resize: vertical;
+  overflow-wrap: anywhere;
+}
+
+/* The 404: a row of squares with one missing, so the page has a face without a picture. */
+.ap-gapfield {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: var(--space-6);
+}
+.ap-gapsq {
+  display: block;
+  box-sizing: border-box;
+  width: 1.25rem;
+  height: 1.25rem;
+  background: var(--oxblood-line);
+}
+.ap-gapsq[data-gap] {
+  background: none;
+  border: 1.5px dashed var(--muted);
+}
+.ap-gapfield + .ap-links {
+  margin-bottom: var(--section-gap);
+}
+
+/* the explorer link beside an address is a touch target too */
+.ap-address a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}

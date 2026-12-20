@@ -23,7 +23,7 @@ import {
 } from '../landing/live.ts';
 import type { BeatState, Fact, LiveState } from '../landing/live.ts';
 import { readBoard, readLatestLedger, shareBoard, shareLedger } from '../site/live-reads.ts';
-import { txUrl } from '../lib/client.ts';
+import { txUrl } from '../lib/links.ts';
 
 /** A custom property set through the CSSOM (React writes style.setProperty): the only style this component gives an element. */
 const vars = (v: Record<string, string | number>): CSSProperties => v as unknown as CSSProperties;

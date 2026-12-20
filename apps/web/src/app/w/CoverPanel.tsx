@@ -69,7 +69,7 @@ export function CoverPanel({ address, stack, onWatch, onFunded, wallet, where = 
     <>
       <Notice tone="warning">
         <p>
-          <strong>Practice only.</strong> These use testnet practice money. A practice account of the site signs them and pays their network fee, not your wallet and not you. Limits are read from the chain, so they hold for everyone at once.
+          <strong>Practice only.</strong> These use practice money on the test network. A practice account of the site signs them and pays their network fee, not your wallet and not you. Limits are read from the chain, so they hold for everyone at once.
         </p>
       </Notice>
       {problem !== '' && <p className="ap-small">{problem}</p>}

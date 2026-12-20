@@ -714,3 +714,25 @@ button.to-top:hover .to-top-arrow {
     transition: none;
   }
 }
+
+/* touch targets (notes/82): the header's three controls sit inside a pill that is 52 px tall, so their drawn size stays and an invisible area around each makes it 44 px */
+.hdr-brand,
+.hdr-cta.button,
+.hdr-menu-btn {
+  position: relative;
+}
+.hdr-brand::after,
+.hdr-cta.button::before,
+.hdr-menu-btn::after {
+  content: '';
+  position: absolute;
+}
+.hdr-brand::after {
+  inset: -0.65rem -0.25rem;
+}
+.hdr-cta.button::before {
+  inset: -0.5rem 0;
+}
+.hdr-menu-btn::after {
+  inset: -0.3rem;
+}

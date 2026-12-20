@@ -6,7 +6,7 @@ import { agoText, clockFraction, noNotices, notices, stateWord } from '../../lan
 import type { Notice, NoticeInput, NoticeState } from '../../landing/notices.ts';
 import { MORPH_REST_FULL, morphAtRest, morphStep } from '../../site/header-math.ts';
 import type { Morph } from '../../site/header-math.ts';
-import { txUrl } from '../../lib/client.ts';
+import { txUrl } from '../../lib/links.ts';
 import { Mark } from './kit.tsx';
 import type { Tone } from './kit.tsx';
 

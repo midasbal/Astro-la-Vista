@@ -7,8 +7,9 @@ import { stacks } from '../../lib/client.ts';
 import published from '../../replay/published.json';
 import '../app.css';
 import { StatusLookup } from './StatusLookup.tsx';
+import { pageMeta } from '../../lib/meta.ts';
 
-export const metadata = { title: 'Check a wallet', description: STATUS_PAGE.lead };
+export const metadata = pageMeta({ title: 'Check a wallet', description: STATUS_PAGE.lead, path: '/s' });
 
 /** The lookup: one field, an example that is a real wallet of the recorded rescue (the one the landing's third check opens), and what the answer will contain. */
 export default function StatusIndex() {

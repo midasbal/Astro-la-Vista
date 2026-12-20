@@ -16,8 +16,9 @@ import { buildTrust } from '../landing/trust.ts';
 import { appConfig } from '../lib/config.ts';
 import published from '../replay/published.json';
 import './landing.css';
+import { pageMeta } from '../lib/meta.ts';
 
-export const metadata = { title: 'Astro la Vista', description: HERO.sentence };
+export const metadata = pageMeta({ title: 'Astro la Vista', description: HERO.sentence, path: '/', absolute: true });
 
 export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const debug = (await searchParams).scene === 'debug';

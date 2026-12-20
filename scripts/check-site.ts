@@ -16,6 +16,7 @@ import { LIVE } from '../apps/web/src/landing/live.ts';
 import { LIVE_PAGE } from '../apps/web/src/landing/live-page.ts';
 import { SUMMARY_WORDS } from '../apps/web/src/landing/live-board.ts';
 import { STAT_LABELS, STAT_WAIT, STATUS_PAGE } from '../apps/web/src/landing/wallet-status.ts';
+import { canonicalUrl } from '@astro/chain/host';
 import { tidy } from '../apps/web/src/lib/numbers.ts';
 import { REPLAY_PAGE, buildCast, buildOutcome, buildTimeline } from '../apps/web/src/landing/replay-page.ts';
 import { VERIFY_TEXT } from '@astro/chain/replay-check';
@@ -65,7 +66,7 @@ export function markupProblems(body: string, nonce: string, base: string): strin
   for (const [tag] of body.matchAll(/<link\b[^>]*>/gi)) {
     const rel = (attrOf(tag, 'rel') ?? '').toLowerCase();
     const href = attrOf(tag, 'href');
-    if (href !== undefined && new URL(href, base).origin !== origin) problems.push(`a link points to another origin: ${href}`);
+    if (rel !== 'canonical' && href !== undefined && new URL(href, base).origin !== origin) problems.push(`a link points to another origin: ${href}`);
     if ((rel === 'stylesheet' || rel === 'preload') && attrOf(tag, 'nonce') !== nonce) problems.push(`a ${rel} link has no nonce: ${tag.slice(0, 80)}`);
   }
   if (/<style\b(?![^>]*\bnonce=)/i.test(body)) problems.push('a style element has no nonce');
@@ -897,10 +898,97 @@ export function homeWithoutLivePanels(body: string): string[] {
   return problems;
 }
 
+const attr = (tag: string, name: string): string | undefined => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1]?.replace(/&amp;/g, '&');
+const metaOf = (body: string, key: 'name' | 'property', value: string): string | undefined => {
+  const tag = [...body.matchAll(/<meta\b[^>]*>/g)].map((m) => m[0]).find((m) => attr(m, key) === value);
+  return tag === undefined ? undefined : attr(tag, 'content');
+};
+
+/**
+ * The page's metadata as served (notes/82): a title and a description of its own, a canonical address on our origin, the Open Graph and Twitter card tags with the preview image on
+ * our origin, and no outside address anywhere in them. `expectedPath` is the path the canonical address must have (undefined: the page has none, as the 404).
+ */
+export function metaProblems(body: string, expectedPath: string | undefined, origin: string = canonicalUrl().replace(/\/$/, ''), isNotFound = false): string[] {
+  const out: string[] = [];
+  const title = /<title>([^<]*)<\/title>/.exec(body)?.[1];
+  const description = metaOf(body, 'name', 'description');
+  if (title === undefined || title.length < 3) out.push('the page has no title');
+  if (description === undefined || description.length < 40) out.push('the meta description is missing or short');
+  const canonical = /<link rel="canonical" href="([^"]*)"/.exec(body)?.[1];
+  if (expectedPath === undefined) {
+    if (canonical !== undefined) out.push('this page has no address of its own but names a canonical one');
+  } else {
+    const want = `${origin}${expectedPath === '/' ? '' : expectedPath}`;
+    if (canonical !== want) out.push(`the canonical address is ${canonical ?? 'missing'}, expected ${want}`);
+    if (metaOf(body, 'property', 'og:url') !== want) out.push(`og:url is ${metaOf(body, 'property', 'og:url') ?? 'missing'}, expected ${want}`);
+  }
+  if (metaOf(body, 'property', 'og:title') === undefined || metaOf(body, 'property', 'og:title') !== metaOf(body, 'name', 'twitter:title')) out.push('og:title is missing or differs from twitter:title');
+  if (metaOf(body, 'property', 'og:title') !== undefined && !isNotFound && !(title ?? '').startsWith((metaOf(body, 'property', 'og:title') ?? '').split(' · ')[0] ?? '')) out.push('og:title does not match the page title');
+  if ((metaOf(body, 'property', 'og:description') ?? '') !== (description ?? '#') || metaOf(body, 'name', 'twitter:description') !== description) out.push('og:description and twitter:description must be the page description');
+  if (metaOf(body, 'property', 'og:type') !== 'website') out.push('og:type is not website');
+  if (metaOf(body, 'name', 'twitter:card') !== 'summary_large_image') out.push('twitter:card is not summary_large_image');
+  for (const key of ['og:image', 'twitter:image']) {
+    const value = metaOf(body, key === 'og:image' ? 'property' : 'name', key);
+    if (value !== `${origin}/preview.png`) out.push(`${key} is ${value ?? 'missing'}, expected ${origin}/preview.png (an image of ours, on our origin)`);
+  }
+  if (metaOf(body, 'property', 'og:image:width') !== '1200' || metaOf(body, 'property', 'og:image:height') !== '630') out.push('the preview image size is not declared as 1200 by 630');
+  if ((metaOf(body, 'property', 'og:image:alt') ?? '').length < 20) out.push('the preview image has no description');
+  for (const tag of body.match(/<meta\b[^>]*(?:og:|twitter:)[^>]*>/g) ?? []) for (const url of tag.match(/https?:\/\/[^"\s]+/g) ?? []) if (!url.startsWith(origin)) out.push(`a metadata tag points outside our origin: ${url}`);
+  return out;
+}
+
+/**
+ * What every page must have as the server sends it (notes/82): the language, one h1, headings that never skip a level going down, one main region that the skip link leads to,
+ * navigation regions that are named and named differently, no image without a description, and no id used twice.
+ */
+export function structureProblems(body: string): string[] {
+  const out: string[] = [];
+  if (!/<html\b[^>]*\slang="en"/.test(body)) out.push('the page has no language (lang="en")');
+  const headings = [...body.matchAll(/<h([1-6])\b/g)].map((m) => Number(m[1]));
+  if (headings.filter((h) => h === 1).length !== 1) out.push(`the page has ${headings.filter((h) => h === 1).length} h1 headings, expected one`);
+  headings.forEach((h, i) => {
+    if (i > 0 && h - (headings[i - 1] ?? 0) > 1) out.push(`a heading level is skipped: h${headings[i - 1]} is followed by h${h}`);
+  });
+  if ((body.match(/<main\b/g) ?? []).length !== 1) out.push('the page should have exactly one main region');
+  if (!/<main\b[^>]*\sid="main"/.test(body) || !/<a\b[^>]*class="skip-link"[^>]*href="#main"/.test(body)) out.push('the skip link to #main, or the main region it leads to, is missing');
+  const navs = [...body.matchAll(/<nav\b[^>]*>/g)].map((m) => attr(m[0], 'aria-label'));
+  if (navs.some((n) => n === undefined || n === '')) out.push('a navigation region has no name');
+  if (new Set(navs).size !== navs.length) out.push('two navigation regions have the same name');
+  for (const tag of body.match(/<img\b[^>]*>/g) ?? []) if (attr(tag, 'alt') === undefined) out.push(`an image has no alt text: ${tag.slice(0, 60)}`);
+  const ids = [...body.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1] as string);
+  const dup = ids.filter((id, i) => ids.indexOf(id) !== i);
+  if (dup.length > 0) out.push(`an id is used twice: ${[...new Set(dup)].join(', ')}`);
+  for (const button of body.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []) if (!/aria-label="[^"]+"/.test(button) && squash(button.replace(/<[^>]+>/g, ' ')) === '') out.push(`a button has no name: ${button.slice(0, 70)}`);
+  return out;
+}
+
+/** The preview image file: a PNG of 1200 by 630 and small enough for a link preview. */
+export function previewImageProblems(bytes: Uint8Array, contentType: string | null): string[] {
+  const out: string[] = [];
+  if (contentType?.split(';')[0]?.trim() !== 'image/png') out.push(`the preview image is served as ${contentType ?? 'nothing'}, expected image/png`);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => bytes[i] === b);
+  if (!signature || bytes.byteLength < 33) return [...out, 'the preview image is not a PNG file'];
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  if (width !== 1200 || height !== 630) out.push(`the preview image is ${width} by ${height}, expected 1200 by 630`);
+  if (bytes.byteLength > 300 * 1024) out.push(`the preview image is ${Math.round(bytes.byteLength / 1024)} KB: link previews want a small file (under 300 KB)`);
+  return out;
+}
+
+/** The path a page's canonical address must have, from the path that was asked for (the query is not part of it). */
+export function canonicalPathOf(requested: string): string {
+  const path = requested.split('?')[0] ?? requested;
+  if (/^\/s\/C[A-Z2-7]{55}$/.test(path)) return path;
+  if (path.startsWith('/s/')) return '/s';
+  return path;
+}
+
 export async function checkSite(base: string, development: boolean, fetcher: typeof fetch = fetch): Promise<HeaderReport[]> {
   const reports: HeaderReport[] = [];
   const nonces = new Set<string>();
   const chunkUrls = new Set<string>();
+  const titles = new Map<string, string>();
   for (const request of REQUESTS) {
     const label = request.headers === undefined ? request.path : `${request.path} (${Object.keys(request.headers).join(', ')})`;
     const response = await fetcher(new URL(request.path, base), { redirect: 'manual', ...(request.headers !== undefined ? { headers: request.headers } : {}) });
@@ -913,6 +1001,16 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
       if (nonces.has(nonce)) problems.push('the nonce was used before: it must be fresh for every request');
       nonces.add(nonce);
       problems.push(...markupProblems(body, nonce, base));
+      if (/<html\b/.test(body) && request.headers === undefined) {
+        const notFound = response.status === 404;
+        problems.push(...structureProblems(body));
+        problems.push(...metaProblems(body, notFound ? undefined : canonicalPathOf(request.path), undefined, notFound));
+        const title = /<title>([^<]*)<\/title>/.exec(body)?.[1] ?? '';
+        const kind = request.path.startsWith('/s/') ? '/s/' : (request.path.split('?')[0] ?? request.path);
+        const seen = titles.get(title);
+        if (seen !== undefined && seen !== kind) problems.push(`the title "${title}" is also the title of ${seen}: every page has a title of its own`);
+        titles.set(title, kind);
+      }
       if (request.assets === true && response.status === 200) problems.push(...(await assetProblems(body, base, fetcher)));
       if (request.json !== true && request.headers === undefined && /<html\b/.test(body)) problems.push(...chromeProblems(body));
       if (request.live === true && response.status === 200) problems.push(...livePageProblems(body));
@@ -942,6 +1040,8 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
     }
     reports.push({ path: label, status: response.status, problems });
   }
+  const image = await fetcher(new URL('/preview.png', base));
+  reports.push({ path: '/preview.png', status: image.status, problems: image.status === 200 ? previewImageProblems(new Uint8Array(await image.arrayBuffer()), image.headers.get("content-type")) : [`status ${image.status}, expected 200`] });
   reports.push(await liveBundleReport([...chunkUrls].sort(), fetcher, development));
   return reports;
 }

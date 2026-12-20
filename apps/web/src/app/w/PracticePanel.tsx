@@ -118,7 +118,7 @@ function PricePanel({ address, stack, alarm, onWatch, onFunded, wallet, where = 
     <>
       <Notice tone="warning">
         <p>
-          <strong>Practice only.</strong> These use testnet practice money and our practice price market. A practice account of the site signs them and pays their network fee, not your wallet and not you. Limits are read from the chain, so they hold for everyone at once.
+          <strong>Practice only.</strong> These use practice money on the test network and our practice price market. A practice account of the site signs them and pays their network fee, not your wallet and not you. Limits are read from the chain, so they hold for everyone at once.
         </p>
       </Notice>
       {problem !== '' && <p className="ap-small">{problem}</p>}

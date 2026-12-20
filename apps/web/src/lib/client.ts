@@ -31,5 +31,4 @@ export const readContext = (chain: Chain) => readContextFor(chain, stack1(), VIE
 /** What the pool flows read from: one stack, with every stack of the build so that an address of the other is refused. */
 export const poolRead = (chain: Chain, id: string): PoolRead => ({ chain, stack: stackOf(id), stacks: stacks(), viewer: VIEWER });
 
-export const explorerUrl = (address: string): string => `https://stellar.expert/explorer/testnet/contract/${address}`;
-export const txUrl = (hash: string): string => `https://stellar.expert/explorer/testnet/tx/${hash}`;
+export { explorerUrl, txUrl } from './links.ts';

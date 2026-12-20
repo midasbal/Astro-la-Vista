@@ -276,6 +276,7 @@ function MoneySection({ status }: { status: PoolStatus }) {
               const tone: Tone = line.oracleFailed || line.price === undefined ? 'unread' : inside ? 'quiet' : 'alarm';
               return (
                 <Entry
+                  level={4}
                   key={line.symbol}
                   tone={tone}
                   title={line.symbol}

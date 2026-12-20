@@ -2545,3 +2545,15 @@ h1[tabindex='-1']:focus,
     grid-area: facts;
   }
 }
+
+/* a link that stands on its own line is a touch target: at least 44 px tall (notes/82). The drawn link keeps its size, because the pinned scenes are fitted to it (notes/80): an invisible area around it makes the target. */
+.quiet-link,
+.story-links a {
+  position: relative;
+}
+.quiet-link::before,
+.story-links a::before {
+  content: '';
+  position: absolute;
+  inset: -0.6rem -0.2rem;
+}

@@ -93,7 +93,8 @@ test('the kit: opening, section, notice, facts, row and entry, with no data and 
   assert.match(kit, /aria-labelledby=\{`\$\{id\}-title`\}/, 'a section is named by its title');
   assert.match(kit, /role: 'alert' as const/, 'an alert is said at once');
   assert.match(kit, /<dl className="ap-facts">/);
-  assert.match(kit, /<h4 className="ap-entry-title">/);
+  assert.match(kit, /<Heading className="ap-entry-title">/);
+  assert.match(kit, /level === 3 \? 'h3' : 'h4'/);
   assert.ok(!/<table|<img|<svg/.test(kit), 'no table, no picture, no icon');
   // every page that uses the kit imports the one stylesheet
   assert.match(read('apps/web/src/app/live/page.tsx'), /import '\.\.\/app\.css'/);

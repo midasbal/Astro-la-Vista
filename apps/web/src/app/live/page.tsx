@@ -7,8 +7,9 @@ import { appConfig } from '../../lib/config.ts';
 import published from '../../replay/published.json';
 import '../app.css';
 import { LiveBoard } from './LiveBoard.tsx';
+import { pageMeta } from '../../lib/meta.ts';
 
-export const metadata = { title: 'Live', description: LIVE_PAGE.lead };
+export const metadata = pageMeta({ title: 'Live', description: LIVE_PAGE.lead, path: '/live' });
 
 /**
  * The live page: is anything wrong right now (a plain sentence and four figures), the pools, the bot and the exits, our services, and the host and build. The opening is served;

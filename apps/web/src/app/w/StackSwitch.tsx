@@ -4,7 +4,7 @@ import { STACK_LABELS } from '@astro/chain';
 import type { StackId } from '../../lib/client.ts';
 
 const SAYS: Record<StackId, string> = {
-  stack1: "Blend's own testnet pool, lending test XLM. The practice price follows the real XLM price.",
+  stack1: "Blend's own test pool, lending test XLM. The practice price follows the real XLM price.",
   stack2: 'Our own copy of Blend with practice tokens. A lab: it lets borrowing and an attack be shown without touching anything real.',
 };
 
