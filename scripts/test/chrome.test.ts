@@ -196,7 +196,7 @@ test('the watcher: a centred signal light on a thin stem, dimmed in step with th
   assert.match(read('apps/web/src/components/Closing.tsx'), /watcher-antenna/);
 });
 
-const sampleBody = (over: { skip?: boolean; main?: boolean; copyright?: boolean; style?: boolean; href?: string; live?: boolean; liveText?: string; repo?: boolean; commit?: 'none' | 'bad' | 'unlinked' } = {}): string =>
+const sampleBody = (over: { skip?: boolean; main?: boolean; copyright?: boolean; style?: boolean; href?: string; live?: boolean; liveText?: string; repo?: boolean; seam?: boolean; commit?: 'none' | 'bad' | 'unlinked' } = {}): string =>
   [
     '<html><body><div hidden=""></div>',
     over.skip === false ? '' : '<a class="skip-link" href="#main">Skip to main content</a>',
@@ -206,6 +206,7 @@ const sampleBody = (over: { skip?: boolean; main?: boolean; copyright?: boolean;
     '<div class="menu-sheet" id="menu-sheet" role="dialog" aria-modal="true" aria-label="Menu" tabindex="-1" hidden=""><nav aria-label="Menu"><ul></ul></nav><a class="button primary menu-cta" href="/w">Enter the app</a></div>',
     over.main === false ? '<main>' : '<main id="main">',
     '</main>',
+    over.seam === false ? '' : '<div class="seam" aria-hidden="true"><svg class="seam-svg" width="100%" height="80" focusable="false"><defs><pattern id="seam-tile" width="460" height="80"></pattern></defs></svg></div>',
     `<footer class="site-footer"><p class="foot-statement">${FOOTER.statement}</p>`,
     over.live === false ? '' : `<p class="foot-live" aria-live="polite" data-state="unread"><i class="foot-live-sq" aria-hidden="true"></i><span class="foot-live-ledger">${over.liveText ?? LIVE.waiting}</span></p>`,
     '<nav class="foot-cols" aria-label="Footer">',
@@ -229,6 +230,7 @@ test('check-site: header, menu and footer pass when right and fail when not', ()
   assert.ok(chromeProblems(sampleBody({ live: false })).length > 0, 'no live line');
   assert.ok(chromeProblems(sampleBody({ liveText: 'Ledger 6,338,885' })).length > 0, 'a number served in the placeholder');
   assert.ok(chromeProblems(sampleBody({ repo: false })).length > 0, 'no repository link');
+  assert.match(chromeProblems(sampleBody({ seam: false })).join(), /no seam of squares right above the footer/);
   assert.deepEqual(chromeProblems(sampleBody({ commit: 'none' })), [], 'a build without a commit shows no hash and no link');
   assert.ok(chromeProblems(sampleBody({ commit: 'bad' })).length > 0, 'a build link that is not a commit page of the repository');
   assert.ok(chromeProblems(sampleBody({ commit: 'unlinked' })).length > 0, 'a hash with no link');

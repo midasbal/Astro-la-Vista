@@ -25,18 +25,22 @@ export function BackToTop() {
       frame = 0;
       const y = window.scrollY;
       const vh = window.innerHeight;
-      const next = topVisible(y, vh, shown) && !typing;
-      if (next !== shown) {
-        shown = next;
-        button.dataset.visible = shown ? 'true' : 'false';
-      }
-      // where the page ends in a footer, the button rides up with the element marked data-top-dock (the footer's small-print row) and docks at its right end, centred on it
+      // where the page ends in a footer, the button rides up with the element marked data-top-dock (the footer's small-print row) and docks at its right end, centred on it;
+      // while the footer is arriving and the row has not yet reached the button's place, the button waits out of sight instead of lying over the footer's text
       if (dock === undefined) dock = document.querySelector<HTMLElement>('[data-top-dock]');
       let lift = 0;
+      let waiting = false;
       if (dock !== null) {
         const row = dock.getBoundingClientRect();
         const rest = vh - (parseFloat(getComputedStyle(button).bottom) || 0);
         lift = Math.max(0, Math.round((rest - (row.top + row.height / 2 + button.offsetHeight / 2)) * 2) / 2);
+        const footerTop = dock.closest('footer')?.getBoundingClientRect().top ?? vh;
+        waiting = lift === 0 && footerTop < vh;
+      }
+      const next = topVisible(y, vh, shown) && !typing && !waiting;
+      if (next !== shown) {
+        shown = next;
+        button.dataset.visible = shown ? 'true' : 'false';
       }
       if (lift !== lastLift) {
         lastLift = lift;

@@ -553,45 +553,6 @@
   line-height: 1.16; /* room for the heading block: the face's ink is 1.047em tall, so the block (0.075em past it) needs a line pitch of 1.12em or more not to touch the neighbouring lines */
   text-wrap: balance;
 }
-/*
- * the one key word of a heading, on a solid block drawn behind it (the script sets --mark-p from 0 to 1; without it the block is whole).
- * The block encloses the whole word: its ascenders, its descenders and a full stop that ends it. Measured in the heading font (Anybody 800,
- * 125 percent wide) on a line of height 1: the baseline is 0.767em from the top of the line, the face's tallest ink (the ascender of l and d)
- * rises 0.797em above it and its lowest (the descender of g and y) falls 0.25em under it, so the ink runs from 0.03em above the line to 0.017em
- * under it. The block reaches --mark-pad (0.085em) past that ink at the top and the bottom, and the sides are padded the same distance from the
- * ink (the letters' own side bearings are about 0.03em, so the padding is 0.06em on the left and 0.07em on the right, where the stop is). The corners are rounded
- * by 0.1em. Every word gets the same block height, whatever its letters.
- * The block is a pseudo-element: it takes no room, so the line's height and the lines around it do not move. Paper on --mark-bg passes AA (tokens.css).
- */
-.mark {
-  --mark-pad: 0.085em; /* beyond the ink, above and below */
-  --mark-pad-l: 0.06em; /* at the sides (the letters' own bearings, about 0.03em, come on top); a little more on the right, where a full stop or question mark ends the word */
-  --mark-pad-r: 0.07em;
-  --mark-r: 0.1em; /* the block's corner radius: about a twelfth of its height, enough to soften it without making it a pill */
-  position: relative;
-  display: inline-block;
-  isolation: isolate;
-  white-space: nowrap;
-  padding: 0 var(--mark-pad-r) 0 var(--mark-pad-l);
-  margin: 0 calc(-1 * var(--mark-pad-r)) 0 calc(-1 * var(--mark-pad-l)); /* the word keeps its place in the line; the block reaches out of it on both sides */
-  line-height: 1;
-}
-.mark::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(-0.03em - var(--mark-pad));
-  bottom: calc(-0.017em - var(--mark-pad));
-  z-index: -1;
-  background: var(--mark-bg);
-  /* drawn in from the left by clipping, not by scaling, so the corners keep their radius and the edge that is drawing is as soft as the finished one */
-  clip-path: inset(0 calc((1 - var(--mark-p, 1)) * 100%) 0 0 round var(--mark-r));
-}
-.mark-word,
-.mark-stop {
-  color: var(--mark-ink);
-}
 .trust-figure {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

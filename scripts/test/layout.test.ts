@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 const css = readFileSync(new URL('../../apps/web/src/app/base.css', import.meta.url), 'utf8');
 const landing = readFileSync(new URL('../../apps/web/src/app/landing.css', import.meta.url), 'utf8');
+const markCss = readFileSync(new URL('../../apps/web/src/app/mark.css', import.meta.url), 'utf8');
 
 /** The declarations of every rule whose selector list contains `selector` exactly. */
 function declarationsOf(source: string, selector: string): string[] {
@@ -108,8 +109,8 @@ test('the landing\'s sections are one space apart: the scene hands over into the
 });
 
 test('the heading block encloses the whole word: ink of the tallest ascender to the lowest descender, even padding, a soft corner, taking no room', () => {
-  const band = declarationsOf(landing, '.mark::before').join(' ');
-  const mark = declarationsOf(landing, '.mark').join(' ');
+  const band = declarationsOf(markCss, '.mark::before').join(' ');
+  const mark = declarationsOf(markCss, '.mark').join(' ');
   const em = (name: string): number => Number(new RegExp(`${name}:\\s*([0-9.]+)em`).exec(mark)?.[1]);
   const pad = em('--mark-pad');
   const padL = em('--mark-pad-l');
@@ -140,7 +141,7 @@ test('the heading block encloses the whole word: ink of the tallest ascender to 
   // drawn in from the left by clipping, so that the radius stays and the drawing edge is as soft as the finished one
   assert.match(band, /clip-path:\s*inset\(0 calc\(\(1 - var\(--mark-p, 1\)\) \* 100%\) 0 0 round var\(--mark-r\)\)/);
   assert.ok(!/transform/.test(band), 'no scaling: a scaled corner is a squashed corner');
-  assert.ok(declarationsOf(landing, '.mark').some((d) => /line-height:\s*1;/.test(d)), 'the band is measured for a line height of 1');
-  assert.ok(declarationsOf(landing, '.mark-stop').some((d) => /color:\s*var\(--mark-ink\)/.test(d)), 'the full stop is paper over the band, like the word');
-  assert.ok(declarationsOf(landing, '.mark').some((d) => /white-space:\s*nowrap/.test(d)), 'a word and its stop are never split across lines');
+  assert.ok(declarationsOf(markCss, '.mark').some((d) => /line-height:\s*1;/.test(d)), 'the band is measured for a line height of 1');
+  assert.ok(declarationsOf(markCss, '.mark-stop').some((d) => /color:\s*var\(--mark-ink\)/.test(d)), 'the full stop is paper over the band, like the word');
+  assert.ok(declarationsOf(markCss, '.mark').some((d) => /white-space:\s*nowrap/.test(d)), 'a word and its stop are never split across lines');
 });

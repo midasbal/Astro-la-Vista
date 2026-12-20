@@ -16,48 +16,69 @@ const declarationsOf = (source: string, selector: string): string[] => {
   return out;
 };
 const chromeCss = read('apps/web/src/app/chrome.css');
-const liveCss = read('apps/web/src/app/live/live.css');
 
 // ---- the page
 
 const served =
-  '<html><body><main id="main" class="live-page"><header class="lp-head">' +
-  `<p class="lp-label">${LIVE_PAGE.label}</p><h1>${LIVE_PAGE.heading}</h1><p class="lp-intro">${LIVE_PAGE.intro}</p><p class="lp-note">${LIVE_PAGE.note}</p></header>` +
-  '<div class="lp-grid"><div class="lp-block lp-board"><p class="lp-label">Pools and exits</p><section id="live-board"><h2>Live board</h2><p>Read.</p><p>Reading the chain.</p></section></div>' +
-  '<div class="lp-side"><div class="lp-block"><p class="lp-label">Our services</p><section><h2>Health</h2><p>Reading the chain.</p></section></div>' +
-  '<div class="lp-block"><p class="lp-label">This host</p><p>Checking the host.</p></div>' +
-  '<div class="lp-block"><p class="lp-label">This build</p><h2>Build</h2><ul><li>Commit: abc</li><li>Built at: now</li></ul></div></div></div></main></body></html>';
+  '<html><body><main id="main" class="ap-page"><header class="ap-open">' +
+  `<p class="ap-label">${LIVE_PAGE.label}</p><h1 class="ap-title">The <span class="mark" data-trust-mark=""><span class="mark-word">live</span></span> board.</h1><p class="ap-lead">${LIVE_PAGE.lead}</p><p class="ap-small">${LIVE_PAGE.small}</p></header>` +
+  '<section class="ap-summary" aria-labelledby="now-title"><p class="ap-label" id="now-title">Right now</p><p class="ap-verdict" data-tone="unread" aria-live="polite"><i class="ap-mark" data-tone="unread" aria-hidden="true"></i><span>Reading the chain.</span></p><dl class="ap-stats">' +
+  ['Latest ledger', 'Last recorded look', 'Pools read', 'Alarms on'].map((l) => `<div class="ap-stat" data-tone="unread"><dt>${l}</dt><dd><span class="ap-figure ap-figure-word">Not read yet.</span></dd></div>`).join('') +
+  '</dl></section>' +
+  [LIVE_PAGE.pools, LIVE_PAGE.exits, LIVE_PAGE.services, LIVE_PAGE.about]
+    .map((s) => `<section class="ap-section" id="${s.id}" aria-labelledby="${s.id}-title"><header class="ap-section-head"><p class="ap-label">${s.label}</p><h2 class="ap-section-title" id="${s.id}-title">${s.title}</h2></header><div class="ap-section-body">${s.id === 'about' ? '<p class="ap-status">Checking the host.</p><dl class="ap-facts"><div class="ap-fact"><dt>Commit</dt><dd>abc</dd></div><div class="ap-fact"><dt>Built at</dt><dd>now</dd></div><div class="ap-fact"><dt>Network</dt><dd>testnet</dd></div></dl>' : '<p class="ap-status">Reading the chain.</p>'}</div></section>`)
+    .join('') +
+  `<section class="ap-closing" aria-labelledby="closing-label"><p class="ap-label" id="closing-label">${LIVE_PAGE.closing.label}</p><nav class="ap-links" aria-label="Related pages">${LIVE_PAGE.closing.links.map((l) => `<a href="${l.href}">${l.text}</a>`).join('')}</nav></section></main></body></html>`;
 
-test('the live page words: one heading, two plain lines that keep the honest wording, four blocks, no dash', () => {
+test('the live page words: one heading with one key word, a plain lead and small print that keep the honest wording, no dash', () => {
   assert.equal(LIVE_PAGE.heading, 'The live board.');
-  assert.match(LIVE_PAGE.note, /recorded look/);
-  assert.match(LIVE_PAGE.note, /not proof that the bot is running/);
-  for (const w of [LIVE_PAGE.label, LIVE_PAGE.heading, LIVE_PAGE.intro, LIVE_PAGE.note, ...LIVE_PAGE.blocks]) {
+  assert.equal(LIVE_PAGE.headingParts.before + LIVE_PAGE.headingParts.mark + LIVE_PAGE.headingParts.after, LIVE_PAGE.heading);
+  assert.match(LIVE_PAGE.small, /recorded look/);
+  assert.match(LIVE_PAGE.small, /not proof that the bot is running/);
+  for (const w of [LIVE_PAGE.label, LIVE_PAGE.heading, LIVE_PAGE.lead, LIVE_PAGE.small, LIVE_PAGE.pools.lead, LIVE_PAGE.pools.poolWide, LIVE_PAGE.exits.distance, LIVE_PAGE.services.lead]) {
     assert.ok(!/[\u2013\u2014]/.test(w), `a dash in "${w}"`);
-    assert.ok(!/\d/.test(w), `a digit in "${w}"`);
+    assert.ok(!/\d/.test(w.replace(/Alarms 4 and 7/, '')), `a digit in "${w}"`);
   }
-  assert.deepEqual([...LIVE_PAGE.blocks], ['Pools and exits', 'Our services', 'This host', 'This build']);
+  assert.deepEqual([LIVE_PAGE.pools.id, LIVE_PAGE.exits.id, LIVE_PAGE.services.id, LIVE_PAGE.about.id], ['pools', 'exits', 'services', 'about']);
 });
 
-test('the page moved: the panels are on /live with their own markup, and the home page lays out none of them', () => {
+test('the honest words of the old panels are kept word for word', () => {
+  assert.equal(LIVE_PAGE.pools.lead, 'Read from the chain a moment ago, not from a record of ours. Where a reading does not come back, it says so; where a record is too old or missing, it says the condition is not judged.');
+  assert.equal(LIVE_PAGE.pools.failed, 'The board: could not be read, the board did not come back. It may read on the next refresh.');
+  assert.equal(LIVE_PAGE.exits.unread, 'Recent exits: could not be read, the events did not come back. They may read on the next refresh.');
+  assert.equal(LIVE_PAGE.services.failed, 'Health: unknown (the health check could not be reached).');
+  assert.equal(LIVE_PAGE.reading, 'Reading the chain.');
+  assert.equal(LIVE_PAGE.hostWait, 'Checking the host.');
+  assert.match(LIVE_PAGE.pools.poolWide, /^These conditions are pool-wide\. Alarms 4 and 7 depend on when a wallet armed/);
+  const board = read('apps/web/src/app/live/LiveBoard.tsx');
+  assert.match(board, /Read only\. This is not the official host, so passkeys and wallets are switched off here\. Use/);
+  assert.match(board, /May create wallets here/);
+});
+
+test('the page moved and was rebuilt on the shared kit: the same reads and the same refresh, the old panels gone', () => {
   const home = read('apps/web/src/app/page.tsx');
   const live = read('apps/web/src/app/live/page.tsx');
+  const board = read('apps/web/src/app/live/LiveBoard.tsx');
   for (const name of ['BoardPanel', 'HealthPanel', 'HostPanel']) {
-    assert.ok(!home.includes(name), `${name} is no longer on the home page`);
-    assert.ok(live.includes(`<${name}`), `${name} is on /live`);
+    assert.ok(!home.includes(name), `${name} is not on the home page`);
+    assert.ok(!existsSync(new URL(`../../apps/web/src/app/${name}.tsx`, import.meta.url)), `${name} is gone: LiveBoard replaced it`);
   }
-  assert.ok(existsSync(new URL('../../apps/web/src/app/BoardPanel.tsx', import.meta.url)), 'the panels keep their files and their markup');
-  assert.match(live, /<h2>Build<\/h2>\s*<ul>\s*<li>Commit: \{appConfig\.build\.commit\}<\/li>\s*<li>Built at: \{appConfig\.build\.builtAt\}<\/li>\s*<li>Network: \{appConfig\.network\.name\}<\/li>/, 'the build list is the old one');
-  assert.match(live, /replayFraming\(replay\)/, 'the board keeps its framing sentence');
+  assert.match(live, /<Opening /);
+  assert.match(live, /<LiveBoard /);
+  assert.match(live, /import '\.\.\/app\.css'/);
+  assert.match(live, /replayFraming\(replay\)/, 'the framing sentence is kept');
   assert.match(live, /<BackToTop \/>/);
-  assert.ok(home.indexOf('<Closing />') < home.indexOf('</main>') && !/<\/Closing>|<div className="home-/.test(home.slice(home.indexOf('<Closing />'), home.indexOf('</main>'))), 'the landing ends at the closing section');
-  const board = read('apps/web/src/app/BoardPanel.tsx');
-  assert.match(board, /fetch\('\/api\/board', \{ cache: 'no-store' \}\)/);
+  assert.match(board, /fetch\(url, \{ cache: 'no-store' \}\)/);
+  assert.match(board, /useFeed<Board>\('\/api\/board'\)/);
+  assert.match(board, /useFeed<HealthReport>\('\/api\/health'\)/);
   assert.match(board, /setInterval\(load, 30_000\)/, 'the refresh is the old one: every 30 seconds');
-  assert.match(read('apps/web/src/app/HealthPanel.tsx'), /fetch\('\/api\/health', \{ cache: 'no-store' \}\)[\s\S]*setInterval\(load, 30_000\)/);
+  assert.match(board, /clearInterval\(timer\)/);
   assert.ok(existsSync(new URL('../../apps/web/src/app/api/board/route.ts', import.meta.url)) && existsSync(new URL('../../apps/web/src/app/api/health/route.ts', import.meta.url)), 'the /api routes keep their paths');
-  assert.equal(LIVE.link.href, '/live', 'the strip\'s link goes to the page');
+  assert.ok(home.indexOf('<Closing />') < home.indexOf('</main>') && !/<div className="home-/.test(home), 'the landing ends at the closing section');
+  assert.equal(LIVE.link.href, '/live');
   assert.equal(LIVE.link.text, 'Read the whole live board');
+  assert.ok(!/style=\{/.test(board + live), 'no style attribute');
+  assert.ok(!/dangerouslySetInnerHTML/.test(board), 'no raw markup');
 });
 
 test('the links: Live in the header and the menu (one list), The live board in the footer\'s Product column, the current page marked on /live', () => {
@@ -65,39 +86,25 @@ test('the links: Live in the header and the menu (one list), The live board in t
   assert.ok(live !== undefined && live.label === 'Live');
   assert.ok(isCurrent(live, '/live') && !isCurrent(live, '/replay'));
   assert.ok(FOOTER.columns.find((c) => c.label === 'Product')?.links.some((l) => l.href === '/live' && l.label === 'The live board'));
-  assert.ok(!FOOTER.columns.some((c) => c.links.some((l) => l.label === 'The live strip')));
   const header = read('apps/web/src/components/SiteHeader.tsx');
   assert.equal((header.match(/HEADER_LINKS\.map/g) ?? []).length, 2, 'the header and the phone menu read the same list');
-  assert.match(header, /isCurrent\(link, pathname\)/);
 });
 
 test('the page check: accepts the page as served, names what is missing, and the home page check names the old panels if they come back', () => {
   assert.deepEqual(livePageProblems(served), []);
   assert.match(livePageProblems('<main></main>').join(), /no main region of its own/);
-  assert.match(livePageProblems(served.replace('The live board.', 'Live.')).join(), /one heading/);
-  assert.match(livePageProblems(served.replace('This host', 'Host')).join(), /blocks are/);
-  assert.match(livePageProblems(served.replace('<h2>Health</h2>', '')).join(), /health panel/);
-  assert.match(livePageProblems(served.replace('Checking the host.', 'x')).join(), /host panel/);
-  assert.match(livePageProblems(served.replace('<li>Commit: abc</li>', '')).join(), /build list/);
-  assert.match(livePageProblems(served.replace('class="lp-intro"', 'class="lp-intro" style="x"')).join(), /style attribute/);
-  assert.match(livePageProblems(served.replace(LIVE_PAGE.note, 'It is running.')).join(), /lp-note/);
+  assert.match(livePageProblems(served.replace('<span class="mark-word">live</span>', 'live').replace(' data-trust-mark=""', '')).join(), /exactly one word on the block/);
+  assert.match(livePageProblems(served.replace('<span>Reading the chain.</span>', '<span>All quiet.</span>')).join(), /waiting state/);
+  assert.match(livePageProblems(served.replace('Not read yet.', '6,340,200')).join(), /no number before a read/);
+  assert.match(livePageProblems(served.replace('Pools read', 'Pools')).join(), /figures are/);
+  assert.match(livePageProblems(served.replace(`>${LIVE_PAGE.services.title}<`, '>Health<')).join(), /sections are/);
+  assert.match(livePageProblems(served.replace('<p class="ap-status">Checking the host.</p>', '')).join(), /Checking the host/);
+  assert.match(livePageProblems(served.replace('<dt>Commit</dt>', '<dt>Hash</dt>')).join(), /build fact/);
+  assert.match(livePageProblems(served.replace('<a href="/s">', '<a href="/gate">')).join(), /closing block links/);
+  assert.match(livePageProblems(served.replace('class="ap-lead"', 'class="ap-lead" style="x"')).join(), /style attribute/);
+  assert.match(livePageProblems(served.replace(LIVE_PAGE.small, 'It is running.')).join(), /ap-small/);
   assert.deepEqual(homeWithoutLivePanels('<main><section class="closing"></section></main>'), []);
   assert.equal(homeWithoutLivePanels('<section id="live-board"></section><p>Checking the host.</p><h2>Health</h2><div class="home-rest"></div>').length, 4);
-});
-
-test('the page stylesheet: one column from 320, two from 72rem, tokens only, nothing fixed wider than a phone, long strings break', () => {
-  const css = strip(liveCss);
-  assert.ok(!/gradient|box-shadow|text-shadow|filter:|backdrop|will-change/.test(css));
-  assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(css), 'every colour is a token');
-  assert.match(declarationsOf(css, '.lp-grid').join(' '), /grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-  assert.match(declarationsOf(css, '.lp-side').join(' '), /grid-template-columns:\s*minmax\(0,\s*1fr\)/);
-  assert.match(css, /@media \(min-width: 72rem\)\s*\{\s*\.lp-grid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*7fr\)\s+minmax\(0,\s*5fr\)/);
-  assert.ok(declarationsOf(css, '.lp-block').some((d) => /min-width:\s*0/.test(d)), 'a block may shrink');
-  assert.ok(declarationsOf(css, 'main.live-page').some((d) => /width:\s*min\(100%, var\(--wide-width\)\)/.test(d) && /padding-inline:\s*var\(--wide-pad\)/.test(d)));
-  for (const m of css.matchAll(/(?<![-\w(])(width|min-width):\s*(\d+(?:\.\d+)?)(px|rem)/g)) assert.ok(Number(m[2]) * (m[3] === 'rem' ? 16 : 1) <= 280, `a fixed ${m[1]} of ${m[2]}${m[3]}`);
-  assert.ok(!/white-space:\s*nowrap/.test(css), 'nothing is kept on one line');
-  assert.match(read('apps/web/src/app/base.css'), /main\s*\{[^}]*overflow-wrap:\s*anywhere/, 'a hash or an address breaks where it must');
-  assert.ok(!/style=\{/.test(read('apps/web/src/app/live/page.tsx')), 'no style attribute');
 });
 
 // ---- the footer

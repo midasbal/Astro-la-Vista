@@ -1,4 +1,5 @@
 import { FOOTER, commitOf } from '../site/chrome.ts';
+import { SEAM_HEIGHT, SEAM_TILE, seamSquares } from '../site/seam.ts';
 import { FooterLive } from './FooterLive.tsx';
 import { appConfig } from '../lib/config.ts';
 import { Wordmark } from './Wordmark.tsx';
@@ -10,6 +11,19 @@ import { Wordmark } from './Wordmark.tsx';
 export function SiteFooter() {
   const commit = commitOf(appConfig.build.commit);
   return (
+    <>
+    <div className="seam" aria-hidden="true">
+      <svg className="seam-svg" width="100%" height={SEAM_HEIGHT} focusable="false">
+        <defs>
+          <pattern id="seam-tile" width={SEAM_TILE} height={SEAM_HEIGHT} patternUnits="userSpaceOnUse">
+            {seamSquares().map((s) => (
+              <rect key={`${s.x}-${s.y}`} className="seam-sq" x={s.x} y={s.y} width="20" height="20" />
+            ))}
+          </pattern>
+        </defs>
+        <rect width="100%" height={SEAM_HEIGHT} fill="url(#seam-tile)" />
+      </svg>
+    </div>
     <footer className="site-footer">
       <div className="foot-inner">
         <div className="foot-top">
@@ -62,5 +76,6 @@ export function SiteFooter() {
         <Wordmark size="giant" />
       </div>
     </footer>
+    </>
   );
 }

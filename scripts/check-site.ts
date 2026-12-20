@@ -14,6 +14,7 @@ import { FOOTER, HEADER_CTA, HEADER_LINKS, REPOSITORY_URL, SKIP_LABEL } from '..
 import { FAQ, faqCount } from '../apps/web/src/landing/faq.ts';
 import { LIVE } from '../apps/web/src/landing/live.ts';
 import { LIVE_PAGE } from '../apps/web/src/landing/live-page.ts';
+import { SUMMARY_WORDS } from '../apps/web/src/landing/live-board.ts';
 import { buildTrust, CHECK_HREF, indexText } from '../apps/web/src/landing/trust.ts';
 import { buildVerify, explorerTxUrl } from '../apps/web/src/landing/verify.ts';
 import type { Verify } from '../apps/web/src/landing/verify.ts';
@@ -530,6 +531,8 @@ export function chromeProblems(body: string): string[] {
   if (sheet === undefined) problems.push('the page has no menu sheet');
   if (footer === undefined) problems.push('the page has no footer');
   if (header === undefined || footer === undefined) return problems;
+  // the seam above the footer, on every page: crimson squares as an SVG pattern (no plain band), hidden from assistive technology, right before the footer
+  if (!/<div class="seam" aria-hidden="true"><svg class="seam-svg"[^>]*><defs><pattern id="seam-tile"[\s\S]*?<\/svg><\/div><footer class="site-footer"/.test(body.replace(/<!--[\s\S]*?-->/g, ''))) problems.push('the page has no seam of squares right above the footer');
   if (!/<nav class="hdr-nav" aria-label="Main">/.test(header)) problems.push('the header has no navigation landmark named Main');
   if (!/<nav class="foot-cols" aria-label="Footer">/.test(footer)) problems.push('the footer has no navigation landmark named Footer');
   if (sheet !== undefined && !/role="dialog" aria-modal="true" aria-label="Menu"[^>]*hidden/.test(sheet)) problems.push('the menu sheet is not a hidden modal dialog');
@@ -687,7 +690,11 @@ export function jsonProblems(contentType: string | null, body: string): string[]
   return problems;
 }
 
-/** The /live page as the server sends it: one h1, the label and the two plain lines, the four labelled blocks in order, each panel in its waiting state, no style attribute, no script of its own. */
+/**
+ * The /live page as the server sends it, before any script has read anything: one h1 with exactly one word on the heading block, the label and the plain lines, the summary in its
+ * waiting state (a sentence and four figures that say "Not read yet." and show no number), the sections in order each with its label and title and its waiting words, the build facts,
+ * the closing block with its three links, no style attribute, no script of its own, no dash.
+ */
 export function livePageProblems(body: string): string[] {
   const problems: string[] = [];
   const text = (html: string): string =>
@@ -699,19 +706,35 @@ export function livePageProblems(body: string): string[] {
       .replace(/&amp;/g, '&')
       .replace(/\s+/g, ' ')
       .trim();
-  const main = /<main\b[^>]*class="live-page"[\s\S]*?<\/main>/.exec(body)?.[0];
+  const main = /<main\b[^>]*class="ap-page"[\s\S]*?<\/main>/.exec(body)?.[0];
   if (main === undefined) return ['the live page has no main region of its own'];
   const h1s = [...main.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)];
   if (h1s.length !== 1 || text(h1s[0]?.[1] ?? '') !== LIVE_PAGE.heading) problems.push(`the live page should have the one heading "${LIVE_PAGE.heading}"`);
-  const head = /<header class="lp-head">([\s\S]*?)<\/header>/.exec(main)?.[1] ?? '';
-  for (const [cls, expected] of [['lp-label', LIVE_PAGE.label], ['lp-intro', LIVE_PAGE.intro], ['lp-note', LIVE_PAGE.note]] as const) {
+  if ((h1s[0]?.[1]?.match(/data-trust-mark/g) ?? []).length !== 1) problems.push('the live heading should have exactly one word on the block');
+  const head = /<header class="ap-open">([\s\S]*?)<\/header>/.exec(main)?.[1] ?? '';
+  for (const [cls, expected] of [['ap-label', LIVE_PAGE.label], ['ap-lead', LIVE_PAGE.lead], ['ap-small', LIVE_PAGE.small]] as const) {
     const part = new RegExp(`<p class="${cls}">([\\s\\S]*?)</p>`).exec(head)?.[1];
     if (part === undefined || text(part) !== expected) problems.push(`the live page's ${cls} line is not "${expected}"`);
   }
-  const labels = [...main.matchAll(/<div class="lp-block[^"]*"><p class="lp-label">([^<]*)<\/p>/g)].map((m) => text(m[1] ?? ''));
-  if (labels.join('|') !== LIVE_PAGE.blocks.join('|')) problems.push(`the live page's blocks are "${labels.join(', ')}", expected "${LIVE_PAGE.blocks.join(', ')}"`);
-  for (const [what, pattern] of [['the board', /<section id="live-board"><h2>Live board<\/h2>/], ['the board in its waiting state', /Reading the chain\./], ['the health panel', /<h2>Health<\/h2>/], ['the host panel', /Checking the host\./], ['the build list', /<h2>Build<\/h2><ul><li>Commit: /]] as const)
-    if (!pattern.test(main)) problems.push(`the live page lacks ${what}`);
+  const summary = /<section class="ap-summary"[\s\S]*?<\/section>/.exec(main)?.[0];
+  if (summary === undefined) problems.push('the live page has no summary');
+  else {
+    if (!/<p class="ap-verdict" data-tone="unread" aria-live="polite">[\s\S]*?<span>Reading the chain\.<\/span><\/p>/.test(summary)) problems.push('the summary sentence is not served in its waiting state ("Reading the chain.")');
+    const stats = [...summary.matchAll(/<div class="ap-stat" data-tone="unread"><dt>([^<]*)<\/dt><dd><span class="ap-figure ap-figure-word">([^<]*)<\/span>/g)];
+    const labels = stats.map((m) => m[1]).join('|');
+    if (labels !== ['ledger', 'look', 'pools', 'alarms'].map((k) => SUMMARY_WORDS.labels[k as keyof typeof SUMMARY_WORDS.labels]).join('|')) problems.push(`the summary's figures are "${labels}"`);
+    for (const m of stats) if (m[2] !== LIVE.waiting) problems.push(`the figure "${m[1]}" is served as "${m[2]}", expected "${LIVE.waiting}" (no number before a read)`);
+  }
+  const sections = [...main.matchAll(/<section class="ap-section" id="([a-z]+)" aria-labelledby="[^"]*"><header class="ap-section-head"><p class="ap-label">([^<]*)<\/p><h2 class="ap-section-title" id="[^"]*">([^<]*)<\/h2>/g)].map((m) => `${m[1]}|${text(m[2] ?? '')}|${text(m[3] ?? '')}`);
+  const expected = [LIVE_PAGE.pools, LIVE_PAGE.exits, LIVE_PAGE.services, LIVE_PAGE.about].map((s) => `${s.id}|${s.label}|${s.title}`);
+  if (sections.join(';') !== expected.join(';')) problems.push(`the live page's sections are "${sections.join('; ')}", expected "${expected.join('; ')}"`);
+  if ((main.match(/<p class="ap-status">Reading the chain\.<\/p>/g) ?? []).length !== 3) problems.push('the pools, the exits and the services should each say "Reading the chain." before a read');
+  if (!/<p class="ap-status">Checking the host\.<\/p>/.test(main)) problems.push('the reference section lacks "Checking the host."');
+  for (const label of ['Commit', 'Built at', 'Network']) if (!new RegExp(`<dt>${label}</dt>`).test(main)) problems.push(`the live page lacks its build fact "${label}"`);
+  const closing = /<section class="ap-closing"[\s\S]*?<\/section>/.exec(main)?.[0] ?? '';
+  const hrefs = [...closing.matchAll(/<a href="([^"]*)"/g)].map((m) => m[1]).join(',');
+  if (hrefs !== LIVE_PAGE.closing.links.map((l) => l.href).join(',')) problems.push(`the closing block links to "${hrefs}"`);
+  if (!text(closing).startsWith(LIVE_PAGE.closing.label)) problems.push('the closing block lacks its label');
   if (/\sstyle=/.test(main)) problems.push('the live page is served with a style attribute');
   if (/<script\b/.test(main.replace(/<script\b[^>]*nonce="[^"]*"[^>]*>/g, ''))) problems.push('the live page has a script tag without a nonce');
   if (/[\u2013\u2014]/.test(text(main))) problems.push('the live page has a dash');

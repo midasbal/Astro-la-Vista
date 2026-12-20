@@ -1,0 +1,520 @@
+/*
+ * The app pages' design system: the pages other than the landing (/live now; /w, /s, /replay, /gate and the 404 later). It speaks the landing's language at a lower pitch for dense pages:
+ * the wide grid, the oxblood and ink surfaces, the display face for the page heading and the section titles, the number face for labels and values, crimson only for an alarm or a
+ * small mark, sage for quiet, squares for every mark, whitespace instead of boxes, one hairline where a list needs rows. No gradient, glow, blur or shadow; tokens only.
+ * Written down in notes/78 and pinned by scripts/test/appkit.test.ts.
+ *
+ *   page      .ap-page          the wide grid; one section gap (--ap-gap, the landing's gap scaled for data) between parts
+ *   opening   .ap-open          label, title (one key word on the block), lead, small print
+ *   section   .ap-section       title column and content column from 64rem, stacked below
+ *   marks     .ap-mark          a square: quiet (sage, hollow), alarm (crimson, filled), unread (dashed), back (green, ringed), none (muted, hollow)
+ *   rows      .ap-row           mark, label over sentence, the state's word at the right
+ *   facts     .ap-facts         label and value, stacked on a phone, side by side from 40rem; values in the number face with .ap-fact dd[data-mono]
+ *   entries   .ap-entry         a record with a heading line, a sentence and labelled values that stack: the phone form of a table
+ *   notices   .ap-notice        read only, warning, error: a bar at the left, no icon
+ */
+.ap-page {
+  --ap-gap: clamp(3.5rem, 9svh, 6rem);
+  width: min(100%, var(--wide-width));
+  padding-inline: var(--wide-pad);
+}
+
+/* the opening */
+.ap-open {
+  padding-top: clamp(2.5rem, 7svh, 4.5rem);
+  margin-bottom: calc(var(--ap-gap) * 0.8);
+}
+.ap-label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ap-label::before {
+  content: '';
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--accent);
+}
+.ap-title {
+  max-width: none;
+  margin: 0.9rem 0 0;
+  font-size: clamp(2.1rem, 1.2rem + 3.8vw, 4.4rem);
+  line-height: 1.16; /* room for the heading block, as on the landing */
+  text-wrap: balance;
+}
+.ap-lead {
+  margin: var(--space-5) 0 0;
+  max-width: 34rem;
+  font-size: clamp(1.0625rem, 0.95rem + 0.5vw, 1.25rem);
+  line-height: 1.5;
+  color: var(--read);
+}
+.ap-small {
+  margin: var(--space-3) 0 0;
+  max-width: 38rem;
+  font-size: var(--step--1);
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+/* the summary: the sentence first, then four figures on one line from 64rem */
+.ap-summary {
+  margin-bottom: var(--ap-gap);
+}
+.ap-verdict {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+  max-width: 46rem;
+  margin: var(--space-4) 0 var(--space-7);
+  font-size: clamp(1.3rem, 1rem + 1.8vw, 2.35rem);
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--text);
+}
+.ap-verdict .ap-mark {
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-top: 0.5em;
+}
+.ap-stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  max-width: none;
+  margin: 0;
+  padding: var(--space-5);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+}
+.ap-stat {
+  min-width: 0;
+}
+.ap-stat dt {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ap-stat dd {
+  margin: var(--space-3) 0 0;
+}
+.ap-figure {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: clamp(1.75rem, 1.2rem + 1.6vw, 2.5rem);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--text);
+  animation: ap-settle 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.ap-figure-word {
+  font-size: clamp(1.25rem, 1rem + 0.8vw, 1.6rem);
+  color: var(--muted);
+}
+.ap-unit {
+  margin-left: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.ap-stat-text {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-top: var(--space-3);
+  max-width: 22rem;
+  font-size: var(--step--1);
+  line-height: 1.5;
+  color: var(--read);
+}
+.ap-stat-text .ap-mark {
+  margin-top: 0.4em;
+}
+@keyframes ap-settle {
+  from {
+    opacity: 0.35;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* a section */
+.ap-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  margin-top: var(--ap-gap);
+}
+.ap-section-title {
+  max-width: none;
+  margin: 0.6rem 0 0;
+  font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.4rem);
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.ap-section-lead {
+  margin: var(--space-3) 0 0;
+  max-width: 26rem;
+  font-size: var(--step--1);
+  line-height: 1.55;
+  color: var(--muted);
+}
+.ap-section-body {
+  min-width: 0;
+}
+.ap-section-body > :first-child {
+  margin-top: 0;
+}
+.ap-section-body > .ap-small:first-child {
+  margin-bottom: var(--space-5);
+}
+
+/* marks: squares; the state is always also in words beside them */
+.ap-mark {
+  display: inline-block;
+  flex: none;
+  box-sizing: border-box;
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 1.5px solid var(--muted);
+}
+.ap-mark[data-tone='quiet'] {
+  border-color: var(--state-quiet);
+}
+.ap-mark[data-tone='alarm'] {
+  background: var(--state-alarm);
+  border-color: var(--state-alarm);
+}
+.ap-mark[data-tone='unread'] {
+  border-style: dashed;
+  border-color: var(--state-unread);
+}
+.ap-mark[data-tone='back'] {
+  background: var(--state-back);
+  border-color: var(--state-back);
+  outline: 1.5px solid var(--state-back);
+  outline-offset: 2px;
+}
+
+/* the pools */
+.ap-pools {
+  display: grid;
+  gap: var(--space-5);
+}
+.ap-pool {
+  min-width: 0;
+  padding: var(--space-5);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+}
+.ap-pool .ap-row,
+.ap-pool .ap-fact {
+  border-color: var(--oxblood-line);
+}
+.ap-pool .ap-row:last-child {
+  border-bottom: 0;
+}
+.ap-pool-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+.ap-pool-head h3 {
+  margin: 0;
+  font-size: var(--step-1);
+}
+.ap-pool-state {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  color: var(--read);
+}
+.ap-pool[data-tone='alarm'] .ap-pool-state {
+  color: var(--accent);
+}
+.ap-note {
+  margin-top: var(--space-6);
+}
+.ap-closing {
+  margin-top: var(--ap-gap);
+}
+.ap-frame {
+  max-width: 40rem;
+  margin: var(--space-4) 0 0;
+  font-size: var(--step-1);
+  line-height: 1.5;
+  color: var(--read);
+}
+
+/* rows */
+.ap-rows {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  max-width: none;
+  list-style: none;
+}
+.ap-row {
+  display: grid;
+  grid-template-columns: 0.7rem minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: start;
+  margin: 0;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--hairline);
+}
+.ap-row:last-child {
+  border-bottom: 1px solid var(--hairline);
+}
+.ap-row .ap-mark {
+  margin-top: 0.3rem;
+}
+.ap-row-body {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.ap-row-label {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ap-row-text {
+  line-height: 1.5;
+  color: var(--read);
+}
+.ap-row-tag {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ap-row[data-tone='alarm'] .ap-row-tag,
+.ap-row[data-tone='alarm'] .ap-row-label {
+  color: var(--accent);
+}
+.ap-row[data-tone='quiet'] .ap-row-tag {
+  color: var(--sage);
+}
+
+/* facts */
+.ap-facts {
+  margin: var(--space-4) 0 0;
+  max-width: none;
+}
+.ap-fact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.15rem;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--hairline);
+}
+.ap-fact:last-child {
+  border-bottom: 1px solid var(--hairline);
+}
+.ap-fact dt {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ap-fact dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--read);
+}
+.ap-fact dd[data-mono] {
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+}
+.ap-section-body > .ap-facts + .ap-facts {
+  margin-top: var(--space-6);
+}
+
+/* entries: the phone form of a table */
+.ap-exits-lead {
+  margin: var(--space-5) 0 0;
+  color: var(--read);
+}
+.ap-entries {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  max-width: none;
+  list-style: none;
+}
+.ap-entry {
+  margin: 0;
+  padding: var(--space-5);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+}
+.ap-entry-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+}
+.ap-entry-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--step-0);
+}
+.ap-who,
+.ap-addr {
+  display: block;
+}
+.ap-addr {
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.ap-entry-text {
+  margin: var(--space-3) 0 0;
+  max-width: 40rem;
+  color: var(--read);
+}
+.ap-entry .ap-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-4) var(--space-5);
+  margin-top: var(--space-4);
+}
+.ap-entry .ap-fact {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.15rem;
+  padding: 0;
+  border: 0;
+}
+.ap-entry .ap-fact:last-child {
+  border-bottom: 0;
+}
+
+/* notices, statuses, details, links */
+.ap-notice {
+  max-width: 46rem;
+  margin: var(--space-6) 0;
+  padding: var(--space-4) var(--space-5);
+  background: var(--oxblood);
+  border-left: 3px solid var(--muted);
+}
+.ap-notice[data-notice='warning'] {
+  border-left-style: dashed;
+}
+.ap-notice[data-notice='error'] {
+  border-left-color: var(--accent);
+}
+.ap-notice p {
+  margin: 0;
+  max-width: none;
+  color: var(--text);
+}
+.ap-notice a {
+  color: var(--text);
+}
+.ap-status {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+}
+.ap-details {
+  margin-top: var(--space-5);
+  color: var(--read);
+}
+.ap-details summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.ap-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin-top: var(--space-5);
+}
+.ap-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 0.25em;
+}
+.ap-links a:hover {
+  text-decoration-color: currentColor;
+}
+
+@media (min-width: 40rem) {
+  /* a row: the label in its own narrow column beside the sentence, so a list reads as one tidy table */
+  .ap-row {
+    grid-template-columns: 0.7rem 5.5rem minmax(0, 1fr) auto;
+  }
+  .ap-row-body {
+    display: contents;
+  }
+  .ap-row-text:only-child {
+    grid-column: 2 / 4;
+  }
+  .ap-fact {
+    grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: baseline;
+  }
+  .ap-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-6) var(--space-6);
+  }
+}
+@media (min-width: 64rem) {
+  .ap-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-6);
+    padding: var(--space-6);
+  }
+  .ap-pool,
+  .ap-entry {
+    padding: var(--space-6);
+  }
+  .ap-section {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+    column-gap: clamp(2rem, 5vw, 6rem);
+  }
+  .ap-section-head {
+    position: sticky;
+    top: 6rem;
+    align-self: start;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ap-figure {
+    animation: none;
+  }
+}

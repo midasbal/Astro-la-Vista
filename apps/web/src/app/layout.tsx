@@ -5,6 +5,7 @@ import { fontClasses } from './fonts.ts';
 import './tokens.css';
 import './base.css';
 import './chrome.css';
+import './mark.css';
 
 export const metadata = { title: 'Astro la Vista', description: 'A testnet passkey wallet on Stellar whose lending position is pulled out by a public bot when the pool raises an alarm.' };
 

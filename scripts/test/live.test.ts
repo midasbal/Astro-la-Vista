@@ -2,7 +2,7 @@
 // resume, looks and exits at their ledgers), the facts, how the page asks (only while on screen and shown, the node every 5 seconds, the board every 20, backing off),
 // its stylesheet (fits from 320, tokens only, only opacity and transform move) and the check the live page is held to.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { BoardExit, BoardReport } from '@astro/chain';
 import { CONNECT_ALLOW_LIST } from '@astro/chain/headers';
@@ -77,7 +77,7 @@ test('the words hold no dash and (but the key line) no digit; the heading has on
   assert.equal(LIVE.headingParts.before + LIVE.headingParts.mark + LIVE.headingParts.after, LIVE.headingParts.text);
   assert.equal(LIVE.headingParts.text, 'Is the bot watching?');
   assert.equal(LIVE.link.href, '/live');
-  assert.match(read('../../apps/web/src/app/BoardPanel.tsx'), /<section id="live-board">/, 'the board keeps its id, so a link to /live#live-board lands on it');
+  assert.ok(existsSync(new URL('../../apps/web/src/app/live/page.tsx', import.meta.url)), 'the link lands on the live page');
   assert.equal(LIVE.intro.split('. ').length, 1, 'one sentence');
   assert.match(LIVE.key.ledger, /Stellar test network, about 5 seconds/);
   assert.equal(LIVE.key.look, 'a recorded look at the pool. The bot makes one about every 5 minutes');
@@ -103,13 +103,14 @@ test('the sage marker is a recorded look at the pool, not a bot check-in: the bo
 });
 
 test('no place on the landing calls the marker a bot check-in or says the bot "is running" or "is fine" from it; the lines name what the record shows', () => {
-  const sources = ['../../apps/web/src/landing/live.ts', '../../apps/web/src/components/LiveFeed.tsx', '../../apps/web/src/components/Live.tsx', '../../apps/web/src/app/BoardPanel.tsx', '../../apps/web/src/app/HealthPanel.tsx'];
+  const sources = ['../../apps/web/src/landing/live.ts', '../../apps/web/src/components/LiveFeed.tsx', '../../apps/web/src/components/Live.tsx', '../../apps/web/src/app/live/LiveBoard.tsx', '../../apps/web/src/landing/live-board.ts'];
   for (const s of sources) {
     const code = read(s).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     assert.ok(!/check-in|checkin/i.test(code), `${s} still says check-in`);
-    // the health panel keeps "fine" for its other lines (keeper, market, deployer); its bot line goes through healthLook
-    if (!s.endsWith('HealthPanel.tsx')) assert.ok(!/It is running|is fine|\bfine\b/.test(code), `${s} still says the bot runs or is fine`);
-    else assert.match(code, /item\.name === 'bot' \? healthLook\(item\)/);
+    // the health words keep "fine" for the other lines (keeper, market, deployer), in live-board.ts; the bot line goes through healthLook in the page
+    if (!s.endsWith('live-board.ts')) assert.ok(!/It is running|is fine|\bfine\b/.test(code), `${s} still says the bot runs or is fine`);
+    else assert.match(code, /ok: 'fine'/);
+    if (s.endsWith('LiveBoard.tsx')) assert.match(code, /item\.name === 'bot' \? healthLook\(item\)/);
   }
   for (const w of [LIVE.intro, LIVE.facts.bot, LIVE.key.look]) assert.ok(!/check-in|proof of|is running/i.test(w));
   assert.match(LIVE.intro, /recorded looks at the pool and exits/);
@@ -412,7 +413,7 @@ test('the stylesheet: one column from 320, three from 48rem; the row clips and t
   assert.ok(!declarationsOf(css, '.live-actions').some((d) => /margin-bottom|padding-bottom/.test(d)));
   const page = read('../../apps/web/src/app/page.tsx');
   assert.ok(page.indexOf('<How />') < page.indexOf('<Live />') && page.indexOf('<Live />') < page.indexOf('<Faq />'));
-  assert.ok(!page.includes('home-rest') && !page.includes('<BoardPanel'), 'the old home panels are on /live, not here');
+  assert.ok(!page.includes('home-rest') && !page.includes('BoardPanel'), 'the old home panels are on /live, not here');
 });
 
 // ---- the check the live page is held to
