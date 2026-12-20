@@ -4,7 +4,6 @@
 // frame wrote the same). Styles are set only through the CSSOM; the picture is a canvas, so it holds no style at all.
 import { layoutScene, sceneAt, fontFor } from './replay-math.ts';
 import type { Primitive, Role, Timeline } from './replay-math.ts';
-import { STORY_ROOM } from './scene-logic.ts';
 
 export interface StoryDriver {
   /** Measures the pinned layout and sizes the canvas. Returns why the story cannot be shown on this screen, or undefined. */
@@ -15,7 +14,7 @@ export interface StoryDriver {
   clear(): void;
   /** A few lines for the debug readout. */
   debug(): { tab: string; body: string };
-  /** The height the composition had at the last measure (without its room), or undefined before one. */
+  /** The smallest stage height the story can live in at the last measure (its composition at the picture's floor, with the room the second section keeps below the pill), or undefined before one. */
   height(): number | undefined;
 }
 
@@ -68,8 +67,12 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
     inner?.style.removeProperty('--visual-h');
     const stacked = (visual as HTMLElement).getBoundingClientRect().left <= (stack as HTMLElement).getBoundingClientRect().left + 2;
     const natural = (inner as HTMLElement).getBoundingClientRect();
+    // the second section keeps its top clear of the floating pill and a little air below (landing.css): the composition lives in what is left
+    const sectionStyle = getComputedStyle(scene.querySelector('.reveal') as HTMLElement);
+    const pad = (parseFloat(sectionStyle.paddingTop) || 0) + (parseFloat(sectionStyle.paddingBottom) || 0);
+    measured = natural.height + pad;
     if (stacked) {
-      const room = stageHeight - 56 - natural.height;
+      const room = stageHeight - pad - natural.height;
       if (room > 8) {
         const visualHeight = (visual as HTMLElement).getBoundingClientRect().height;
         (inner as HTMLElement).style.setProperty('--visual-h', `${Math.floor(Math.min(visualHeight + room, stageHeight * 0.55))}px`);
@@ -79,8 +82,7 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
     // what the stage holds below the composition: the next section is drawn up into it (the stylesheet reads --scene-tail), so the scene hands over at once
     const stageBox = scene.querySelector('.scene-stage')?.getBoundingClientRect();
     if (stageBox !== undefined) scene.style.setProperty('--scene-tail', `${Math.max(0, Math.floor(stageBox.bottom - after.bottom))}px`);
-    measured = after.height;
-    if (after.height > stageHeight - STORY_ROOM) return `the story is ${Math.round(after.height)} tall and the stage ${Math.round(stageHeight)}: its end would be cut off`;
+    if (after.height > stageHeight - pad + 1) return `the story is ${Math.round(after.height)} tall and the stage ${Math.round(stageHeight)} with ${Math.round(pad)} kept clear of the header: its end would be cut off`;
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     if (!(w >= 240 && h >= 170)) return `the timeline would be ${Math.round(w)} by ${Math.round(h)}, smaller than 240 by 170`;

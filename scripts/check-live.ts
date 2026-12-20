@@ -166,7 +166,46 @@ export async function checkVisitorPath(ctx: Context): Promise<Check> {
     });
   }
   const readings = await probeFlows(ctx.chain, targets);
-  return judgeVisitorPath(readings, await ctx.chain.rentStatus(0), await explainRefusals(ctx, readings));
+  const rent = await ctx.chain.rentStatus(0);
+  // error 6 (NoPrice) on Stack 1 while a visitor's practice move is in progress or has just been put back is explained, like error 10; it is read (read-only) only when it happened
+  const needs = readings.some((r) => r.where === 'Stack 1' && noPriceRefused(r));
+  const controls = ctx.manifest.practiceControls;
+  const stack1 = ctx.stacks.find((s) => s.id === 'stack1');
+  const facts = needs && stack1 !== undefined && controls?.jumper !== undefined ? await readMoveFacts(ctx.chain, stack1, controls.jumper).catch(() => undefined) : undefined;
+  const { kept, notes } = splitNoPrice(readings, facts);
+  if (kept.length === 0 && notes.length > 0) return { name: 'visitor path', ok: true, warn: true, reason: notes.join('; ') };
+  const check = judgeVisitorPath(kept, rent, await explainRefusals(ctx, kept));
+  return notes.length === 0 ? check : { ...check, ...(check.ok ? { warn: true } : {}), reason: `${notes.join('; ')}; ${check.reason ?? ''}` };
+}
+
+/** How long after a practice price is put back the feed can still lack a price: the market's rounds close about two minutes behind (30 ledgers at five seconds is the margin over the 24 the site waits before a new move). */
+export const NO_PRICE_SETTLE_LEDGERS = 30;
+
+/** Whether a probe was refused by the exit policy's error 6 (`NoPrice`: a watched asset has no usable price), in the text the simulation gave. Only a supply and arm can be. */
+export const noPriceRefused = (reading: { flow: string; where?: string; fee?: number | undefined; error?: string | undefined }): boolean => reading.flow === 'supply and arm' && reading.fee === undefined && /Error\(Contract, #6\)/.test(reading.error ?? '');
+
+/**
+ * What the chain says explains a missing price on Stack 1: a visitor's move of the practice price that stands, or one put back within the last NO_PRICE_SETTLE_LEDGERS. The market
+ * publishes one price per round and none for a round that has not closed (contracts/practice-market/src/lib.rs), so right after a move or a restore a read finds none and arming
+ * is refused with NoPrice. undefined when nothing explains it: the refusal stays a failure.
+ */
+export function explainNoPrice(facts: { moved: boolean; latest: number; lastRestoreLedger?: number | undefined } | undefined): string | undefined {
+  if (facts === undefined) return undefined;
+  if (facts.moved) return 'a visitor has moved the practice price, and the practice market has no price for a round that has not closed yet';
+  if (facts.lastRestoreLedger !== undefined && facts.latest - facts.lastRestoreLedger <= NO_PRICE_SETTLE_LEDGERS) return 'a visitor has just put the practice price back, and the practice market has no price for a round that has not closed yet';
+  return undefined;
+}
+
+/** The readings the judge sees, and the notes for the ones explained as a missing price (reported, not failed). */
+export function splitNoPrice<T extends { flow: string; where: string; fee?: number | undefined; error?: string | undefined }>(readings: readonly T[], facts: Parameters<typeof explainNoPrice>[0]): { kept: T[]; notes: string[] } {
+  const why = explainNoPrice(facts);
+  const kept: T[] = [];
+  const notes: string[] = [];
+  for (const reading of readings) {
+    if (why !== undefined && reading.where === 'Stack 1' && noPriceRefused(reading)) notes.push(`${reading.flow} on ${reading.where} skipped: the policy refused to arm because a watched asset had no usable price (error 6, NoPrice), and ${why}; it clears by itself about two minutes after the price is put back, and the check tries again at its next run`);
+    else kept.push(reading);
+  }
+  return { kept, notes };
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { STACK_LABELS, fmt } from '@astro/chain';
+import { STACK_LABELS } from '@astro/chain';
 import { EXIT_DUST, LEVELS, backstopDetails, backstopSentence } from '@astro/wallet';
 import type { PoolStatus } from '@astro/wallet';
 import { Entry, Facts, Notice, Row, Section, Stats, Verdict } from '../../../components/app/kit.tsx';
@@ -8,11 +8,13 @@ import { ALARM_WORDS, EARLY, LATE, STACK2_NOTE, STATE_WORDS, STAT_FAILED, STAT_L
 import type { Picked, StackKey } from '../../../landing/wallet-status.ts';
 import { shorten } from '../../../landing/verify.ts';
 import { explorerUrl, txUrl } from '../../../lib/client.ts';
-import { ledgerLine, priceText } from '../../../lib/format.ts';
+import { priceText } from '../../../lib/format.ts';
+import { ReadLine } from '../../w/parts.tsx';
+import { amountText, exactText, percentText } from '../../../lib/numbers.ts';
 import type { LastExit } from '../../../lib/last-exit.ts';
 
-const money = (stroops: bigint, digits = 2): string => fmt(stroops, digits);
-const percent = (value: bigint): string => `${(Number(value) / 1e5).toFixed(2)} percent`;
+const money = (stroops: bigint, digits = 2): string => amountText(stroops, digits);
+const percent = (value: bigint): string => percentText(value);
 const stackName = (id: string): string => (id === 'stack1' ? 'Stack 1' : id === 'stack2' ? 'Stack 2' : id);
 
 /** The wallet of the recorded rescue this address is, when it is one: its name, the ledger and transaction of the bot's exit for it. */
@@ -34,6 +36,8 @@ export interface StatusViewProps {
   loaded: boolean;
   /** A read is going on (the first one, or a refresh). */
   reading: boolean;
+  /** When the last read finished (milliseconds since 1970), undefined before the first. */
+  readAt: number | undefined;
   /** The reading of the stack shown. */
   status: PoolStatus | undefined;
   picked: Picked;
@@ -82,7 +86,7 @@ export function statsOf(status: PoolStatus): StatView[] {
     {
       id: 'pool',
       label: STAT_LABELS.pool,
-      value: supplied !== undefined ? money(supplied.value) : '0.00',
+      value: supplied !== undefined ? money(supplied.value) : '0',
       unit: status.symbol,
       state: supplied !== undefined ? 'back' : 'none',
       text: supplied === undefined ? 'Nothing supplied to the pool' : supplied.partial ? `Of it, ${money(supplied.canWithdraw)} can be taken out now` : 'All of it can be taken out now',
@@ -91,7 +95,7 @@ export function statsOf(status: PoolStatus): StatView[] {
   ];
 }
 
-function Summary({ address, loaded, reading, status, picked, failed, problem, lastExit, onRefresh, onChoose, ids }: StatusViewProps) {
+function Summary({ address, loaded, reading, readAt, status, picked, failed, problem, lastExit, onRefresh, onChoose, ids }: StatusViewProps) {
   const names = ids.map(stackName);
   const answer = status !== undefined ? answerOf({ status, dust: EXIT_DUST, lastExit: lastExit?.text }) : undefined;
   const showsOnlyProblem = status === undefined && problem !== undefined;
@@ -136,15 +140,7 @@ function Summary({ address, loaded, reading, status, picked, failed, problem, la
           <Stats stats={waiting(STAT_WAIT, 'unread')} />
         </>
       )}
-      <div className="ap-meta">
-        {status !== undefined && <span role="status">{ledgerLine(status.ledger, status.consistent !== false)}</span>}
-        <button type="button" onClick={onRefresh} disabled={reading && status === undefined}>
-          Refresh
-        </button>
-        <span aria-hidden="true" className="ap-refreshing">
-          {reading && status !== undefined ? 'refreshing' : '\u00a0'}
-        </span>
-      </div>
+      <ReadLine reading={reading} at={readAt} ledger={status?.ledger} consistent={status?.consistent !== false} onRefresh={onRefresh} />
       {status !== undefined && (
         <p className="ap-stackline">
           {picked.named ? 'Showing' : 'Read on ' + names.join(' and ') + '. Showing'} {STACK_LABELS[status.stack]}
@@ -236,7 +232,7 @@ function AlarmSection({ status }: { status: PoolStatus }) {
           <li>{backstopDetails(status.status?.threshold ?? status.backstop.threshold, status.status?.warning_line ?? status.backstop.warningLine)}</li>
           {status.status !== undefined && (
             <>
-              <li>After the pool&apos;s bad debt is auctioned it would read {fmt(status.status.threshold_after, 2)}.</li>
+              <li>After the pool&apos;s bad debt is auctioned it would read {money(status.status.threshold_after)}.</li>
               <li>
                 Share of the cover queued to leave: {percent(status.status.queued_pct)} (alarm 2 at {percent(status.status.queue_limit)}).
               </li>
@@ -257,7 +253,7 @@ function MoneySection({ status }: { status: PoolStatus }) {
     <Section id={words.id} label={words.label} title={words.title} lead={words.lead}>
       <Facts
         rows={[
-          { label: `Supplied in ${status.symbol}`, value: supplied !== undefined ? `${money(supplied.value, 4)} ${status.symbol}` : `Nothing is supplied in ${status.symbol}.`, mono: supplied !== undefined },
+          { label: `Supplied in ${status.symbol}`, value: supplied !== undefined ? <span title={`${exactText(supplied.value)} ${status.symbol}`}>{money(supplied.value, 4)} {status.symbol}</span> : `Nothing is supplied in ${status.symbol}.`, mono: supplied !== undefined },
           ...(supplied !== undefined
             ? [
                 {
@@ -266,7 +262,7 @@ function MoneySection({ status }: { status: PoolStatus }) {
                 },
               ]
             : []),
-          { label: `${status.symbol} in the wallet itself`, value: `${money(status.wallet.balance, 4)} ${status.symbol}`, mono: true },
+          { label: `${status.symbol} in the wallet itself`, value: <span title={`${exactText(status.wallet.balance)} ${status.symbol}`}>{money(status.wallet.balance, 4)} {status.symbol}</span>, mono: true },
         ]}
       />
       {status.watched.length > 0 && (

@@ -9,6 +9,7 @@ import type { StackKey } from '../../../landing/wallet-status.ts';
 import { makeChain, poolRead, stackIds } from '../../../lib/client.ts';
 import { readLastExitWithTx } from '../../../lib/last-exit.ts';
 import type { LastExit } from '../../../lib/last-exit.ts';
+import { NoticeProvider } from '../../../components/app/Notices.tsx';
 import { PracticePanel } from '../../w/PracticePanel.tsx';
 import { StatusView } from './StatusView.tsx';
 import type { ReadProblem, RecordedWallet } from './StatusView.tsx';
@@ -30,6 +31,7 @@ export function StatusClient({ address, named, reaction, recorded }: { address: 
   const [failures, setFailures] = useState<Partial<Record<StackKey, unknown>>>({});
   const [loaded, setLoaded] = useState(false);
   const [reading, setReading] = useState(true);
+  const [readAt, setReadAt] = useState<number | undefined>();
   const [manual, setManual] = useState<StackKey | undefined>();
   const [problem, setProblem] = useState<ReadProblem | undefined>();
   const [lastExit, setLastExit] = useState<LastExit | undefined>();
@@ -59,6 +61,7 @@ export function StatusClient({ address, named, reaction, recorded }: { address: 
     }
     setFailures(lost);
     setLoaded(true);
+    setReadAt(Date.now());
     setReading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address]);
@@ -95,11 +98,13 @@ export function StatusClient({ address, named, reaction, recorded }: { address: 
 
   const failed = ids.filter((id) => failures[id] !== undefined && !(Object.keys(failures).length === ids.length && picked.id === undefined));
   return (
+    <NoticeProvider>
     <StatusView
       address={address}
       ids={ids}
       loaded={loaded}
       reading={reading}
+      readAt={readAt}
       status={status}
       picked={picked}
       failed={failed}
@@ -117,10 +122,13 @@ export function StatusClient({ address, named, reaction, recorded }: { address: 
           stack={status?.stack ?? 'stack1'}
           {...(status?.stack === 'stack1' && status.alarm !== undefined ? { alarm: status.alarm } : {})}
           {...(status !== undefined && status.wallet.exists ? { wallet: { armed: status.armed !== undefined, hasSupplied: status.position !== undefined && status.position.value >= EXIT_DUST } } : {})}
+          where="status"
+          recent
           onWatch={() => void load()}
           onFunded={() => void load()}
         />
       }
     />
+    </NoticeProvider>
   );
 }

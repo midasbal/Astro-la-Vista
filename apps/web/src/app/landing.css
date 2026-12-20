@@ -183,7 +183,8 @@
   inset: 0;
   display: flex;
   align-items: center;
-  padding-block: 0;
+  /* the content starts below the floating pill (its top gap and its height, chrome.css) and a little air; the script reads this padding as the room the story cannot use (notes/81) */
+  padding-block: calc(var(--hdr-pill-top) + var(--hdr-pill-h) + 0.75rem) 0.75rem;
 }
 .scene-canvas {
   display: none;
@@ -559,6 +560,29 @@
   }
   .scene[data-dissolve='on'] .story-visual {
     border-top: 1px solid var(--hairline);
+  }
+}
+
+/* the recorded rescue's composition in the pinned stage, set tighter on the same short phones: the second heading now starts below the pill, so the stage holds less */
+@media (max-width: 40rem) and (max-height: 50rem) {
+  .scene[data-dissolve='on'] .reveal-inner {
+    row-gap: var(--space-2);
+  }
+  .scene[data-dissolve='on'] .reveal-inner > h2 {
+    margin-bottom: var(--space-2);
+  }
+  .scene[data-dissolve='on'] .story-label {
+    margin-bottom: var(--space-2);
+  }
+  .scene[data-dissolve='on'] .story-step h3 {
+    margin-bottom: var(--space-2);
+    font-size: 1.1875rem;
+    line-height: 1.2;
+  }
+  .scene[data-dissolve='on'] .story-step p,
+  .scene[data-dissolve='on'] .reveal-line[data-story-intro] {
+    font-size: 0.875rem;
+    line-height: 1.4;
   }
 }
 

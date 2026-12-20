@@ -1,14 +1,20 @@
+import { BackToTop } from '../../components/BackToTop.tsx';
+import { NoticeProvider } from '../../components/app/Notices.tsx';
+import { Opening } from '../../components/app/kit.tsx';
+import { WALLET_PAGE } from '../../landing/wallet-page.ts';
+import '../app.css';
 import { WalletClient } from './WalletClient.tsx';
+
+export const metadata = { title: 'Your wallet', description: 'Create a wallet with a passkey on the test network, supply to a pool, arm an exit rule and try an alarm. Practice money only.' };
 
 export default function WalletPage() {
   return (
-    <main id="main">
-      <h1>Your wallet</h1>
-      <p>
-        Testnet only, with play money. A wallet is a smart account on the Stellar test network that only your passkey can sign for.
-        Creating one costs you nothing: a throwaway account kept in this browser pays the network fees.
-      </p>
-      <WalletClient />
-    </main>
+    <NoticeProvider>
+      <main id="main" className="ap-page">
+        <Opening label={WALLET_PAGE.label} heading={WALLET_PAGE.heading} lead={WALLET_PAGE.lead} small={WALLET_PAGE.small} />
+        <WalletClient />
+      </main>
+      <BackToTop />
+    </NoticeProvider>
   );
 }

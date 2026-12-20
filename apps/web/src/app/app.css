@@ -878,3 +878,400 @@
     animation: none;
   }
 }
+
+/*
+ * The wallet page and the notification system (notes/81).
+ *   actions   .ap-action      one action: title, what it does, the form, the facts (prompts, fee, undo), the buttons, where it stands
+ *   buttons   .ap-actions     a row of buttons and, under it, the reason for each one that is not available (aria-disabled buttons stay reachable)
+ *   notices   .ap-dock        the notifications, entering on the header's spring (--np is written by the script); .ap-recent is the list of what finished
+ */
+
+/* a button that is not available: still reachable by keyboard, never silent (its reason is under the row) */
+button[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+button[aria-disabled='true']:hover {
+  background: transparent;
+  border-color: var(--muted);
+}
+button.primary[aria-disabled='true']:hover {
+  background: var(--paper);
+  border-color: var(--paper);
+}
+.ap-actions {
+  margin: var(--space-5) 0 0;
+}
+.ap-actions .ap-button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+}
+.ap-actions button {
+  margin: 0;
+  min-height: 2.75rem;
+  justify-content: center;
+}
+.ap-why,
+.ap-why-line {
+  max-width: 46rem;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--step--1);
+  line-height: 1.55;
+  color: var(--muted);
+}
+.ap-why li {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  border-left: 1px dashed var(--muted);
+}
+.ap-why strong {
+  color: var(--read);
+  font-weight: 700;
+}
+
+.ap-action {
+  padding: var(--space-5) 0 var(--space-6);
+  border-top: 1px solid var(--oxblood-line);
+}
+.ap-section-body > .ap-action:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.ap-action .ap-sub {
+  margin-top: 0;
+}
+.ap-action .ap-facts {
+  margin: var(--space-4) 0 0;
+}
+.ap-form {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 34rem;
+  margin: var(--space-4) 0;
+}
+.ap-field {
+  display: grid;
+  gap: var(--space-2);
+}
+.ap-field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3.25rem;
+}
+.ap-flow {
+  max-width: 46rem;
+}
+.ap-flow-lines {
+  max-width: none;
+  margin: var(--space-3) 0 0;
+  padding: 0 0 0 var(--space-4);
+  font-size: var(--step--1);
+  line-height: 1.55;
+  color: var(--read);
+}
+.ap-flow .ap-notice {
+  margin: var(--space-4) 0 0;
+}
+.ap-status-ready,
+.ap-status-done {
+  max-width: 46rem;
+  color: var(--read);
+}
+.ap-status-done {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--state-quiet);
+}
+.ap-status-failed {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--accent);
+  color: var(--read);
+}
+.ap-step2 {
+  margin-top: var(--space-5);
+  padding-left: var(--space-4);
+  border-left: 3px solid var(--oxblood-line);
+}
+.ap-ask {
+  max-width: 46rem;
+  margin: var(--space-4) 0 0;
+  padding: var(--space-4) var(--space-5);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+  border-left: 3px solid var(--accent);
+}
+.ap-ask p {
+  max-width: none;
+  margin: 0 0 var(--space-3);
+}
+.ap-ask-title {
+  font-family: var(--font-display);
+  font-size: var(--step-1);
+}
+.ap-ask .ap-button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+}
+.ap-ask button {
+  margin: 0;
+}
+
+/* the choice of a pool or a level: two squares-in-a-row cards */
+.ap-choices {
+  min-width: 0;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  border: 0;
+}
+.ap-choices legend {
+  padding: 0;
+  margin-bottom: var(--space-3);
+}
+.ap-choice-row {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+.ap-choice {
+  position: relative;
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-4) var(--space-4) var(--space-4) calc(var(--space-4) + 1.6rem);
+  background: transparent;
+  border: 1px solid var(--oxblood-line);
+  cursor: pointer;
+}
+.ap-choice[data-on='true'] {
+  background: var(--oxblood);
+  border-color: var(--muted);
+}
+.ap-choice input {
+  position: absolute;
+  top: var(--space-4);
+  left: var(--space-4);
+  margin: 0.2rem 0 0;
+}
+.ap-choice-name {
+  font-weight: 700;
+  color: var(--text);
+}
+.ap-choice-text {
+  font-size: var(--step--1);
+  line-height: 1.5;
+  color: var(--read);
+}
+.ap-choices:disabled .ap-choice,
+.ap-choice:has(input:disabled) {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* the read line: what was read, when, and that it is reading now */
+.ap-read-line {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ap-meta .ap-actions {
+  margin: 0;
+}
+/* the notifications */
+.ap-dock {
+  position: fixed;
+  z-index: 36;
+  left: max(var(--space-3), env(safe-area-inset-left));
+  right: max(var(--space-3), env(safe-area-inset-right));
+  bottom: max(var(--space-3), env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: min(42svh, calc(100svh - 7rem));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: none;
+}
+.ap-dock[data-empty='true'] {
+  display: none;
+}
+.ap-ncard {
+  --np: 0;
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+  border-left: 3px solid var(--muted);
+  opacity: var(--np);
+  translate: 0 calc((1 - var(--np)) * 1.25rem);
+  pointer-events: auto;
+}
+.ap-ncard[data-state='working'] {
+  border-left-style: dashed;
+}
+.ap-ncard[data-state='done'] {
+  border-left-color: var(--state-quiet);
+}
+.ap-ncard[data-state='failed'] {
+  border-left-color: var(--accent);
+}
+.ap-ncard-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: 1.5rem;
+}
+.ap-ncard-state {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ap-ncard-action {
+  order: 3;
+  flex-basis: 100%;
+  min-width: 0;
+  font-weight: 700;
+  color: var(--text);
+}
+.ap-ncard-close {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  order: 2;
+  margin: -0.6rem -0.75rem -0.6rem auto;
+  padding: 0;
+  color: var(--muted);
+  border-color: transparent;
+}
+.ap-ncard-close:hover:not(:disabled) {
+  color: var(--text);
+  background: transparent;
+  border-color: var(--muted);
+}
+.ap-ncard p {
+  max-width: none;
+  margin: var(--space-2) 0 0;
+}
+.ap-ncard-text {
+  font-size: var(--step--1);
+  line-height: 1.5;
+  color: var(--text);
+}
+.ap-ncard-wait,
+.ap-ncard-next {
+  font-size: var(--step--1);
+  line-height: 1.5;
+  color: var(--read);
+}
+.ap-ncard-wait {
+  color: var(--muted);
+}
+.ap-ncard-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  color: var(--muted);
+}
+.ap-ncard-meta a {
+  color: var(--read);
+}
+.ap-ncard-clock {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: calc(var(--left, 1) * 100%);
+  background: var(--state-quiet);
+}
+.ap-ncard[data-held='true'] .ap-ncard-clock {
+  background: var(--muted);
+}
+
+/* what finished, newest first */
+.ap-recent {
+  display: grid;
+  gap: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ap-recent-item {
+  display: grid;
+  grid-template-columns: 0.7rem minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--oxblood-line);
+}
+.ap-recent-item .ap-mark {
+  margin-top: 0.45em;
+}
+.ap-recent-body {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.ap-recent-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+.ap-recent-action {
+  font-weight: 700;
+  color: var(--text);
+}
+.ap-recent-result,
+.ap-recent-when,
+.ap-recent-meta {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.ap-recent-text {
+  font-size: var(--step--1);
+  line-height: 1.5;
+  color: var(--read);
+}
+.ap-recent-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+.ap-recent-meta a {
+  color: var(--read);
+}
+
+@media (min-width: 40rem) {
+  .ap-choice-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* from 64rem the dock sits in the title column at the foot of the window: the actions are in the content column and the header is at the top */
+@media (min-width: 64rem) {
+  .ap-dock {
+    max-height: calc(100svh - 7rem);
+    --dock-gap: clamp(2rem, 5vw, 6rem);
+    right: auto;
+    left: calc(max(0px, (100vw - var(--wide-width)) / 2) + var(--wide-pad));
+    bottom: var(--space-5);
+    width: min(24rem, calc((min(100vw, var(--wide-width)) - 2 * var(--wide-pad) - var(--dock-gap) - 1rem) / 3));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ap-ncard {
+    translate: none;
+  }
+}

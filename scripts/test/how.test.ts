@@ -51,23 +51,23 @@ function appSources(dir: string): string {
 }
 
 test('every button and section the words name is in the app, under that name', () => {
-  const app = appSources('../../apps/web/src/app/w') + read('../../apps/web/src/app/s/[address]/StatusClient.tsx');
+  const app = appSources('../../apps/web/src/app/w') + read('../../apps/web/src/landing/wallet-page.ts') + read('../../apps/web/src/app/s/[address]/StatusClient.tsx');
   for (const name of APP_NAMES) assert.ok(app.includes(name), `the app has no "${name}"`);
   // the words use the ones they need: a name in APP_NAMES that no step says would be a claim nobody made
   const said = HOW.steps.map((s) => s.text).join(' ');
-  for (const name of ['Create wallet', 'Send 100 test lumens', 'Practice controls', 'Move the practice price', 'Pull the cover', 'Put the price back', 'Put the cover back']) assert.ok(said.includes(name), `no step says "${name}"`);
+  for (const name of ['Create a wallet', 'Send 100 test XLM', 'Try an alarm', 'Move the practice price', 'Pull the cover', 'Put the price back', 'Put the cover back']) assert.ok(said.includes(name), `no step says "${name}"`);
   assert.ok(HOW.steps.some((s) => s.title === 'Supply and arm'), 'the step is titled with the app\'s name for it');
   // the status page of a wallet is where the exit is read
   assert.ok(HOW.steps[3]?.text.includes('status page'));
 });
 
 test('the section\'s claims that rest on the code are the code\'s: one prompt to create, one signature to supply and arm, the throwaway pays, the rule only returns the owner\'s supply', () => {
-  const wallet = read('../../apps/web/src/app/w/PoolPanel.tsx');
-  assert.match(wallet, /Supplies to the pool and adds an exit rule in one signature/);
-  assert.match(read('../../apps/web/src/app/w/WalletClient.tsx'), /Creating asks for a new passkey on this device/);
+  const words = read('../../apps/web/src/landing/wallet-page.ts');
+  assert.match(words, /puts an exit rule on your wallet, in one signature/);
+  assert.match(words, /Makes a new wallet and a new passkey for it on this device/);
   assert.match(read('../../packages/wallet/src/throwaway.ts'), /it pays fees/);
   assert.match(read('../../apps/web/src/landing/trust.ts'), /your own supply, back to your wallet/);
-  assert.match(read('../../apps/web/src/app/w/PracticePanel.tsx'), /for every wallet armed in the shared Stack 1 practice pool, other people's included/);
+  assert.match(read('../../apps/web/src/app/w/PracticePanel.tsx'), /for every wallet armed in the shared Stack 1 practice pool, other people(&apos;|')s included/);
   assert.match(HOW.steps[0]?.text ?? '', /throwaway account in your browser/);
   assert.match(HOW.intro, /twice/, 'two uses of the passkey: create, and supply and arm');
 });

@@ -1,5 +1,6 @@
 // Round 7.1: the /replay page. Its outcome agrees number for number with the landing's story (one record, one builder per figure), every fact the old page carried is still said and
 // pinned against the record, wallets and exits link to their status page with the stack of the run, and the page's check in check-site names what is missing.
+import { tidy } from '../../apps/web/src/lib/numbers.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -145,7 +146,7 @@ test('check-site: the page as served passes against the record and each missing 
     ...view.about, pieces(view.run), view.divergence === undefined ? '' : pieces(view.divergence), view.exitsIntro, view.alsoExited === undefined ? '' : pieces(view.alsoExited), view.window ?? '', ...view.limits,
     outcome.verdict, outcome.framing ?? '', ...outcome.stats.map((s) => `${s.label}${s.value}${s.unit ?? ''} ${s.text}`),
     ...buildCast(record).map((c) => `${c.name} ${c.text}`),
-    ...groups.flatMap((g) => [g.title, ...g.steps.flatMap((s) => [s.title, `Ledger ${s.ledger} ${s.time}`, s.facts.length > 0 ? `${s.facts.join('; ')}.` : '', ...s.txs.map((t) => `<a href="${t.href}">x</a>`)])]),
+    ...groups.flatMap((g) => [g.title, ...g.steps.flatMap((s) => [tidy(s.title), `Ledger ${s.ledger} ${s.time}`, s.facts.length > 0 ? `${tidy(s.facts.join('; '))}.` : '', ...s.txs.map((t) => `<a href="${t.href}">x</a>`)])]),
     ...record.exits.map((e) => (e.tx === undefined ? '' : `<a href="https://stellar.expert/explorer/testnet/tx/${e.tx}">tx</a>`)),
     ...view.exits.rows.map((row) => `Sent by ${String(row[2] ?? '')}`),
     ...record.wallets.map((w) => `<a href="/s/${w.address}?stack=stack2">w</a>`),

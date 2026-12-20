@@ -16,6 +16,7 @@ import { LIVE } from '../apps/web/src/landing/live.ts';
 import { LIVE_PAGE } from '../apps/web/src/landing/live-page.ts';
 import { SUMMARY_WORDS } from '../apps/web/src/landing/live-board.ts';
 import { STAT_LABELS, STAT_WAIT, STATUS_PAGE } from '../apps/web/src/landing/wallet-status.ts';
+import { tidy } from '../apps/web/src/lib/numbers.ts';
 import { REPLAY_PAGE, buildCast, buildOutcome, buildTimeline } from '../apps/web/src/landing/replay-page.ts';
 import { VERIFY_TEXT } from '@astro/chain/replay-check';
 import { buildReplayView } from '@astro/chain/replay-text';
@@ -779,6 +780,8 @@ const commonProblems = (main: string): string[] => {
   const out: string[] = [];
   if (/\sstyle=/.test(main)) out.push('the page is served with a style attribute');
   if (/[\u2013\u2014]/.test(squash(main))) out.push('the page has a dash');
+  const padded = /\d\.\d*0(?![\d.])/.exec(squash(main.replace(/<[^>]+>/g, ' ')).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, ''));
+  if (padded !== null) out.push(`a number is shown with padded zeros (${padded[0]}): one formatting function trims them everywhere`);
   return out;
 };
 
@@ -866,9 +869,9 @@ export function replayPageProblems(body: string, replay: PublicReplay): string[]
   for (const group of buildTimeline(replay)) {
     need('a group of the timeline', group.title);
     for (const step of group.steps) {
-      need('a step label', step.title);
+      need('a step label', tidy(step.title));
       need('a step ledger', `Ledger ${step.ledger}${step.time}`);
-      if (step.facts.length > 0) need('the facts of a step', `${step.facts.join('; ')}.`);
+      if (step.facts.length > 0) need('the facts of a step', `${tidy(step.facts.join('; '))}.`);
       for (const tx of step.txs) if (!main.includes(`href="${tx.href}"`)) problems.push(`the step "${step.title.slice(0, 40)}" lacks its transaction link`);
     }
   }

@@ -48,6 +48,6 @@ test('check-live "rescue path": at the three prices it reads the price, lists no
 
 test('the ready line carries the plain sentence about the network when there is one, and nothing else changes', () => {
   const note = "The test network's storage is nearly full, so this fee is higher than usual for everyone on it.";
-  assert.match(readyLine('Ready.', { fee: 3_000_000_000, cap: 4_200_000_000, prompts: 1, note }), /\(the limit is 420\.0000\)\. The test network's storage is nearly full, so this fee is higher than usual for everyone on it\. Confirming shows 1 passkey prompt\.$/);
+  assert.match(readyLine('Ready.', { fee: 3_000_000_000, cap: 4_200_000_000, prompts: 1, note }), /at most 420 XLM: the limit we set so a fee can never surprise you\. The test network's storage is nearly full, so this fee is higher than usual for everyone on it\. Confirming shows 1 passkey prompt\.$/);
   assert.equal(readyLine('Ready.', { fee: 1, cap: 2, prompts: 1 }), readyLine('Ready.', { fee: 1, cap: 2, prompts: 1, note: '' }));
 });

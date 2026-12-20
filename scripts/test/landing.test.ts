@@ -232,8 +232,8 @@ test('the debug readout says every fact it was asked to: the verdict and the fra
     assert.ok(text.includes(need), `missing: ${need}`);
   }
   assert.ok(text.indexOf('last 12 frames') < text.indexOf('pixel ratio'), 'the trace comes before the facts');
-  for (const need of ['visible height 659', 'fit hero: needs 560 of 750 ok', 'fit recorded rescue: needs 724 of 750 ok', 'the scenes fit a stage of 724 or more']) assert.ok(text.includes(need), `missing: ${need}`);
-  assert.match(formatDebug({ ...base, fit: fitRows(640, 541, 640) }), /fit recorded rescue: needs 664 of 640 DOES NOT FIT/);
+  for (const need of ['visible height 659', 'fit hero: needs 560 of 750 ok', 'fit recorded rescue: needs 700 of 750 ok', 'the scenes fit a stage of 700 or more']) assert.ok(text.includes(need), `missing: ${need}`);
+  assert.match(formatDebug({ ...base, fit: fitRows(640, 541, 664) }), /fit recorded rescue: needs 664 of 640 DOES NOT FIT/);
   assert.ok(text.split('\n').slice(0, 20).join('\n').includes('UP p0.200'), 'the verdict and the trace are in the first lines');
   assert.match(formatDebug({ ...base, state: 'on', reason: 'running' }), /^EFFECT: ON\n/);
   assert.match(formatDebug({ ...base, state: 'waiting', reason: 'the pinned layout is being measured' }), /EFFECT: WAITING \(the pinned layout/);

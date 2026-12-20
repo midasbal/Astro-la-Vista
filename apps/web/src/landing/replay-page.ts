@@ -6,6 +6,7 @@ import { replayFraming } from '@astro/chain/replay-check';
 import { GROUPS, buildReplayView, clockText, stepFacts, txHref } from '@astro/chain/replay-text';
 import type { Piece, ReplayView } from '@astro/chain/replay-text';
 import type { StatView, Tone } from './app-types.ts';
+import { tidy } from '../lib/numbers.ts';
 import { countWord, windowFacts } from './facts.ts';
 import { amountText, lentSymbol, listOf } from './story.ts';
 import type { MarkedHeading } from './trust.ts';
@@ -217,7 +218,7 @@ export function exitRecords(data: PublicReplay, view: ReplayView, stackId: strin
       ledger: textOf(row[5]),
       afterTrigger: textOf(row[6]),
       afterRead: textOf(row[7]),
-      returned: `${textOf(row[8])}${symbol === undefined ? '' : ` ${symbol}`}`,
+      returned: `${tidy(textOf(row[8]))}${symbol === undefined ? '' : ` ${symbol}`}`,
       account: linkOf(row[3]),
       tx: linkOf(row[9]),
     };
@@ -248,10 +249,10 @@ export function walletRecords(data: PublicReplay, view: ReplayView, stackId: str
       role: textOf(row[1]),
       statusHref: wallet.address === undefined ? undefined : `/s/${wallet.address}${stackId === undefined ? '' : `?stack=${stackId}`}`,
       address: linkOf(row[2]),
-      supplied: `${textOf(row[3])}${unit}`,
-      returned: `${textOf(row[4])}${unit}`,
-      stillInPool: `${textOf(row[5])}${unit}`,
-      lost: `${textOf(row[6])}${/^none|rounding/.test(textOf(row[6])) ? '' : unit}`,
+      supplied: `${tidy(textOf(row[3]))}${unit}`,
+      returned: `${tidy(textOf(row[4]))}${unit}`,
+      stillInPool: `${tidy(textOf(row[5]))}${unit}`,
+      lost: `${tidy(textOf(row[6]))}${/^none|rounding/.test(textOf(row[6])) ? '' : unit}`,
       tone: lost > 10n ? 'alarm' : 'back',
     };
   });

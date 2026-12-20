@@ -20,7 +20,7 @@ export interface How {
 }
 
 /** The app's own names that the words use: buttons and headings of /w, and the name of the status page's address. A test finds each in the app. */
-export const APP_NAMES = ['Create wallet', 'Send 100 test lumens', 'Supply and arm', 'Practice controls', 'Stack 1', 'Stack 2', 'Move the practice price', 'Pull the cover', 'Put the price back', 'Put the cover back'] as const;
+export const APP_NAMES = ['Create a wallet', 'Send 100 test XLM', 'Supply and arm', 'Try an alarm', 'Stack 1', 'Stack 2', 'Move the practice price', 'Pull the cover', 'Put the price back', 'Put the cover back'] as const;
 
 export const HOW: How = {
   label: 'How it works',
@@ -30,7 +30,7 @@ export const HOW: How = {
     {
       id: 'key',
       title: 'Make a passkey wallet',
-      text: "Tap Create wallet and approve one passkey prompt: your device's own unlock, or your password manager's. No seed phrase, and nothing to pay: a throwaway account in your browser covers the fees. Then tap Send 100 test lumens.",
+      text: "Tap Create a wallet and approve one passkey prompt: your device's own unlock, or your password manager's. No seed phrase, and nothing to pay: a throwaway account in your browser covers the fees. Then tap Send 100 test XLM.",
     },
     {
       id: 'supply',
@@ -40,7 +40,7 @@ export const HOW: How = {
     {
       id: 'alarm',
       title: 'Trip an exit alarm',
-      text: "Under Practice controls, tap Move the practice price (Stack 1, Blend's own test pool with our practice market) or Pull the cover (Stack 2, our own copy of Blend with practice tokens). Within a minute the alarm turns on for every wallet armed in that practice pool, other people's too.",
+      text: "Under Try an alarm, tap Move the practice price (Stack 1, Blend's own test pool with our practice market) or Pull the cover (Stack 2, our own copy of Blend with practice tokens). Within a minute the alarm turns on for every wallet armed in that practice pool, other people's too.",
     },
     {
       id: 'exit',

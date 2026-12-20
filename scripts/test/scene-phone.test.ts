@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { STORY_ROOM, fitReason, fitRows, smallestStage } from '../../apps/web/src/landing/scene-logic.ts';
+import { fitReason, fitRows, smallestStage } from '../../apps/web/src/landing/scene-logic.ts';
 import { fitLines } from '../../apps/web/src/landing/scene-debug.ts';
 
 const SRC = new URL('../../apps/web/src/', import.meta.url).pathname;
@@ -24,10 +24,10 @@ const files = (dir: string): string[] =>
   });
 
 test('the fit rows: the hero, the second section and the story (with its room) against the stage, and the smallest stage that holds them all', () => {
-  const rows = fitRows(640, 541, 592);
-  assert.deepEqual(rows.map((r) => [r.scene, r.need, r.have, r.ok]), [['hero', 541, 640, true], ['recorded rescue', 592 + STORY_ROOM, 640, true]]);
+  const rows = fitRows(640, 541, 616);
+  assert.deepEqual(rows.map((r) => [r.scene, r.need, r.have, r.ok]), [['hero', 541, 640, true], ['recorded rescue', 616, 640, true]]);
   assert.equal(smallestStage(rows), 616);
-  const tight = fitRows(600, 541, 592);
+  const tight = fitRows(600, 541, 616);
   assert.equal(tight[1]?.ok, false, 'the story needs its room');
   assert.equal(smallestStage(tight), 616);
   assert.deepEqual(fitRows(700, undefined, undefined), [], 'a part that was not measured says nothing');
@@ -45,8 +45,9 @@ test('measured at Round 7.1b (Chromium, notes/80): every upright phone from 640 
   assert.match(code, /grid-template-rows: auto var\(--visual-h, clamp\(11rem, 25svh, 21rem\)\) auto var\(--text-h\) auto;/);
   assert.match(read('landing/story-scene.ts'), /if \(!\(w >= 240 && h >= 170\)\)/, 'the picture may not be smaller than 240 by 170');
   assert.ok(11 * 16 - 2 >= 170, 'the floor (11rem less its two hairlines) is not below the picture\'s own minimum of 170');
-  assert.match(read('landing/story-scene.ts'), /STORY_ROOM/);
-  assert.equal(STORY_ROOM, 24);
+  // the second section keeps its content below the floating pill: the story's fit and the picture's growth use that real padding
+  assert.match(read('landing/story-scene.ts'), /sectionStyle\.paddingTop/);
+  assert.match(code, /padding-block: calc\(var\(--hdr-pill-top\) \+ var\(--hdr-pill-h\) \+ 0\.75rem\) 0\.75rem;/);
   // the short-screen hero: a narrow and short screen sets the same words tighter, and drops none of them
   const media = /@media \(max-width: 40rem\) and \(max-height: 50rem\) \{([\s\S]*?)\n\}\n/.exec(code)?.[1] ?? '';
   assert.match(media, /\.hero-label \{[^}]*font-size: 0\.625rem;[^}]*letter-spacing: 0\.05em;/);

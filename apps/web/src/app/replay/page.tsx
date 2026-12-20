@@ -9,6 +9,7 @@ import { STORY_WORDS, lentSymbol } from '../../landing/story.ts';
 import { VERIFY_WORDS, stackOfRun } from '../../landing/verify.ts';
 import { appConfig } from '../../lib/config.ts';
 import { stacks } from '../../lib/client.ts';
+import { tidy } from '../../lib/numbers.ts';
 import published from '../../replay/published.json';
 import '../app.css';
 import { VerifyReplay } from './VerifyReplay.tsx';
@@ -110,11 +111,11 @@ function Replay({ data }: { data: PublicReplay }) {
                       </span>
                     </p>
                     <div className="ap-step-body">
-                      <p className="ap-step-title">{step.title}</p>
-                      {step.facts.length > 0 && <p className="ap-step-facts">{step.facts.join('; ')}.</p>}
+                      <p className="ap-step-title">{tidy(step.title)}</p>
+                      {step.facts.length > 0 && <p className="ap-step-facts">{tidy(step.facts.join('; '))}.</p>}
                       {step.backstop.map((line) => (
                         <p className="ap-step-facts" key={line}>
-                          {line}.
+                          {tidy(line)}.
                         </p>
                       ))}
                       {step.txs.length > 0 && (

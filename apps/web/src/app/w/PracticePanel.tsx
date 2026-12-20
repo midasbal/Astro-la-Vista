@@ -4,23 +4,27 @@
 // and a practice market); a practice account of the site signs these calls, not the visitor's wallet, and the site's server judges every
 // limit from the chain. The state shown is read from the chain by this page, as everything else is.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { armedStateOf, practiceNext } from '@astro/wallet';
-import { ALARM_3_SHORT, PRACTICE_LIMITS, exitCauseText, judgeJump, ledgersText, judgeRestore, readExits, readMoveFacts } from '@astro/chain';
-import type { MoveFacts, Said } from '@astro/chain';
+import { armedStateOf } from '@astro/wallet';
+import { PRACTICE_LIMITS, exitCauseText, judgeJump, judgeRestore, ledgersText, readExits, readMoveFacts, waitText } from '@astro/chain';
+import type { MoveFacts } from '@astro/chain';
+import { Facts, Notice } from '../../components/app/kit.tsx';
+import { RecentList } from '../../components/app/Notices.tsx';
+import { MOVE_ALARMS_WHY, PRACTICE_BRIEFS, SETTLING, WHY, jumpBlocked, practiceNextWords, restoreBlocked } from '../../landing/wallet-page.ts';
 import { appConfig } from '../../lib/config.ts';
+import { priceText } from '../../lib/numbers.ts';
 import { CoverPanel } from './CoverPanel.tsx';
-import { post } from './practiceCalls.ts';
-import { makeChain, stack1, stackIds, txUrl } from '../../lib/client.ts';
+import { PracticeCard, PracticeFunds, usePracticeCall } from './practice-parts.tsx';
+import { makeChain, stack1 } from '../../lib/client.ts';
 import type { StackId } from '../../lib/client.ts';
 
-type Facts = MoveFacts & { price: bigint | undefined; reference: bigint | undefined; displaced: bigint };
+type Facts1 = MoveFacts & { price: bigint | undefined; reference: bigint | undefined; displaced: bigint };
 /** Prices carry 14 decimals. */
-const priceOf = (value: bigint | undefined): string => (value === undefined ? 'not read' : (Number(value) / 1e14).toFixed(5));
+const priceOf = (value: bigint | undefined): string => (value === undefined ? 'not read' : priceText(value, 14));
 
 export interface PracticePanelProps {
   /** The wallet that gets practice funds, and whose exit is watched. */
   address?: string;
-  /** Which stack the funds are for (lumens on Stack 1, practice USDC on Stack 2). */
+  /** Which stack the funds are for (XLM on Stack 1, practice USDC on Stack 2). */
   stack: StackId;
   /** The wallet's alarm on Stack 1 right now, as the page read it (to note the ledger it first turned on). */
   alarm?: number;
@@ -30,20 +34,19 @@ export interface PracticePanelProps {
   onFunded?: () => void;
   /** Where the wallet stands on this stack, as the page read it, for the words at the foot of the panel (undefined: not read yet). */
   wallet?: { armed: boolean; hasSupplied: boolean };
+  /** Which page this is on: the wallet page or the status page (the words at the foot differ). */
+  where?: 'wallet' | 'status';
+  /** Lists what finished (the status page has no list of its own). */
+  recent?: boolean;
 }
 
 /** The sentence at the foot of a practice panel, from the wallet's state. */
-export function NextStep({ stackName, action, wallet, address, stack, onWatch }: { stackName: string; action: 'pull the cover' | 'move the price'; wallet: PracticePanelProps['wallet']; address: string; stack: string; onWatch: boolean }) {
-  const next = practiceNext(armedStateOf(wallet), stackName, action, onWatch ? 'status' : 'wallet');
+export function NextStep({ stackName, action, wallet, where }: { stackName: string; action: 'pull the cover' | 'move the price'; wallet: PracticePanelProps['wallet']; where: 'wallet' | 'status' }) {
+  const next = practiceNextWords(armedStateOf(wallet), stackName, action, where);
   return (
-    <p>
+    <p className="ap-small">
       {next.before}
-      {next.link !== undefined && (
-        <>
-          {' '}
-          <a href={`/s/${address}?stack=${stack}`}>{next.link}</a>
-        </>
-      )}
+      {next.link !== undefined && <a href={next.link.href}>{next.link.label}</a>}
       {next.after}
     </p>
   );
@@ -54,12 +57,10 @@ export function PracticePanel(props: PracticePanelProps) {
   return props.stack === 'stack2' && appConfig.practiceControls?.cover2 !== undefined ? <CoverPanel {...props} /> : <PricePanel {...props} />;
 }
 
-function PricePanel({ address, stack, alarm, onWatch, onFunded, wallet }: PracticePanelProps) {
+function PricePanel({ address, stack, alarm, onWatch, onFunded, wallet, where = 'wallet', recent = false }: PracticePanelProps) {
   const controls = appConfig.practiceControls;
-  const [facts, setFacts] = useState<Facts | undefined>();
+  const [facts, setFacts] = useState<Facts1 | undefined>();
   const [problem, setProblem] = useState('');
-  const [busy, setBusy] = useState('');
-  const [said, setSaid] = useState<(Said & { title: string }) | undefined>();
   const [exits, setExits] = useState<{ ledger: number; reason: number }[]>([]);
   const [alarmSeen, setAlarmSeen] = useState<{ jump: number | undefined; ledger: number } | undefined>();
   const watch = useRef(onWatch);
@@ -76,7 +77,7 @@ function PricePanel({ address, stack, alarm, onWatch, onFunded, wallet }: Practi
       if (address !== undefined && policy !== undefined && found.lastJumpLedger !== undefined) setExits(await readExits(chain, policy, address, found.lastJumpLedger).catch(() => []));
       if (found.moved) watch.current?.();
     } catch {
-      setProblem('The practice state could not be read just now. It is not known, not assumed.');
+      setProblem('The practice state could not be read just now. It is not known, not assumed. It is read again every few seconds.');
     }
   }, [controls, address]);
 
@@ -94,94 +95,90 @@ function PricePanel({ address, stack, alarm, onWatch, onFunded, wallet }: Practi
     setAlarmSeen((seen) => (seen !== undefined && seen.jump === facts.lastJumpLedger ? seen : { jump: facts.lastJumpLedger, ledger: facts.latest }));
   }, [alarm, facts]);
 
+  const after = useCallback(
+    (ok: boolean) => {
+      void read();
+      if (ok) watch.current?.();
+    },
+    [read],
+  );
+  const call = usePracticeCall(after);
+
   if (controls === undefined) return null;
 
-  const act = async (title: string, path: string, body?: unknown) => {
-    setBusy(title);
-    setSaid(undefined);
-    const answer = await post(path, body);
-    setSaid({ ...answer, title });
-    setBusy('');
-    void read();
-    if (answer.ok && path.endsWith('/drip')) onFunded?.();
-  };
-
-  // a limit (used up for today, wait a little, already moved) is an answer, not an error; only a real failure is shown as an alert
-  const failed = said !== undefined && !said.ok && !said.pending && (said.limit === undefined || ['failed', 'network', 'server', 'off', 'input', 'wallet'].includes(said.limit));
   const jumpVerdict = facts ? judgeJump(facts) : undefined;
   const restoreVerdict = facts ? judgeRestore(facts) : undefined;
-  const ids = stackIds();
-  const dripWhat = stack === 'stack1' ? `${Number(PRACTICE_LIMITS.drip.xlm / 10_000_000n)} test lumens` : `${Number(PRACTICE_LIMITS.drip.pusdc / 10_000_000n)} practice USDC`;
+  const since = facts?.lastJumpLedger === undefined || facts === undefined ? undefined : Math.max(0, facts.latest - facts.lastJumpLedger);
   const seenAlarm = alarmSeen !== undefined && facts?.lastJumpLedger !== undefined && alarmSeen.jump === facts.lastJumpLedger ? alarmSeen.ledger : undefined;
   const exitAfterJump = facts?.lastJumpLedger === undefined ? undefined : exits.find((exit) => exit.ledger >= (facts.lastJumpLedger as number));
+  const working = call.busy !== '' ? 'A practice request is on its way. This is available again when it is answered.' : undefined;
+  const needStack = stack !== 'stack1' ? 'These move the Stack 1 practice price. Choose Stack 1 above to use them.' : undefined;
 
   return (
-    <section aria-label="Practice controls">
-      <h2>Practice controls</h2>
-      <p>
-        <strong>Practice only.</strong> These use testnet practice money and our practice price market. A practice account of the site signs them, not your wallet. Limits are read from the chain, so
-        they hold for everyone at once.
-      </p>
-      <p>
-        The practice price follows the real XLM price (from Reflector) in small steps and pauses while a visitor's move stands. A real move of the XLM price can therefore set off alarm 4 for wallets armed at
-        the Cautious or Standard level.
-      </p>
-      {problem !== '' && <p role="status">{problem}</p>}
-      {facts !== undefined && (
-        <ul>
-          <li>Practice price (last closed one-minute round): {priceOf(facts.price)}. Real XLM price (Reflector): {priceOf(facts.reference)}. Read at ledger {facts.latest}. After a move or a restore the price shows the new value within about two minutes.</li>
-          <li>
-            The practice price is {facts.moved ? <strong>moved</strong> : 'not moved'}
-            {facts.moved && facts.lastJumpLedger !== undefined ? ` (moved ${ledgersText(Math.max(0, facts.latest - facts.lastJumpLedger))} ago by a visitor of this site)` : ''}.
-          </li>
-          <li>
-            Move the price: {jumpVerdict?.ok ? 'allowed now' : jumpVerdict?.text}
-          </li>
-          <li>
-            Put the price back: {restoreVerdict?.ok ? 'allowed now' : restoreVerdict?.text}
-          </li>
-        </ul>
-      )}
-      {facts?.moved && address !== undefined && onWatch !== undefined && (
-        <ul aria-label="What happened since the move">
-          <li>Moved in ledger {facts.lastJumpLedger ?? 'unknown'}.</li>
-          <li>Alarm: {alarm === undefined ? 'this wallet is not armed on Stack 1, so there is no alarm to watch' : alarm === 0 ? 'quiet so far' : `on (alarm ${alarm})${seenAlarm !== undefined ? `, first seen by this page at ledger ${seenAlarm}` : ''}`}.</li>
-          <li>Exit of this wallet: {exitAfterJump !== undefined ? `${exitCauseText(exitAfterJump.ledger, exitAfterJump.reason).replace(/\.$/, '')}${facts.lastJumpLedger !== undefined ? ` (${ledgersText(exitAfterJump.ledger - facts.lastJumpLedger)} after the move)` : ''}` : 'not yet'}.</li>
-        </ul>
-      )}
-      <p>{ALARM_3_SHORT}</p>
-      <p id="jump-warning">
-        <strong>Moving the practice price sets off the alarm for every wallet armed in the shared Stack 1 practice pool, other people's included, and our bot will exit them all.</strong>
-      </p>
-      <p>
-        <button disabled={busy !== '' || address === undefined || !ids.includes(stack)} onClick={() => void act('Practice funds', '/api/practice/drip', { wallet: address, stack })}>
-          Get practice funds
-        </button>
-        <button aria-describedby="jump-warning" disabled={busy !== '' || jumpVerdict?.ok === false} onClick={() => void act('Move the practice price', '/api/practice/jump')}>
-          Move the practice price
-        </button>
-        <button disabled={busy !== '' || restoreVerdict?.ok === false} onClick={() => void act('Put the price back', '/api/practice/restore')}>
-          Put the price back
-        </button>
-      </p>
-      <p>
-        Practice funds: {address === undefined ? 'sign in to a wallet first' : `${dripWhat} to your wallet on this stack, only while it holds little, at most ${PRACTICE_LIMITS.drip.perWalletPerDay} times a day`}. The price move buys practice
-        tokens with {Number(PRACTICE_LIMITS.jumpQusd / 10_000_000n)} practice QUSD; putting it back sells them again, {PRACTICE_LIMITS.restoreAfter} ledgers after the move at the earliest.
-      </p>
-      {busy !== '' && <p role="status">{busy}: sending, this takes a few seconds...</p>}
-      {said !== undefined && (
-        <p role={failed ? 'alert' : 'status'} className={failed ? 'alert' : undefined}>
-          {said.what}
-          {said.hash !== undefined && (
-            <>
-              {' '}
-              (<a href={txUrl(said.hash)} rel="noopener noreferrer" target="_blank">transaction {said.hash.slice(0, 8)}</a>)
-            </>
-          )}
-          {!said.ok && said.limit !== undefined && ` [limit: ${said.limit}]`}
+    <>
+      <Notice tone="warning">
+        <p>
+          <strong>Practice only.</strong> These use testnet practice money and our practice price market. A practice account of the site signs them and pays their network fee, not your wallet and not you. Limits are read from the chain, so they hold for everyone at once.
         </p>
+      </Notice>
+      {problem !== '' && <p className="ap-small">{problem}</p>}
+      {facts !== undefined && (
+        <Facts
+          rows={[
+            { label: 'Practice price now', value: `${priceOf(facts.price)} (the last closed one-minute round)`, mono: true },
+            { label: 'Real XLM price', value: `${priceOf(facts.reference)} (Reflector). The practice price follows it in small steps and pauses while a visitor's move stands.`, mono: true },
+            { label: 'Is it moved?', value: facts.moved ? `Yes${since !== undefined ? `, ${ledgersText(since)} ago, by a visitor of this site` : ''}` : 'No' },
+            { label: 'Read', value: `At ledger ${facts.latest}, again every few seconds. After a move or a restore the price shows the new value within about two minutes.` },
+          ]}
+        />
       )}
-      {address !== undefined && stack === 'stack1' && <NextStep stackName="Stack 1" action="move the price" wallet={wallet} address={address} stack="stack1" onWatch={onWatch !== undefined} />}
-    </section>
+      {facts?.moved && address !== undefined && where === 'status' && (
+        <Facts
+          rows={[
+            { label: 'Moved in ledger', value: String(facts.lastJumpLedger ?? 'unknown'), mono: true },
+            { label: 'Alarm', value: alarm === undefined ? 'This wallet is not armed on Stack 1, so there is no alarm to watch.' : alarm === 0 ? 'Quiet so far.' : `On (alarm ${alarm})${seenAlarm !== undefined ? `, first seen by this page at ledger ${seenAlarm}` : ''}.` },
+            { label: 'Exit of this wallet', value: exitAfterJump !== undefined ? `${exitCauseText(exitAfterJump.ledger, exitAfterJump.reason).replace(/\.$/, '')}${facts.lastJumpLedger !== undefined ? ` (${ledgersText(exitAfterJump.ledger - facts.lastJumpLedger)} after the move)` : ''}.` : 'Not yet.' },
+          ]}
+        />
+      )}
+      <PracticeFunds address={address} stack="stack1" after={() => onFunded?.()} />
+      <PracticeCard
+        id="practice-move"
+        title="Move the practice price"
+        brief={PRACTICE_BRIEFS.move}
+        label="Move the practice price"
+        blocked={needStack ?? working ?? jumpBlocked(jumpVerdict)}
+        onClick={() => void call.run('practice-move', 'Move the price', '/api/practice/jump', undefined, `Watch the alarm in your wallet's state. It can be put back from ${PRACTICE_LIMITS.restoreAfter} ledgers (${waitText(PRACTICE_LIMITS.restoreAfter)}) after the move.`)}
+      >
+        <Notice tone="warning">
+          <p>
+            <strong>Moving the practice price sets off the alarm for every wallet armed in the shared Stack 1 practice pool, other people&apos;s included, and our bot will exit them all.</strong>
+          </p>
+        </Notice>
+      </PracticeCard>
+      <PracticeCard
+        id="practice-restore"
+        title="Put the price back"
+        brief={{ what: 'Sells the practice tokens again, which puts the practice price back where it was.', prompts: PRACTICE_BRIEFS.move.prompts, undo: 'You can move it again, from 24 ledgers (about 2 minutes) after it is put back.' }}
+        label="Put the price back"
+        blocked={needStack ?? working ?? restoreBlocked(restoreVerdict, since)}
+        onClick={() => void call.run('practice-restore', 'Put the price back', '/api/practice/restore', undefined, `The price shows the new value, and the alarm clears, within about two minutes. ${SETTLING.text.split('. ').slice(-1)[0]}`)}
+      />
+      <details className="ap-details">
+        <summary>{MOVE_ALARMS_WHY.title}</summary>
+        {MOVE_ALARMS_WHY.text.map((line) => (
+          <p className="ap-small" key={line}>
+            {line}
+          </p>
+        ))}
+      </details>
+      <details className="ap-details">
+        <summary>{SETTLING.title}</summary>
+        <p className="ap-small">{SETTLING.text}</p>
+      </details>
+      {address !== undefined && stack === 'stack1' && <NextStep stackName="Stack 1" action="move the price" wallet={wallet} where={where} />}
+      {address === undefined && <p className="ap-small">{WHY.noPasskey}</p>}
+      {recent && <RecentList />}
+    </>
   );
 }

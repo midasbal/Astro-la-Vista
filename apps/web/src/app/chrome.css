@@ -639,7 +639,8 @@ html.menu-open {
 button.to-top {
   position: fixed;
   right: max(var(--space-4), env(safe-area-inset-right));
-  bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  /* the notification strip along the foot of a narrow window (--notice-h, written by components/app/Notices.tsx) keeps the button above it */
+  bottom: calc(max(var(--space-4), env(safe-area-inset-bottom)) + var(--notice-h, 0px));
   z-index: 30;
   display: grid;
   place-items: center;

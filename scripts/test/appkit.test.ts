@@ -72,7 +72,7 @@ test('contrast: every text colour the app pages use passes 4.5 on the ground and
   assert.ok(contrast(token('state-quiet'), token('oxblood')) >= 4.5, 'sage on the oxblood surface');
   assert.ok(contrast(token('state-quiet'), token('ground')) >= 4.5, 'sage on the ground');
   // the colours used by the stylesheet are all existing tokens
-  for (const m of rules.matchAll(/var\(--([\w-]+)\)/g)) assert.ok(new RegExp(`--${m[1]}:`).test(tokens) || ['ap-gap'].includes(m[1] ?? ''), `--${m[1]} is a token`);
+  for (const m of rules.matchAll(/var\(--([\w-]+)\)/g)) assert.ok(new RegExp(`--${m[1]}:`).test(tokens) || ['ap-gap', 'np', 'left', 'dock-gap', 'notice-h'].includes(m[1] ?? '') /* layout and motion variables written by the page, not colours */, `--${m[1]} is a token`);
   assert.ok(!/--[a-z-]+:\s*#/.test(rules), 'no new colour is defined here');
 });
 

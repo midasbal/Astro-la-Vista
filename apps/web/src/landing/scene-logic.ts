@@ -66,9 +66,6 @@ export function fitReason(heroBottom: number, revealBottom: number, stageHeight:
   return undefined;
 }
 
-/** The room the story keeps free in the stage, in pixels: the story's composition must be at least this much shorter than the stage (the header's shadow, the stage's own edge). */
-export const STORY_ROOM = 24;
-
 export interface FitRow {
   readonly scene: string;
   /** the stage height this part needs, and the one it has */
@@ -78,12 +75,12 @@ export interface FitRow {
 }
 
 /**
- * What each pinned part needs of the stage, and what the verdict is: the hero (its buttons are in it) and the recorded rescue (its composition plus STORY_ROOM). The second
- * section's own box is the whole stage by construction (it is laid over it), so it needs nothing of its own here. A part that has not been measured yet is left out.
+ * What each pinned part needs of the stage, and what the verdict is: the hero (its buttons are in it) and the recorded rescue (its composition at the picture's floor plus the
+ * room the second section keeps clear below the floating header). The second section's own box is the whole stage by construction (it is laid over it), so it needs nothing of its own here. A part that has not been measured yet is left out.
  */
 export function fitRows(stageHeight: number, heroBottom: number | undefined, storyHeight: number | undefined): FitRow[] {
   const row = (scene: string, need: number | undefined): FitRow[] => (need === undefined || !Number.isFinite(need) ? [] : [{ scene, need: Math.ceil(need), have: Math.round(stageHeight), ok: need <= stageHeight + 1 }]);
-  return [...row('hero', heroBottom), ...row('recorded rescue', storyHeight === undefined ? undefined : storyHeight + STORY_ROOM)];
+  return [...row('hero', heroBottom), ...row('recorded rescue', storyHeight)];
 }
 
 /** The smallest stage height at which every measured part fits, or undefined when nothing has been measured. */

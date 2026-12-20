@@ -5,6 +5,7 @@
 import { ledgersText } from '@astro/chain';
 import type { PublicExit, PublicReplay, PublicStep, PublicWallet } from '@astro/chain/replay';
 import { percentText, unitsText } from '@astro/chain/replay-text';
+import { trimZeros } from '../lib/numbers.ts';
 import { countWord } from './facts.ts';
 import { KEPT_SQUARES } from './replay-math.ts';
 import type { Kept, Marker, Span, Timeline } from './replay-math.ts';
@@ -45,7 +46,7 @@ export const STORY_WORDS = {
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 /** An amount for a sentence: whole units to two decimals, the decimals dropped when they are zero. */
-export const amountText = (stroops: string): string => unitsText(stroops).replace(/\.00$/, '');
+export const amountText = (stroops: string): string => trimZeros(unitsText(stroops));
 const upper = (id: string): string => id.toUpperCase();
 /** The alarms that read the price, so that they can trip before a borrow; the others (2, 6, 7) read the pool's cash and debt, and may trip after it. */
 export const EARLY_ALARMS: readonly number[] = [3, 4, 5];

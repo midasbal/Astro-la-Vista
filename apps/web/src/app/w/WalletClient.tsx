@@ -1,20 +1,25 @@
 'use client';
 
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { Chain, DEPLOYER_ADDRESS, UserError, deployerKeypair, noteLedger, readSnapshot, readWalletFast, type HostMode, hostMode, rpIdFor, walletAddress } from '@astro/chain';
+import { Chain, DEPLOYER_ADDRESS, noteLedger, readSnapshot, readWalletFast, type HostMode, hostMode, rpIdFor, walletAddress, deployerKeypair } from '@astro/chain';
 import type { WalletView } from '@astro/chain';
-import { RetryNeeded, connectWallet, createFlow, createStart, deployWallet, fundWallet, loadPoolState, parseLumens, preparePayment, readRuleZero, readFirst, resolveSignIn, settle, start, twoTap } from '@astro/wallet';
-import type { CreateEvent, CreateState } from '@astro/wallet';
-import type { SmartWallet } from '@astro/wallet';
-import type { PoolState, PreparedCall } from '@astro/wallet';
-import { Throwaway, browserEnv, browserSigner, createPasskey, describePasskeyError, signIn } from '@astro/wallet/browser';
-import type { PasskeySigner } from '@astro/wallet';
+import { connectWallet, createFlow, createStart, deployWallet, fundWallet, loadPoolState, parseLumens, preparePayment, readRuleZero, readFirst, resolveSignIn, settle } from '@astro/wallet';
+import type { CreateEvent, CreateState, PoolState, SmartWallet, PasskeySigner } from '@astro/wallet';
+import { Throwaway, browserEnv, browserSigner, createPasskey, signIn } from '@astro/wallet/browser';
+import { Facts, Notice, Section, Stats, Verdict } from '../../components/app/kit.tsx';
+import { RecentList, useNotify } from '../../components/app/Notices.tsx';
+import { explain } from '../../landing/wallet-errors.ts';
+import { BRIEFS, COIN, CREATE_PASSKEY_LINE, SECTIONS, START, WALLET_PAGE, WHY, amountProblem, guide, standingStats } from '../../landing/wallet-page.ts';
+import type { Standing, StackKey } from '../../landing/wallet-page.ts';
 import { appConfig } from '../../lib/config.ts';
-import { explorerUrl, makeChain, poolRead, readContext, stack1, txUrl, VIEWER } from '../../lib/client.ts';
+import { explorerUrl, makeChain, poolRead, readContext, stack1, stackOf, txUrl, VIEWER } from '../../lib/client.ts';
 import type { StackId } from '../../lib/client.ts';
-import { UNIT, ledgerLine, lumens } from '../../lib/format.ts';
+import { UNIT, amountText } from '../../lib/numbers.ts';
+import { ActionButtons, ActionCard, Field, ReadLine, WalletAddress } from './parts.tsx';
 import { PoolPanel } from './PoolPanel.tsx';
+import { PracticeCard } from './practice-parts.tsx';
 import { PracticePanel } from './PracticePanel.tsx';
+import { useAction } from './useAction.ts';
 
 interface Session {
   address: string;
@@ -25,7 +30,6 @@ interface Session {
 /** Everything the page shows about the wallet, read together: the wallet block and the pool of the chosen stack, at one ledger. */
 interface Snapshot {
   view: WalletView;
-  rules: number;
   ruleZero: string;
   pool: PoolState;
   /** The ledger all of it was read at, when it was one ledger. */
@@ -33,23 +37,25 @@ interface Snapshot {
   consistent: boolean;
 }
 
+const FUND_STROOPS = 100n * UNIT;
+
 export function WalletClient() {
+  const { notify } = useNotify();
   const [mode, setMode] = useState<HostMode | undefined>();
   const [session, setSession] = useState<Session | undefined>();
   const [snapshot, setSnapshot] = useState<Snapshot | undefined>();
+  const [readAt, setReadAt] = useState<number | undefined>();
+  const [reading, setReading] = useState(false);
   const [busy, setBusy] = useState('');
-  const [note, setNote] = useState('');
-  const [log, setLog] = useState<string[]>([]);
   const [amount, setAmount] = useState('1');
   const [to, setTo] = useState('');
   // the steps of creating a wallet: "not finished" is shown only once a step really failed after the passkey was made
   const [creation, creationStep] = useReducer(createFlow as (state: CreateState<PasskeySigner>, event: CreateEvent<PasskeySigner>) => CreateState<PasskeySigner>, createStart);
-  // what the Fund button says, next to the button (the log at the top of the page is out of sight from down there)
-  const [fundLine, setFundLine] = useState<{ text: string; hash?: string; alert?: boolean } | undefined>();
+  // what the Fund button says, next to the button (the notice goes after a few seconds; this stays)
+  const [fundLine, setFundLine] = useState<{ text: string; hash?: string; failed?: boolean } | undefined>();
   const [stack, setStack] = useState<StackId>('stack1');
-  const [pay, dispatch] = useReducer(twoTap, start);
+  const [poolBusy, setPoolBusy] = useState(false);
   const chainRef = useRef<Chain | undefined>(undefined);
-  const preparedRef = useRef<PreparedCall | undefined>(undefined);
 
   useEffect(() => {
     setMode(hostMode(window.location));
@@ -58,38 +64,43 @@ export function WalletClient() {
   // one function for the life of the page: the pool panel reads again whenever this changes, and it must not on every keystroke
   const chain = useCallback((): Chain => (chainRef.current ??= makeChain()), []);
   const xlm = (): string => stack1().assets['XLM'] as string;
-  const env = async () => ({ chain: chain(), payer: await throwaway(), xlm: xlm() });
   // opened again every time: a cheap balance read that replaces the throwaway when it has run low
   const throwaway = async (): Promise<Throwaway> => Throwaway.open(localStorage, chain(), xlm());
-  const say = (line: string) => setLog((lines) => [...lines, line]);
+  const env = async () => ({ chain: chain(), payer: await throwaway(), xlm: xlm() });
+  const known = { policy: stackOf(stack).policy, helper: stackOf(stack).helper };
 
   const stackRef = useRef<StackId>(stack);
   stackRef.current = stack;
   // only the latest read may write to the screen (a switch of stack or a newer action makes an older read stale)
-  const reading = useRef(0);
+  const readCount = useRef(0);
 
-  /** One snapshot: the wallet block, its rules and the pool of the chosen stack, all read together, again when they were not at one ledger or older than one already seen. */
+  /** One snapshot: the wallet block and the pool of the chosen stack, all read together, again when they were not at one ledger or older than one already seen. */
   const read = useCallback(async (address: string, id: StackId): Promise<Snapshot> => {
     const snap = await readSnapshot(chain(), async (c) => {
-      const [view, rules, rule, pool] = await Promise.all([
-        readWalletFast(readContext(c), address, { pool: stack1().pool as string, asset: xlm() }),
-        c.view<number>(VIEWER, address, 'get_context_rules_count'),
-        readRuleZero(c, VIEWER, address),
-        loadPoolState(poolRead(c, id), address),
-      ]);
-      return { view, rules, ruleZero: rule.ok ? 'only your passkey signs for this wallet' : rule.reason, pool };
+      const [view, rule, pool] = await Promise.all([readWalletFast(readContext(c), address, { pool: stack1().pool as string, asset: xlm() }), readRuleZero(c, VIEWER, address), loadPoolState(poolRead(c, id), address)]);
+      return { view, ruleZero: rule.ok ? 'only your passkey signs for this wallet' : rule.reason, pool };
     });
     return { ...snap.value, pool: { ...snap.value.pool, ...(snap.ledger !== undefined ? { ledger: snap.ledger } : {}), consistent: snap.consistent }, ledger: snap.ledger, consistent: snap.consistent };
   }, []);
+
+  const show = (shot: Snapshot): void => {
+    setSnapshot(shot);
+    setReadAt(Date.now());
+  };
 
   /** The first read of a wallet that was just made or found: tried again by itself for a few seconds until one read works. */
   const refreshFirst = useCallback(
     async (address: string): Promise<void> => {
       // a node that is behind would show the wallet as it was before the transaction that just made or changed it: the newest ledger is noted first
       await chain().latestLedger().then(noteLedger, () => undefined);
-      const mine = ++reading.current;
-      const shot = await readFirst(() => read(address, stackRef.current));
-      if (mine === reading.current) setSnapshot(shot);
+      const mine = ++readCount.current;
+      setReading(true);
+      try {
+        const shot = await readFirst(() => read(address, stackRef.current));
+        if (mine === readCount.current) show(shot);
+      } finally {
+        if (mine === readCount.current) setReading(false);
+      }
     },
     [read],
   );
@@ -97,10 +108,15 @@ export function WalletClient() {
   /** Reads the wallet and shows it. With `changed`, reads again for a few seconds until the change shows (a node can answer a moment late); returns whether it showed. */
   const refresh = useCallback(
     async (address: string, changed?: (shot: Snapshot) => boolean): Promise<boolean> => {
-      const mine = ++reading.current;
-      const result = changed === undefined ? { value: await read(address, stackRef.current), settled: true } : await settle(() => read(address, stackRef.current), changed);
-      if (mine === reading.current) setSnapshot(result.value);
-      return result.settled;
+      const mine = ++readCount.current;
+      setReading(true);
+      try {
+        const result = changed === undefined ? { value: await read(address, stackRef.current), settled: true } : await settle(() => read(address, stackRef.current), changed);
+        if (mine === readCount.current) show(result.value);
+        return result.settled;
+      } finally {
+        if (mine === readCount.current) setReading(false);
+      }
     },
     [read],
   );
@@ -114,7 +130,7 @@ export function WalletClient() {
     },
     [sessionAddress, refresh],
   );
-  // another stack was chosen: the snapshot is read again for it (what was read for the other stack is not shown for this one)
+  // another stack was chosen: the snapshot is read again for it, and what was read for the other stack is not shown for this one
   const firstStack = useRef(true);
   useEffect(() => {
     if (firstStack.current) {
@@ -130,13 +146,14 @@ export function WalletClient() {
     if (sessionAddress !== undefined) await refresh(sessionAddress, (shot) => heldTotal(shot.pool) > before).catch(() => undefined);
   }, [sessionAddress, refresh, snapshot]);
 
-  async function run(label: string, step: () => Promise<void>) {
-    setBusy(label);
-    setNote('');
+  /** Runs one of the steps that have no two taps (create, sign in, fund, refresh) with a notice that follows it and says what went wrong in plain words. */
+  async function run(id: string, name: string, step: () => Promise<void>) {
+    setBusy(id);
     try {
       await step();
     } catch (error) {
-      setNote(error instanceof UserError ? error.message : describePasskeyError(error));
+      const said = explain(error, known);
+      notify({ id, action: name, state: 'failed', text: said.text, next: said.next });
     } finally {
       setBusy('');
     }
@@ -145,247 +162,297 @@ export function WalletClient() {
   // ---- create: the passkey prompt comes first, straight from the tap; everything slower follows it
   const finish = async (signer: PasskeySigner) => {
     const address = walletAddress(appConfig.network.passphrase, signer.credentialId);
-    say(`Your wallet address will be ${address}.`);
+    notify({ id: 'create', action: 'Create a wallet', state: 'working', text: 'Putting your wallet on the network. This takes a few seconds.', step: { n: 2, of: 3 }, waiting: 'the network' });
     const flow = await env();
     const made = await deployWallet(flow, deployerKeypair(), signer);
     // rule 0 was read inside deployWallet and anything but exactly this passkey was refused; only now is anything offered
-    say(made.created ? `Wallet deployed (${made.hash?.slice(0, 8) ?? ''}).` : 'The wallet already existed and is yours.');
     setSession({ address: made.wallet.address, signer, wallet: made.wallet });
     creationStep({ type: 'finished' });
+    notify({ id: 'create', action: 'Create a wallet', state: 'working', text: 'Your wallet is made. Reading it from the network.', step: { n: 3, of: 3 }, waiting: 'the network', ...(made.hash !== undefined ? { tx: made.hash } : {}) });
     // the wallet exists and is ours; a read that fails now (a node that does not show it yet) is a note, not a failed creation
-    await refreshFirst(made.wallet.address).catch((error: unknown) => say(`The wallet was made, but reading it failed (${error instanceof UserError ? error.message : 'try Refresh'}). Tap Refresh in a few seconds.`));
+    const readOk = await refreshFirst(made.wallet.address).then(
+      () => true,
+      () => false,
+    );
+    notify({
+      id: 'create',
+      action: 'Create a wallet',
+      state: 'done',
+      text: made.created ? `Your wallet is ready. Its address starts ${address.slice(0, 6)}.` : 'The wallet already existed and is yours.',
+      next: readOk ? 'Next, put test money in it (step 1 below).' : 'The wallet was made, but reading it failed. Tap Refresh in a few seconds, then put test money in it.',
+      ...(made.hash !== undefined ? { tx: made.hash } : {}),
+    });
   };
 
   const create = () =>
-    run('Creating', async () => {
-      setLog([]);
+    run('create', 'Create a wallet', async () => {
       creationStep({ type: 'begin' });
+      notify({ id: 'create', action: 'Create a wallet', state: 'working', text: 'Your device is asking for a new passkey. Approve its prompt.', step: { n: 1, of: 3 }, waiting: 'your passkey prompt' });
       try {
         const passkeyEnv = browserEnv();
         const key = await createPasskey(passkeyEnv);
-        say('Passkey made.');
         const signer = browserSigner(passkeyEnv, key);
         creationStep({ type: 'passkey', signer });
         await finish(signer);
       } catch (error) {
-        creationStep({ type: 'failed', message: error instanceof UserError ? error.message : describePasskeyError(error) });
+        creationStep({ type: 'failed', message: explain(error).text });
         throw error;
       }
     });
 
   // the passkey exists already: only the slower steps are tried again, with no new prompt
   const retryCreate = () =>
-    run('Finishing', async () => {
+    run('create', 'Create a wallet', async () => {
       if (creation.step !== 'stranded') return;
       const { signer } = creation;
       creationStep({ type: 'retry' });
       try {
         await finish(signer);
       } catch (error) {
-        creationStep({ type: 'failed', message: error instanceof UserError ? error.message : describePasskeyError(error) });
+        creationStep({ type: 'failed', message: explain(error).text });
         throw error;
       }
     });
 
   // ---- sign in: discoverable passkey, nothing stored is needed
   const signInNow = () =>
-    run('Signing in', async () => {
-      setLog([]);
+    run('sign-in', 'Sign in', async () => {
+      notify({ id: 'sign-in', action: 'Sign in', state: 'working', text: 'Choose your passkey when your device asks.', step: { n: 1, of: 2 }, waiting: 'your passkey prompt' });
       const passkeyEnv = browserEnv();
       const picked = await signIn(passkeyEnv);
+      notify({ id: 'sign-in', action: 'Sign in', state: 'working', text: 'Finding your wallet from the passkey.', step: { n: 2, of: 2 }, waiting: 'the network' });
       // reading needs no throwaway account: sign-in alone never makes or funds one
       const reader = { chain: chain(), viewer: VIEWER };
       const { address, publicKey } = await resolveSignIn(reader, picked);
       const signer = browserSigner(passkeyEnv, { credentialId: picked.credentialId, publicKey });
       const wallet = await connectWallet(reader, address, signer);
-      say('Signed in. The wallet was found from your passkey alone.');
       setSession({ address, signer, wallet });
-      await refreshFirst(address).catch((error: unknown) => say(`Signed in, but reading the wallet failed (${error instanceof UserError ? error.message : 'try Refresh'}). Tap Refresh in a few seconds.`));
+      const readOk = await refreshFirst(address).then(
+        () => true,
+        () => false,
+      );
+      notify({ id: 'sign-in', action: 'Sign in', state: 'done', text: 'Signed in. Your wallet was found from your passkey alone.', next: readOk ? 'Read it below, or carry on where you left off.' : 'Reading the wallet failed just now. Tap Refresh in a few seconds.' });
     });
 
   const fund = () =>
-    run('Funding', async () => {
+    run('fund', 'Send test XLM', async () => {
       if (!session) return;
-      setFundLine({ text: 'Sending 100 test lumens...' });
+      setFundLine({ text: `Sending 100 test ${COIN}...` });
+      notify({ id: 'fund', action: 'Send test XLM', state: 'working', text: `The throwaway account is sending 100 test ${COIN} to your wallet. This takes a few seconds.`, step: { n: 1, of: 2 }, waiting: 'the network' });
       const before = snapshot?.view.balance ?? 0n;
       try {
-        const result = await fundWallet(await env(), session.address, 100n * UNIT);
+        const result = await fundWallet(await env(), session.address, FUND_STROOPS);
         noteLedger(result.ledger);
-        say(`Sent 100 test lumens to the wallet (${result.hash.slice(0, 8)}).`);
-        setFundLine({ text: 'Sent 100 test lumens.', hash: result.hash });
-        // the balance is read again until it shows the lumens (a node can answer a moment late)
-        const shown = await refresh(session.address, (shot) => shot.view.balance >= before + 100n * UNIT).catch(() => false);
-        setFundLine({ text: shown ? 'Sent 100 test lumens.' : 'Sent 100 test lumens. The balance has not shown them yet; tap Refresh in a few seconds.', hash: result.hash });
+        notify({ id: 'fund', action: 'Send test XLM', state: 'working', text: 'Sent. Waiting for the balance to show.', step: { n: 2, of: 2 }, waiting: 'the network', tx: result.hash, ledger: result.ledger });
+        // the balance is read again until it shows the XLM (a node can answer a moment late)
+        const shown = await refresh(session.address, (shot) => shot.view.balance >= before + FUND_STROOPS).catch(() => false);
+        const text = shown ? `100 test ${COIN} is in your wallet.` : `100 test ${COIN} was sent. The balance has not shown it yet.`;
+        setFundLine({ text, hash: result.hash });
+        notify({ id: 'fund', action: 'Send test XLM', state: 'done', text, next: shown ? 'Next, choose a pool (step 2).' : 'Tap Refresh in a few seconds.', tx: result.hash, ledger: result.ledger });
       } catch (error) {
-        setFundLine({ text: error instanceof UserError ? error.message : describePasskeyError(error), alert: true });
+        const said = explain(error, known);
+        setFundLine({ text: `${said.text} ${said.next}`, failed: true });
+        notify({ id: 'fund', action: 'Send test XLM', state: 'failed', text: said.text, next: said.next });
       }
     });
 
-  // what was prepared is for the amount and address it was prepared with: changing either throws it away
-  const resetPayment = () => {
-    preparedRef.current = undefined;
-    dispatch({ type: 'reset' });
-  };
+  const refreshNow = () =>
+    run('refresh', 'Refresh', async () => {
+      if (!session) return;
+      await refresh(session.address);
+    });
 
   // ---- pay: tap one prepares (a read and a simulation), tap two goes straight to the passkey
-  const prepare = async () => {
-    if (!session) return;
-    dispatch({ type: 'prepare' });
-    setNote('');
-    try {
-      const stroops = parseLumens(amount);
-      const flow = await env();
-      const destination = to.trim() === '' ? flow.payer.publicKey() : to.trim();
-      const prepared = await preparePayment(flow, session.wallet, destination, stroops);
-      preparedRef.current = prepared;
-      dispatch({ type: 'prepared', summary: { label: prepared.label, fee: prepared.fee, cap: prepared.cap, prompts: prepared.prompts, ...(prepared.note ? { note: prepared.note } : {}) } });
-    } catch (error) {
-      dispatch({ type: 'failed', message: error instanceof UserError ? error.message : describePasskeyError(error) });
-    }
-  };
-
-  const confirm = async () => {
-    const prepared = preparedRef.current;
-    if (!prepared || pay.step !== 'ready') return;
-    dispatch({ type: 'confirm' });
-    try {
-      const done = await prepared.confirm();
-      noteLedger(done.ledger);
-      preparedRef.current = undefined;
-      dispatch({ type: 'confirmed', hash: done.hash, signatures: done.passkeySignatures });
+  const pay = useAction(
+    async () => {
       if (session) await refresh(session.address);
-    } catch (error) {
-      if (error instanceof RetryNeeded) {
-        dispatch({ type: 'retry', signatures: error.signatures, hash: error.hash });
-        await prepare();
-        return;
-      }
-      dispatch({ type: 'failed', message: error instanceof UserError ? error.message : describePasskeyError(error) });
-    }
+    },
+    () => ({ id: 'pay', name: `Send ${COIN}`, done: `${amount.trim()} ${COIN} was sent.`, known }),
+  );
+  const doPay = () => {
+    if (!session) return;
+    const picked = { amount, to: to.trim() };
+    void pay.prepare(async () => {
+      const stroops = parseLumens(picked.amount);
+      const flow = await env();
+      const destination = picked.to === '' ? flow.payer.publicKey() : picked.to;
+      const prepared = await preparePayment(flow, session.wallet, destination, stroops);
+      return { call: prepared, text: `Ready to send ${amountText(stroops)} ${COIN} to ${picked.to === '' ? 'the throwaway account' : picked.to}.` };
+    });
   };
 
-  if (mode === undefined) return <p>Checking the host.</p>;
+  if (mode === undefined) return <p className="ap-status">{WALLET_PAGE.checkingHost}</p>;
   const allowed = rpIdFor(window.location) !== undefined;
+  const pool = snapshot !== undefined && snapshot.pool.stack === stack ? snapshot.pool : undefined;
+  const standing: Standing | undefined =
+    session === undefined || pool === undefined
+      ? undefined
+      : { stack: stack as StackKey, xlm: snapshot?.view.balance, held: pool.held, supplied: pool.supplied, rule: pool.rule };
+  const now = guide(session === undefined ? undefined : standing);
+  const statusHref = session === undefined ? '#' : `/s/${session.address}?stack=${stack}`;
+  const xlmNow = snapshot?.view.balance;
+  const payProblem = pool === undefined ? WHY.reading : amountProblem(amount, xlmNow, COIN);
+  const anyBusy = busy !== '';
 
   return (
-    <section>
+    <>
       {!allowed && (
-        <p role="alert" className="alert">
-          Read only. Wallets and passkeys are switched off on {window.location.host}. Open the official site to create a wallet or sign in.
-        </p>
+        <Notice tone="readonly">
+          <p>{WALLET_PAGE.host(window.location.host)}</p>
+        </Notice>
       )}
+
       {allowed && session === undefined && (
-        <>
-          <h2>Start</h2>
-          <button className="primary" disabled={busy !== ''} onClick={create}>
-            Create wallet
-          </button>
-          <button disabled={busy !== ''} onClick={signInNow}>
-            Sign in with passkey
-          </button>
+        <Section id="start" label="Start" title="Create a wallet, or sign in" lead="One passkey is all a wallet needs. There is no seed phrase to write down and nothing to install.">
+          <p className="ap-sub-text">{CREATE_PASSKEY_LINE}</p>
           {creation.step === 'stranded' && (
-            <p role="alert">
-              A passkey was made but its wallet is not finished ({creation.message}). <button disabled={busy !== ''} onClick={retryCreate}>Finish creating the wallet</button> (no new passkey is needed).
-            </p>
+            <Notice tone="warning" alert>
+              <p>
+                A passkey was made on this device, but its wallet was not finished. {START.finish.text} {creation.message}
+              </p>
+            </Notice>
           )}
-          <p>Creating asks for a new passkey on this device. Signing in lets you pick a passkey you already made here, on this or another device.</p>
-        </>
+          <Facts
+            rows={[
+              { label: START.create.label, value: START.create.text },
+              { label: START.signIn.label, value: START.signIn.text },
+            ]}
+          />
+          <ActionButtons
+            specs={[
+              { key: 'create', label: START.create.label, onClick: () => void create(), blocked: anyBusy ? WHY.busy : undefined, primary: true },
+              { key: 'sign-in', label: START.signIn.label, onClick: () => void signInNow(), blocked: anyBusy ? WHY.busy : undefined },
+              ...(creation.step === 'stranded' ? [{ key: 'finish', label: START.finish.label, onClick: () => void retryCreate(), blocked: anyBusy ? WHY.busy : undefined }] : []),
+            ]}
+          />
+        </Section>
       )}
-      {busy !== '' && <p>{busy}...</p>}
-      {note !== '' && (
-        <p role="alert" className="alert">
-          {note}
-        </p>
-      )}
-      {log.length > 0 && (
-        <ul>
-          {log.map((line, i) => (
-            <li key={i}>{line}</li>
-          ))}
-        </ul>
-      )}
+
       {session !== undefined && (
         <>
-          <h2>Wallet</h2>
-          {snapshot === undefined && busy === '' && <p>The wallet is made, but this node has not shown it yet. Tap Refresh below.</p>}
-          {snapshot === undefined && busy !== '' && <p role="status">Reading the wallet...</p>}
-          <ul>
-            <li>
-              Address: <code>{session.address}</code> (<a href={explorerUrl(session.address)} rel="noopener noreferrer" target="_blank">open in explorer</a>)
-            </li>
-            {snapshot !== undefined && (
-              <>
-                <li role="status">{ledgerLine(snapshot.ledger, snapshot.consistent)}</li>
-                <li>State on Stack 1 (lumens in Blend's testnet pool): {snapshot.view.state}</li>
-                <li>Lumens: {lumens(snapshot.view.balance)}</li>
-                <li>Rules: {snapshot.rules}</li>
-                <li>Who signs: {snapshot.ruleZero}</li>
-              </>
-            )}
-          </ul>
-          <h2>Fund</h2>
-          <p>The throwaway account sends 100 test lumens to your wallet (the faucet cannot fund a wallet address directly).</p>
-          <button disabled={busy !== ''} onClick={fund}>
-            Send 100 test lumens
-          </button>{' '}
-          <button disabled={busy !== ''} onClick={() => void run('Refreshing', () => refresh(session.address).then(() => undefined))}>
-            Refresh
-          </button>
-          {fundLine !== undefined && (
-            <p role={fundLine.alert ? 'alert' : 'status'} className={fundLine.alert ? 'alert' : undefined}>
-              {fundLine.text}
-              {fundLine.hash !== undefined && (
+          <div className="ap-summary">
+            <WalletAddress address={session.address} explorer={explorerUrl(session.address)} />
+            <Verdict tone={now.tone} tight>
+              {now.headline}
+            </Verdict>
+            <p className="ap-next">
+              {now.next}
+              {now.link !== undefined && (
                 <>
                   {' '}
-                  (<a href={txUrl(fundLine.hash)} rel="noopener noreferrer" target="_blank">transaction {fundLine.hash.slice(0, 8)}</a>)
+                  <a href={now.link.href === '#status' ? statusHref : now.link.href}>{now.link.label}</a>.
                 </>
               )}
             </p>
-          )}
-          <h2>Pay</h2>
-          <p>Send test lumens from your wallet. Two taps: prepare shows the fee, confirm asks for your passkey.</p>
-          <label>
-            Amount (lumens) <input disabled={pay.step === "confirming"} value={amount} onChange={(event) => { setAmount(event.target.value); resetPayment(); }} inputMode="decimal" />
-          </label>
-          <br />
-          <label>
-            To (leave empty to send back to the throwaway account) <input disabled={pay.step === "confirming"} value={to} onChange={(event) => { setTo(event.target.value); resetPayment(); }} size={56} />
-          </label>
-          <br />
-          <button disabled={busy !== '' || pay.step === 'preparing' || pay.step === 'confirming'} onClick={prepare}>
-            1. Prepare payment
-          </button>
-          <button disabled={pay.step !== 'ready' || busy !== ''} onClick={confirm}>
-            2. Confirm with passkey
-          </button>
-          {pay.step === 'preparing' && <p>Checking the payment...</p>}
-          {'notice' in pay && pay.notice !== undefined && <p role="alert">{pay.notice}</p>}
-          {pay.step === 'ready' && (
-            <p>
-              Ready to send {amount.trim()} lumens to {to.trim() === '' ? 'the throwaway account' : to.trim()}. The network fee is at least {lumens(pay.summary.fee)} lumens (the limit is {lumens(pay.summary.cap)}). {pay.summary.note ? `${pay.summary.note} ` : ''}Confirming shows {pay.summary.prompts} passkey prompt{pay.summary.prompts === 1 ? '' : 's'}.
-            </p>
-          )}
-          {pay.step === 'confirming' && <p>Waiting for your passkey and the network...</p>}
-          {pay.step === 'done' && (
-            <p>
-              Done. <a href={txUrl(pay.hash)} rel="noopener noreferrer" target="_blank">Transaction {pay.hash.slice(0, 8)}</a>, passkey signatures used: {pay.signatures}.
-            </p>
-          )}
-          {pay.step === 'failed' && (
-            <p role="alert" className="alert">
-              {pay.message}
-            </p>
-          )}
-          <PoolPanel address={session.address} wallet={session.wallet} chain={chain} payer={throwaway} stack={stack} onStack={setStack} state={snapshot !== undefined && snapshot.pool.stack === stack ? snapshot.pool : undefined} reload={reloadPool} />
-          <PracticePanel
+            {standing !== undefined && <Stats stats={standingStats(standing)} />}
+            <ReadLine reading={reading} at={readAt} ledger={snapshot?.ledger} consistent={snapshot?.consistent ?? true} onRefresh={() => void refreshNow()} blocked={anyBusy ? WHY.busy : undefined} />
+            {snapshot !== undefined && (
+              <details className="ap-details">
+                <summary>Who signs for this wallet</summary>
+                <p className="ap-small">{snapshot.ruleZero.charAt(0).toUpperCase() + snapshot.ruleZero.slice(1)}. Anyone can read your wallet on the public status page; only your passkey can move your money, apart from the exit rule below.</p>
+              </details>
+            )}
+          </div>
+
+          <Section {...SECTIONS.fund}>
+            <PracticeCard
+              id="fund-card"
+              title="Send 100 test XLM"
+              brief={BRIEFS['fund'] as (typeof BRIEFS)[string]}
+              label="Send 100 test XLM"
+              blocked={anyBusy ? (busy === 'fund' ? 'It is sending. This is available again when it has finished.' : WHY.busy) : undefined}
+              onClick={() => void fund()}
+            >
+              <p className="ap-small">The test network&apos;s faucet cannot fund a wallet address directly, so the throwaway account sends it.</p>
+            </PracticeCard>
+            {fundLine !== undefined && (
+              <p className={fundLine.failed === true ? 'ap-status ap-status-failed' : 'ap-status ap-status-done'}>
+                {fundLine.text}
+                {fundLine.hash !== undefined && (
+                  <>
+                    {' '}
+                    <a href={txUrl(fundLine.hash)} rel="noopener noreferrer" target="_blank">
+                      Transaction {fundLine.hash.slice(0, 8)}
+                    </a>
+                  </>
+                )}
+              </p>
+            )}
+          </Section>
+
+          <PoolPanel
             address={session.address}
+            wallet={session.wallet}
+            chain={chain}
+            payer={throwaway}
             stack={stack}
+            onStack={setStack}
+            state={pool}
+            reload={reloadPool}
+            onBusy={setPoolBusy}
+            busyElsewhere={pay.busy || anyBusy}
             onFunded={() => void fundsCame()}
-            {...(snapshot !== undefined && snapshot.pool.stack === stack ? { wallet: { armed: snapshot.pool.rule !== undefined, hasSupplied: snapshot.pool.supplied.length > 0 } } : {})}
+            between={
+              <Section {...SECTIONS.try}>
+                <PracticePanel address={session.address} stack={stack} onFunded={() => void fundsCame()} {...(pool !== undefined ? { wallet: { armed: pool.rule !== undefined, hasSupplied: pool.supplied.length > 0 } } : {})} />
+              </Section>
+            }
+            manageExtra={
+              <ActionCard
+                id="pay"
+                title={`Send ${COIN}`}
+                brief={BRIEFS['pay'] as (typeof BRIEFS)[string]}
+                action={pay}
+                prepareLabel="Check the payment"
+                onPrepare={doPay}
+                blocked={payProblem}
+                busyElsewhere={poolBusy}
+                done={`${amountText(safeLumens(amount))} ${COIN} was sent.`}
+              >
+                <div className="ap-form">
+                  <Field label={`Amount (${COIN})`} hint={xlmNow === undefined ? undefined : `The wallet holds ${amountText(xlmNow)} ${COIN}.`}>
+                    <input
+                      className="ap-input"
+                      disabled={pay.state.step === 'confirming'}
+                      value={amount}
+                      inputMode="decimal"
+                      onChange={(event) => {
+                        setAmount(event.target.value);
+                        pay.reset();
+                      }}
+                    />
+                  </Field>
+                  <Field label="To" hint="Leave it empty to send it back to the throwaway account.">
+                    <input
+                      className="ap-input"
+                      disabled={pay.state.step === 'confirming'}
+                      value={to}
+                      onChange={(event) => {
+                        setTo(event.target.value);
+                        pay.reset();
+                      }}
+                    />
+                  </Field>
+                </div>
+              </ActionCard>
+            }
           />
+
+          <Section {...SECTIONS.recent}>
+            <RecentList />
+            <p className="ap-small">The public deployer account (it holds nothing of value and only helps make wallets): <code>{DEPLOYER_ADDRESS}</code></p>
+          </Section>
         </>
       )}
-      <p>Deployer (public, holds nothing of value): {DEPLOYER_ADDRESS}</p>
-    </section>
+    </>
   );
 }
+
+function safeLumens(text: string): bigint {
+  try {
+    return parseLumens(text);
+  } catch {
+    return 0n;
+  }
+}
+
