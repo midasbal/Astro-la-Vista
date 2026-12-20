@@ -3,6 +3,7 @@
 import { addr, eventsFrom, exitCauseText } from '@astro/chain';
 import { EXIT_LOOKBACK, partsOf } from '@astro/wallet';
 import type { PoolRead } from '@astro/wallet';
+import { boardText } from './board-text.ts';
 import { scValToNative, xdr } from '@stellar/stellar-sdk';
 
 export interface LastExit {
@@ -27,5 +28,5 @@ export async function readLastExitWithTx(env: PoolRead, wallet: string, armedLed
   const data = scValToNative(last.value) as unknown;
   const alarm = typeof data === 'object' && data !== null && 'reason' in data ? Number((data as { reason: unknown }).reason) : 0;
   const hash = (last as { txHash?: unknown }).txHash;
-  return { ledger: last.ledger, alarm, text: exitCauseText(last.ledger, alarm), tx: typeof hash === 'string' && HASH.test(hash) ? hash : undefined };
+  return { ledger: last.ledger, alarm, text: boardText(exitCauseText(last.ledger, alarm)), tx: typeof hash === 'string' && HASH.test(hash) ? hash : undefined };
 }

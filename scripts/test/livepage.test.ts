@@ -66,7 +66,7 @@ test('the page moved and was rebuilt on the shared kit: the same reads and the s
   assert.match(live, /<Opening /);
   assert.match(live, /<LiveBoard /);
   assert.match(live, /import '\.\.\/app\.css'/);
-  assert.match(live, /replayFraming\(replay\)/, 'the framing sentence is kept');
+  assert.match(live, /framingText\(replay\)/, 'the framing sentence is kept');
   assert.match(live, /<BackToTop \/>/);
   assert.match(board, /fetch\(url, \{ cache: 'no-store' \}\)/);
   assert.match(board, /useFeed<Board>\('\/api\/board'\)/);

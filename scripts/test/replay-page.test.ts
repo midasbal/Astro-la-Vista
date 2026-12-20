@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { isPublicReplay } from '@astro/chain/replay';
 import type { PublicReplay } from '@astro/chain/replay';
-import { VERIFY_TEXT, replayFraming } from '@astro/chain/replay-check';
+import { VERIFY_TEXT } from '@astro/chain/replay-check';
+import { framingText } from '../../apps/web/src/landing/facts.ts';
 import { GROUPS } from '@astro/chain/replay-text';
 import { REPLAY_PAGE, buildCast, buildOutcome, buildTimeline, exitRecords, replayView, walletRecords } from '../../apps/web/src/landing/replay-page.ts';
 import { STORY_WORDS, amountText, buildStory } from '../../apps/web/src/landing/story.ts';
@@ -40,7 +41,12 @@ test('the outcome says the same numbers as the landing: armed wallets out, the l
   const botExits = record.exits.filter((e) => e.by === 'bot').length;
   assert.equal(byId.bot?.value, String(botExits));
   assert.match(outcome.verdict, new RegExp(`The unarmed wallet, which had not armed, lost ${amountText(unarmed.lost)}`));
-  assert.equal(outcome.framing, replayFraming(record), 'the framing sentence is the one the landing and the verify block use');
+  assert.equal(outcome.framing, framingText(record), 'the framing sentence is the one the live page and this page use');
+  // the verdict, the framing sentence and the landing name the same wallets, from the same exits
+  const who = /^(Armed wallets? [A-C](?:, [A-C])*(?: and [A-C])?) (?:was|were) out before the borrow/.exec(outcome.verdict)?.[1];
+  assert.ok(who !== undefined, outcome.verdict);
+  assert.ok((outcome.framing ?? '').includes(`The bot had ${who.charAt(0).toLowerCase()}${who.slice(1)} out`), outcome.framing);
+  assert.ok(!/both armed wallets/.test(outcome.framing ?? ''));
   assert.equal(outcome.window, view.window);
   // every figure the page puts in a big number is in the landing's own text or figure list: nothing is computed twice
   const landing = `${story.figures.join(' ')} ${story.steps.map((s) => s.text).join(' ')} ${story.scope}`;

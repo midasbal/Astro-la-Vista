@@ -10,6 +10,7 @@ import { shorten } from '../../../landing/verify.ts';
 import { explorerUrl, txUrl } from '../../../lib/client.ts';
 import { priceText } from '../../../lib/format.ts';
 import { ReadLine } from '../../wallet/parts.tsx';
+import { boardText } from '../../../lib/board-text.ts';
 import { amountText, exactText, percentText } from '../../../lib/numbers.ts';
 import type { LastExit } from '../../../lib/last-exit.ts';
 
@@ -81,7 +82,7 @@ export function statsOf(status: PoolStatus): StatView[] {
       label: STAT_LABELS.alarm,
       value: alarm === undefined ? 'None' : alarm === 0 ? 'Quiet' : `Alarm ${alarm}`,
       state: alarm === undefined ? 'none' : alarm === 0 ? 'quiet' : 'alarm',
-      text: alarm === undefined ? (status.wallet.exists ? 'No rule, so no alarm is read' : '') : (status.alarmText ?? ''),
+      text: alarm === undefined ? (status.wallet.exists ? 'No rule, so no alarm is read' : '') : boardText(status.alarmText ?? ''),
     },
     {
       id: 'pool',
@@ -184,7 +185,7 @@ function RuleSection({ status }: { status: PoolStatus }) {
       <Facts
         rows={[
           { label: 'Exit rule', value: armed !== undefined ? `Armed at the ${armed.levelName} level` : unserved ? `Armed on run ${status.unservedRun}, which our bot does not watch` : 'Not armed' },
-          ...(level !== undefined ? [{ label: 'What the level means', value: level.text }] : []),
+          ...(level !== undefined ? [{ label: 'What the level means', value: boardText(level.text) }] : []),
           { label: 'Pool', value: `${STACK_LABELS[status.stack]}${status.run !== undefined ? `, run ${status.run}` : ''}` },
           ...(armed !== undefined
             ? [
@@ -225,7 +226,7 @@ function AlarmSection({ status }: { status: PoolStatus }) {
       <AlarmRows {...ALARM_WORDS.late} group={LATE} status={status} />
       <p className="ap-small ap-note">{status.armed !== undefined ? ALARM_WORDS.armedOne : ALARM_WORDS.notArmed}</p>
       <h3 className="ap-sub">The pool&apos;s backstop</h3>
-      <p>{backstopSentence(status.status?.threshold ?? status.backstop.threshold, status.status?.warning_line ?? status.backstop.warningLine).text}</p>
+      <p>{boardText(backstopSentence(status.status?.threshold ?? status.backstop.threshold, status.status?.warning_line ?? status.backstop.warningLine).text)}</p>
       <details className="ap-details">
         <summary>Details of the backstop</summary>
         <ul>

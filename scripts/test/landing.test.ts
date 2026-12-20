@@ -130,7 +130,8 @@ test('the second section: the numbers come from the record, and the heading says
   const framing = replayFraming(replay) ?? '';
   assert.ok(facts.lead !== undefined && framing.includes(`out ${facts.lead.ledgers} ledgers before`), framing);
   assert.ok(copy.line.startsWith(`About ${facts.seconds} seconds passed between the pool accepting a manipulated price and the attacker's borrow.`));
-  assert.ok(copy.line.includes(`The bot had both armed wallets out ${facts.lead?.ledgers} ledgers before the pool accepted that price.`));
+  assert.ok(copy.line.includes(`The bot had armed wallets A and B out ${facts.lead?.ledgers} ledgers before the pool accepted that price.`));
+  assert.ok(!/both armed wallets|all \d+ armed wallets/.test(copy.line), 'the three armed wallets of the record are never counted as both');
   assert.ok(framing.includes(`(about ${facts.seconds} seconds)`));
   // other windows
   const base = JSON.parse(JSON.stringify(replay)) as PublicReplay;
@@ -141,7 +142,7 @@ test('the second section: the numbers come from the record, and the heading says
   const twelve = revealCopy({ ledgers: 12, seconds: 60 });
   assert.equal(twelve.heading, 'The window was 12 ledgers.');
   assert.equal(twelve.line, `About 60 seconds passed between the pool accepting a manipulated price and the attacker's borrow. ${LEDGER_GLOSS}`, 'no lead, no second sentence, and the word ledger explained');
-  assert.equal(revealCopy({ ledgers: 1, seconds: 5, lead: { ledgers: 1, wallets: 1 } }).line.endsWith(`The bot had the armed wallet out 1 ledger before the pool accepted that price. ${LEDGER_GLOSS}`), true);
+  assert.equal(revealCopy({ ledgers: 1, seconds: 5, lead: { ledgers: 1, wallets: 1, names: ['W'] } }).line.endsWith(`The bot had armed wallet A out 1 ledger before the pool accepted that price. ${LEDGER_GLOSS}`), true);
   // no window in the record, or no bot exit: nothing is claimed
   assert.equal(windowFacts({ ...base, window: undefined }), undefined);
   const noBot = windowFacts({ ...base, exits: base.exits.map((e) => ({ ...e, by: 'owner' as const })) });

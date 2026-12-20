@@ -1,5 +1,5 @@
 import { isPublicReplay } from '@astro/chain/replay';
-import { replayFraming } from '@astro/chain/replay-check';
+import { framingText } from '../../landing/facts.ts';
 import { BackToTop } from '../../components/BackToTop.tsx';
 import { Opening } from '../../components/app/kit.tsx';
 import { LIVE_PAGE } from '../../landing/live-page.ts';
@@ -18,7 +18,7 @@ export const metadata = pageMeta({ title: 'Live', description: LIVE_PAGE.lead, p
 export default function LivePage() {
   const data: unknown = published;
   const replay = isPublicReplay(data) ? data : undefined;
-  const framing = replay !== undefined ? replayFraming(replay) : undefined;
+  const framing = replay !== undefined ? framingText(replay) : undefined;
   return (
     <>
       <main id="main" className="ap-page">

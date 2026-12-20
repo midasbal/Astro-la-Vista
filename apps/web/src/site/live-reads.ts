@@ -2,6 +2,7 @@
 // the test network's own node for the newest ledger (getLatestLedger, read only and documented, the next node on a failure) and our own /api/board. The store lives in the
 // page's memory only: nothing is kept, sent or written anywhere.
 import { RPC_TIMEOUT_MS, parseLatest } from '../landing/live.ts';
+import { boardDeep } from '../lib/board-text.ts';
 import { appConfig } from '../lib/config.ts';
 
 /** The newest ledger from the test network's public node; undefined if no node answered in time. */
@@ -30,7 +31,7 @@ export async function readBoard(): Promise<unknown> {
   const cut = setTimeout(() => abort.abort(), 15_000);
   try {
     const response = await fetch('/api/board', { cache: 'no-store', signal: abort.signal });
-    return response.ok ? ((await response.json()) as unknown) : 'failed';
+    return response.ok ? boardDeep((await response.json()) as unknown) : 'failed';
   } catch {
     return 'failed';
   } finally {

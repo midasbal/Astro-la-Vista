@@ -2,13 +2,12 @@
 // invented here: every word that states a fact about the run comes from the committed record through the one text builder (@astro/chain/replay-text), and every figure of the outcome
 // is the landing's own (landing/story.ts, landing/facts.ts), so the two pages agree number for number (scripts/test/replay-page.test.ts checks it).
 import type { PublicReplay, PublicStep } from '@astro/chain/replay';
-import { replayFraming } from '@astro/chain/replay-check';
 import { GROUPS, buildReplayView, clockText, stepFacts, txHref } from '@astro/chain/replay-text';
 import type { Piece, ReplayView } from '@astro/chain/replay-text';
 import type { StatView, Tone } from './app-types.ts';
 import { tidy } from '../lib/numbers.ts';
 import { plainDeep, plainNames, walletName } from '../lib/wallet-names.ts';
-import { windowFacts } from './facts.ts';
+import { framingText, windowFacts } from './facts.ts';
 import { amountText, lentSymbol, listOf } from './story.ts';
 import type { MarkedHeading } from './trust.ts';
 
@@ -127,7 +126,7 @@ export function buildOutcome(data: PublicReplay, view: ReplayView = replayView(d
       text: botExits === strangerExits ? 'The script waited and had to send none itself' : `${strangerExits - botExits} sent by the replay script`,
     },
   ];
-  return { verdict: `${who} out before the borrow. ${lostPart}`, stats, framing: replayFraming(data), window: view.window };
+  return { verdict: `${who} out before the borrow. ${lostPart}`, stats, framing: framingText(data), window: view.window };
 }
 
 /** The "who is who" line where the names first appear on the page: which wallets have the exit rule and which does not, from the record's own roles. */

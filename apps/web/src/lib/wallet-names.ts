@@ -47,6 +47,12 @@ export function plainNames(text: string): string {
   });
 }
 
+/** Several wallets of the record named together: ["W", "W2"] is "Armed wallets A and B", ["W"] is "Armed wallet A", a mix keeps each whole name. */
+export function walletList(keys: readonly string[]): string {
+  const run = keys.length <= 1 ? keys.join('') : `${keys.slice(0, -1).join(', ')} and ${keys[keys.length - 1] as string}`;
+  return plainNames(run);
+}
+
 /** True when a visible text still has one of the record's bare keys in it. */
 export const hasBareKey = (text: string): boolean => new RegExp(`\\b${KEY}\\b`).test(text);
 

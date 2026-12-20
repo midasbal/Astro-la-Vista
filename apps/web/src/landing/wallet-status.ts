@@ -3,6 +3,7 @@
 // Every sentence says what a state means and what the visitor can do about it; none shows an error code.
 import { ALARMS, ALARM_2_NOTE, ALARM_3_NOTE, ALARM_6_NOTE, unservedRunText } from '@astro/chain';
 import type { PoolStatus } from '@astro/wallet';
+import { boardText } from '../lib/board-text.ts';
 import type { Tone } from './app-types.ts';
 
 export type StackKey = 'stack1' | 'stack2';
@@ -153,7 +154,7 @@ export const ALARM_WORDS = {
 export function verdictLine(verdict: { code: number; text: string }): { tone: Tone; text: string } {
   return verdict.code === 0
     ? { tone: 'alarm', text: 'An alarm is on, so the policy would let an exit through now. That is not a promise that the whole transaction will succeed.' }
-    : { tone: 'quiet', text: `The policy would refuse an exit now: ${verdict.text} That is the rule working: only the owner can move the money while no alarm is on.` };
+    : { tone: 'quiet', text: `The policy would refuse an exit now: ${boardText(verdict.text)} That is the rule working: only the owner can move the money while no alarm is on.` };
 }
 
 /** The words of the page that are not an answer to anything: the lookup, the section titles and their leads, the links onward. */
