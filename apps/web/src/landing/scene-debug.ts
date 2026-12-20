@@ -1,5 +1,7 @@
 // The debug readout of the landing scene: what to show, as plain text. It is rendered only when the page is opened with ?scene=debug (see page.tsx),
 // and it stays in the code until the landing page is finished (notes/61 says how to remove it). Pure: dissolve.ts fills a Snapshot, this file words it.
+import { smallestStage } from './scene-logic.ts';
+import type { FitRow } from './scene-logic.ts';
 
 export interface LineReport {
   readonly text: string;
@@ -75,6 +77,9 @@ export interface Snapshot {
   /** the width the window limit is judged on, and whether the limit is lifted (the debug page lifts it, so that a phone can be tested) */
   readonly viewWidth: number;
   readonly limitLifted: boolean;
+  /** the height the visitor really has (the smaller of the window and the visual viewport), and what each pinned part needs of the stage */
+  readonly visibleHeight: number;
+  readonly fit: readonly FitRow[];
 }
 
 const num = (v: number | undefined, digits = 1): string => (v === undefined || !Number.isFinite(v) ? '-' : v.toFixed(digits));
@@ -85,6 +90,16 @@ const op = (v: string): string => {
   const n = Number(v);
   return Number.isFinite(n) ? n.toFixed(2) : v;
 };
+
+/** The fit of every pinned part, in words: the visible height, what each part needs of the stage, and the smallest stage at which all of them fit. */
+export function fitLines(s: Pick<Snapshot, 'visibleHeight' | 'fit' | 'stageHeight'>): string[] {
+  const need = smallestStage(s.fit);
+  return [
+    `visible height ${num(s.visibleHeight, 0)} (the stage is the small viewport, ${num(s.stageHeight, 0)})`,
+    ...s.fit.map((r) => `fit ${r.scene}: needs ${r.need} of ${r.have} ${r.ok ? 'ok' : 'DOES NOT FIT'}`),
+    need === undefined ? 'fit: nothing measured yet (a part failed before the next one was measured)' : `the scenes fit a stage of ${need} or more`,
+  ];
+}
 
 /** One trace row as a line: direction, progress, drawn value, the computed opacities of canvas, first heading and second heading, the two heights. */
 export function traceLine(r: TraceRow): string {
@@ -110,6 +125,7 @@ export function formatDebug(s: Snapshot): string {
     `stage ${size(s.stageWidth, s.stageHeight)} top ${num(s.stageTop)}; scene ${size(s.sceneWidth, s.sceneHeight)}; pinned distance ${num(s.sceneHeight - s.stageHeight, 0)}`,
     `scene on screen ${yes(s.visible)}; squares ${s.squares}; frames ${s.frames}; last frame ${num(s.lastFrameMs, 2)} ms; scroll events ${s.scrollEvents}; ticks ${s.ticks}`,
     `hero ends ${num(s.heroBottom, 0)}, second section ${num(s.revealBottom, 0)}, stage ${num(s.stageHeight, 0)}`,
+    ...fitLines(s),
     `display face ${s.face === '' ? '-' : s.face} loaded ${yes(s.faceLoaded)}`,
   );
   if (s.lines.length === 0) rows.push('font check: not run yet');

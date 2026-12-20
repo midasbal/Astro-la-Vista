@@ -10,7 +10,7 @@ import type { Cell } from '../../apps/web/src/landing/dissolve-math.ts';
 import { LEDGER_GLOSS, countWord, revealCopy, windowFacts } from '../../apps/web/src/landing/facts.ts';
 import { GLYPHS, GLYPH_UPM } from '../../apps/web/src/landing/glyph-data.ts';
 import { formatDebug, traceLine } from '../../apps/web/src/landing/scene-debug.ts';
-import { advanceOf, directionOf, fitReason, needsFrame, pitchReport, placeAfterSwitch, stickyState } from '../../apps/web/src/landing/scene-logic.ts';
+import { advanceOf, directionOf, fitReason, fitRows, needsFrame, pitchReport, placeAfterSwitch, stickyState } from '../../apps/web/src/landing/scene-logic.ts';
 
 const record: unknown = JSON.parse(readFileSync(new URL('../../apps/web/src/replay/published.json', import.meta.url), 'utf8'));
 if (!isPublicReplay(record)) throw new Error('the committed replay record is not a public replay');
@@ -225,13 +225,15 @@ test('the debug readout says every fact it was asked to: the verdict and the fra
     state: 'off' as const, reason: 'line "the borrow.": letters are 14.7 percent off', attempts: 2, builds: 1, lastBuildMs: 41.6, motionReduce: false, innerWidth: 390, innerHeight: 750, minWidth: 320, minHeight: 520,
     visualWidth: 390, visualHeight: 659, visualScale: 1, dpr: 2.75, ratio: 2, canvasWidth: 780, canvasHeight: 1500, stageWidth: 390, stageHeight: 750, stageTop: 0, sceneWidth: 390, sceneHeight: 2550, scrollY: 812.4,
     p: 0.372, drawn: 0.368, phase: 'moving', visible: true, sticky: 'holds', squares: 681, frames: 51, lastFrameMs: 0.31, scrollEvents: 120, ticks: 80, face: 'anybody', faceLoaded: true, heroBottom: 560, revealBottom: 640,
-    layout: 'on', lines, errors: 0, lastError: '', direction: 'down' as const, trace, resizes: 3, rebuilds: 1, events: ['120 ms: window resize: window 390 by 700, visual 390 by 700'], viewWidth: 390, limitLifted: true,
+    layout: 'on', lines, errors: 0, lastError: '', direction: 'down' as const, trace, resizes: 3, rebuilds: 1, events: ['120 ms: window resize: window 390 by 700, visual 390 by 700'], viewWidth: 390, limitLifted: true, visibleHeight: 659, fit: fitRows(750, 560, 700),
   };
   const text = formatDebug(base);
   for (const need of ['EFFECT: OFF (line "the borrow."', 'now: DOWN p 0.372 drawn 0.368', 'sticky holds', 'last 12 frames', 'DN p0.215 d0.215 cv1.00 h1 0.00 h2 0.00 ih1355 vv774', 'UP p0.200 d0.205 cv0.50 h1 0.25 h2 0.00', 'resizes 3, rebuilds 1', 'window resize: window 390 by 700', 'limit 320 by 520 (lifted on this page), judged on width 390', 'visual viewport 390 by 659', 'device 2.75 used 2.00', 'stage 390 by 750', 'scene 390 by 2550', 'pinned distance 1800', 'squares 681; frames 51', 'font "Out before"', 'FAILS: letters are 14.7 percent', 'reduced motion no']) {
     assert.ok(text.includes(need), `missing: ${need}`);
   }
   assert.ok(text.indexOf('last 12 frames') < text.indexOf('pixel ratio'), 'the trace comes before the facts');
+  for (const need of ['visible height 659', 'fit hero: needs 560 of 750 ok', 'fit recorded rescue: needs 724 of 750 ok', 'the scenes fit a stage of 724 or more']) assert.ok(text.includes(need), `missing: ${need}`);
+  assert.match(formatDebug({ ...base, fit: fitRows(640, 541, 640) }), /fit recorded rescue: needs 664 of 640 DOES NOT FIT/);
   assert.ok(text.split('\n').slice(0, 20).join('\n').includes('UP p0.200'), 'the verdict and the trace are in the first lines');
   assert.match(formatDebug({ ...base, state: 'on', reason: 'running' }), /^EFFECT: ON\n/);
   assert.match(formatDebug({ ...base, state: 'waiting', reason: 'the pinned layout is being measured' }), /EFFECT: WAITING \(the pinned layout/);

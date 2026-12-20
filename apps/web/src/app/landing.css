@@ -96,6 +96,40 @@
   color: var(--muted);
 }
 
+/*
+ * A phone with its browser bars is short: the visible height of an upright phone is about 640 to 780 px (notes/80), and the pinned stage is that tall. The hero must end inside
+ * it, so on a narrow and short screen the same words are set a little tighter: the label on one line, closer lines, smaller gaps. Nothing is dropped.
+ */
+@media (max-width: 40rem) and (max-height: 50rem) {
+  .hero {
+    padding-top: calc(var(--hdr-h) + clamp(0.5rem, 2.5svh, 1.25rem));
+  }
+  .hero-label {
+    font-size: 0.625rem;
+    letter-spacing: 0.05em;
+  }
+  .hero h1 {
+    margin: 0.5rem 0 clamp(0.75rem, 2.5svh, 1.25rem);
+  }
+  .hero-sentence {
+    margin-bottom: var(--space-4);
+    line-height: 1.4;
+  }
+  .hero-plain {
+    margin: calc(-1 * var(--space-2)) 0 var(--space-4);
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+  .hero-actions {
+    gap: var(--space-3) var(--space-5);
+    margin-bottom: var(--space-4);
+  }
+  .hero-note {
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+}
+
 /* the second section */
 .reveal {
   padding-top: var(--section-gap); /* in the plain layout; the pinned one sets its own */
@@ -176,6 +210,28 @@
 }
 .scene[data-dissolve='on']:not([data-phase='hero']) [data-fade='rest'],
 .scene[data-dissolve='on']:not([data-phase='reveal']) .reveal-late {
+  pointer-events: none;
+}
+/*
+ * Taps (notes/80). In the pinned layout the second section is a box over the whole stage, painted after the hero, and the story's list of steps lies over the place where the
+ * hero's buttons are. A mouse or a Chromium touch finds the button anyway (Chrome on Android snaps a tap to a link close to it), but WebKit on iOS hits the topmost box: the
+ * tap landed on the list and nothing happened. So no layer of the pinned stage takes a hit by itself: the hero's own text and buttons (while the hero shows), the step that is
+ * showing and the end of the story (when it shows) are the only parts that do, and the hero's buttons stand above every layer.
+ */
+.scene[data-dissolve='on'] .hero,
+.scene[data-dissolve='on'] .reveal,
+.scene[data-dissolve='on'] .reveal-inner,
+.scene[data-dissolve='on'] .story-steps,
+.scene[data-dissolve='on'] .story-visual,
+.scene[data-dissolve='on'] .story-progress {
+  pointer-events: none;
+}
+.scene[data-dissolve='on'] .hero-rest {
+  position: relative;
+  z-index: 2;
+  pointer-events: auto;
+}
+.scene[data-dissolve='on']:not([data-phase='hero']) .hero-rest {
   pointer-events: none;
 }
 
@@ -386,7 +442,7 @@
     'label'
     'text'
     'foot';
-  grid-template-rows: auto var(--visual-h, clamp(13rem, 37svh, 21rem)) auto var(--text-h) auto;
+  grid-template-rows: auto var(--visual-h, clamp(11rem, 25svh, 21rem)) auto var(--text-h) auto; /* a floor the script grows to the room the stage has left (landing/story-scene.ts) */
   row-gap: var(--space-3);
 }
 .scene[data-dissolve='on'] .reveal-inner > .reveal-line {

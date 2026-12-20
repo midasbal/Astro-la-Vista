@@ -4,6 +4,7 @@
 // frame wrote the same). Styles are set only through the CSSOM; the picture is a canvas, so it holds no style at all.
 import { layoutScene, sceneAt, fontFor } from './replay-math.ts';
 import type { Primitive, Role, Timeline } from './replay-math.ts';
+import { STORY_ROOM } from './scene-logic.ts';
 
 export interface StoryDriver {
   /** Measures the pinned layout and sizes the canvas. Returns why the story cannot be shown on this screen, or undefined. */
@@ -14,6 +15,8 @@ export interface StoryDriver {
   clear(): void;
   /** A few lines for the debug readout. */
   debug(): { tab: string; body: string };
+  /** The height the composition had at the last measure (without its room), or undefined before one. */
+  height(): number | undefined;
 }
 
 /** How much of the last part's half-slot of rest is cut: the last composition is held for 0.15 of a part, not half of one. */
@@ -50,6 +53,7 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
   let lastSlot = 0;
   let lastView: readonly [number, number] = timeline.views[0] as readonly [number, number];
   let drawn = 0;
+  let measured: number | undefined;
 
   const rgb = (c: [number, number, number], alpha: number): string => `rgba(${c[0]},${c[1]},${c[2]},${alpha.toFixed(3)})`;
 
@@ -75,7 +79,8 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
     // what the stage holds below the composition: the next section is drawn up into it (the stylesheet reads --scene-tail), so the scene hands over at once
     const stageBox = scene.querySelector('.scene-stage')?.getBoundingClientRect();
     if (stageBox !== undefined) scene.style.setProperty('--scene-tail', `${Math.max(0, Math.floor(stageBox.bottom - after.bottom))}px`);
-    if (after.height > stageHeight - 24) return `the story is ${Math.round(after.height)} tall and the stage ${Math.round(stageHeight)}: its end would be cut off`;
+    measured = after.height;
+    if (after.height > stageHeight - STORY_ROOM) return `the story is ${Math.round(after.height)} tall and the stage ${Math.round(stageHeight)}: its end would be cut off`;
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     if (!(w >= 240 && h >= 170)) return `the timeline would be ${Math.round(w)} by ${Math.round(h)}, smaller than 240 by 170`;
@@ -207,5 +212,5 @@ export function createStoryDriver(scene: HTMLElement, timeline: Timeline, slots:
     };
   }
 
-  return { build, paint, clear, debug };
+  return { build, paint, clear, debug, height: () => measured };
 }

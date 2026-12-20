@@ -7,7 +7,7 @@
 import { GLYPHS, GLYPH_UPM } from './glyph-data.ts';
 import { COLOUR_STEPS, clamp01, fillFrame, makePlan, newFrame, sampleCells, scrollAt, visibilityAt } from './dissolve-math.ts';
 import type { Cell, Frame, Plan } from './dissolve-math.ts';
-import { advanceOf, directionOf, fitReason, needsFrame, pitchReport, placeAfterSwitch, stickyState } from './scene-logic.ts';
+import { advanceOf, directionOf, fitReason, fitRows, needsFrame, pitchReport, placeAfterSwitch, smallestStage, stickyState } from './scene-logic.ts';
 import { formatDebug } from './scene-debug.ts';
 import { createStoryDriver } from './story-scene.ts';
 import type { Timeline } from './replay-math.ts';
@@ -272,6 +272,8 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
       events,
       viewWidth: viewWidth(),
       limitLifted: debugRoot !== null,
+      visibleHeight: Math.min(window.innerHeight, vv?.height ?? Infinity),
+      fit: fitRows(rect.height, heroBottom, story?.height()),
     };
   };
   const readoutOpen = (): boolean => debugBody !== null && !debugBody.hidden;
@@ -280,7 +282,8 @@ export function startDissolve(scene: HTMLElement, options: DissolveOptions = {})
     // the tab always says the verdict and the position; the body, when open, says everything
     const s = snapshot();
     const notes = story === undefined ? [] : [story.debug()];
-    if (debugTab !== null) debugTab.textContent = `debug: ${s.state === 'on' ? 'ON' : s.state === 'off' ? 'OFF' : 'WAITING'} ${s.direction.toUpperCase()} p${s.p.toFixed(2)} d${s.drawn.toFixed(2)}${s.sticky === 'NOT HOLDING' ? ' NOT STICKY' : ''}${notes.map((n) => ` | ${n.tab}`).join('')} (tap)`;
+    const need = smallestStage(s.fit);
+    if (debugTab !== null) debugTab.textContent = `debug: ${s.state === 'on' ? 'ON' : s.state === 'off' ? 'OFF' : 'WAITING'} ${s.direction.toUpperCase()} p${s.p.toFixed(2)} d${s.drawn.toFixed(2)}${s.sticky === 'NOT HOLDING' ? ' NOT STICKY' : ''}${notes.map((n) => ` | ${n.tab}`).join('')} | vis ${Math.round(s.visibleHeight)}${need === undefined ? '' : ` need ${need}`} (tap)`;
     if (readoutOpen()) debugBody.textContent = [formatDebug(s), ...notes.map((n) => n.body)].join('\n\n');
   };
 
