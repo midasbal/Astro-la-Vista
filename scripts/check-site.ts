@@ -205,7 +205,7 @@ export function storyProblems(body: string, story: Story | undefined): string[] 
 
 function verifyOfRecord(): Verify | undefined {
   const replay = publishedReplay();
-  const config = JSON.parse(readFileSync(new URL('../apps/web/src/generated/app-config.json', import.meta.url), 'utf8')) as { stacks: { id: string; runs?: { run: number; pool: string }[] }[] };
+  const config = JSON.parse(readFileSync(new URL('../apps/web/src/generated/app-config.json', import.meta.url), 'utf8')) as { stacks: { id: string; runs?: { run: number; pool: string; served?: boolean }[] }[] };
   return replay === undefined ? undefined : buildVerify(replay, config.stacks);
 }
 

@@ -10,9 +10,9 @@ export const VERIFY_WORDS = {
   label: 'Verify',
   heading: 'Check it yourself.',
   intro: 'Three checks of the recorded rescue. None of them needs us.',
-  explorer: { title: 'Read the exit on an explorer', line: 'The bot\'s exit for wallet {W} as the public ledger holds it: the call, the amount and who paid.', link: 'Open on stellar.expert' },
-  verify: { title: 'Check the whole record', line: 'Your browser reads each exit from Horizon, the network\'s public history, and ticks what it can see: success, ledger and sender.', link: 'Run the check', href: '/replay#verify' },
-  status: { title: 'See what the wallet holds now', line: 'Reads wallet {W} from the chain just now: its exit rule, its alarm and what it holds in the pool. After the rescue, little.', link: 'Open the status page' },
+  explorer: { title: 'Read the exit', line: 'The bot\'s exit for wallet {W} on a public explorer: the call, the amount and who paid.', link: 'Open on stellar.expert' },
+  verify: { title: 'Check the record', line: 'Your browser reads each exit from Horizon, the network\'s public history, and ticks success, ledger and sender.', link: 'Run the check', href: '/replay#verify' },
+  status: { title: 'See the wallet now', line: 'Reads wallet {W} from the chain just now: its exit rule, its alarm and what it holds in the pool.', left: 'Reads wallet {W} from the chain just now. Nothing is left in the pool: the money is back in the wallet.', link: 'Open the status page' },
   note: 'The test network is sometimes reset, and an explorer then loses its history. The record on /replay stays.',
 } as const;
 
@@ -37,14 +37,15 @@ export interface Verify {
 export const shorten = (value: string, head = 8, tail = 6): string => (value.length <= head + tail + 1 ? value : `${value.slice(0, head)}\u2026${value.slice(-tail)}`);
 
 /** The stack whose recorded run is this replay (its run number and its pool), or undefined. */
-export function stackOfRun(replay: PublicReplay, stacks: readonly { id: string; runs?: readonly { run: number; pool: string }[] }[]): string | undefined {
-  return stacks.find((s) => (s.runs ?? []).some((r) => r.run === replay.run && r.pool === replay.pool))?.id;
+export function stackOfRun(replay: PublicReplay, stacks: readonly { id: string; runs?: readonly { run: number; pool: string; served?: boolean }[] }[]): string | undefined {
+  // only a served run: the status page looks for a wallet's exit rule on the stack's served runs (the default run first), so a wallet of a run that is not served reads as "not armed"
+  return stacks.find((s) => (s.runs ?? []).some((r) => r.run === replay.run && r.pool === replay.pool && r.served === true))?.id;
 }
 
 const CONTRACT = /^C[A-Z2-7]{55}$/;
 const TX = /^[0-9a-f]{64}$/;
 
-export function buildVerify(replay: PublicReplay, stacks: readonly { id: string; runs?: readonly { run: number; pool: string }[] }[]): Verify | undefined {
+export function buildVerify(replay: PublicReplay, stacks: readonly { id: string; runs?: readonly { run: number; pool: string; served?: boolean }[] }[]): Verify | undefined {
   // the wallet: the first armed wallet the bot exited in the recorded rescue (the one the trust card shows too)
   const exit = replay.exits.find((e) => e.by === 'bot' && e.alarm !== undefined && e.alarm >= 2 && e.tx !== undefined && TX.test(e.tx) && replay.steps.some((s) => s.id === `arm-${e.wallet.toLowerCase()}`));
   if (exit === undefined || exit.tx === undefined) return undefined;
@@ -52,6 +53,8 @@ export function buildVerify(replay: PublicReplay, stacks: readonly { id: string;
   const stack = stackOfRun(replay, stacks);
   if (wallet === undefined || wallet.address === undefined || !CONTRACT.test(wallet.address) || stack === undefined) return undefined;
   const name = wallet.wallet.toUpperCase();
+  // said only when the record says it: the wallet put its supply out of the pool and holds what came back (the pool is untouched by the site, so it stays true)
+  const nothingLeft = /^\d+$/.test(wallet.stillInPool) && BigInt(wallet.stillInPool) === 0n && /^\d+$/.test(wallet.returned) && BigInt(wallet.returned) > 0n;
   const w = VERIFY_WORDS;
   const fill = (s: string): string => s.replace('{W}', name);
   return {
@@ -61,7 +64,7 @@ export function buildVerify(replay: PublicReplay, stacks: readonly { id: string;
     checks: [
       { id: 'explorer', title: w.explorer.title, line: fill(w.explorer.line), link: { text: w.explorer.link, href: explorerTxUrl(exit.tx), external: true }, code: { full: exit.tx, short: shorten(exit.tx), label: `Transaction ${exit.tx}` } },
       { id: 'verify', title: w.verify.title, line: w.verify.line, link: { text: w.verify.link, href: w.verify.href, external: false } },
-      { id: 'status', title: w.status.title, line: fill(w.status.line), link: { text: w.status.link, href: `/s/${wallet.address}?stack=${stack}`, external: false }, code: { full: wallet.address, short: shorten(wallet.address), label: `Wallet ${wallet.address}` } },
+      { id: 'status', title: w.status.title, line: fill(nothingLeft ? w.status.left : w.status.line), link: { text: w.status.link, href: `/s/${wallet.address}?stack=${stack}`, external: false }, code: { full: wallet.address, short: shorten(wallet.address), label: `Wallet ${wallet.address}` } },
     ],
     note: w.note,
   };

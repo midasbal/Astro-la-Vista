@@ -17,17 +17,18 @@ if (story === undefined) throw new Error('no story');
 const css = read('../../apps/web/src/app/landing.css');
 
 test('the plain line says what it is and what it guards against, as a hope with its limit: may, can, never a promise', () => {
-  assert.match(HERO.plain, /smoke alarm/);
+  assert.equal(HERO.plain, 'A smoke alarm for your savings: if an attack shows in time, your money can leave first. It can also come too late.');
+  assert.equal(HERO.sentence, 'Your savings sit in a Blend lending pool, a pot others borrow from. If an exit alarm trips, anyone may send the one allowed move: your money back to your wallet.');
   assert.match(HERO.plain, /attack/);
   assert.match(HERO.plain, /\bcan\b/);
-  assert.match(HERO.plain, /\bmay\b/);
+  assert.match(HERO.plain, /\bcan also come too late\b/);
   const all = [HERO.sentence, HERO.plain, HERO.note, FOOTER.sentence, ...HOW.steps.map((s) => s.text)].join(' ');
   assert.ok(!/\b(will|always|guarantee[ds]?|never fails|safe)\b/i.test(all.replace(/\bwill\b(?= be)/g, '')), 'no promise in the hero, the footer or the steps');
   assert.ok(!/[\u2013\u2014]/.test(all));
 });
 
 test('the hero\'s claim about the bot is about the recording, and the same care is taken in How step 4', () => {
-  assert.match(HERO.note, /^In the recorded rescue, our bot was out within seconds\./);
+  assert.match(HERO.note, /^In the recorded rescue, our bot was out within seconds\. A staged replay, with play money\.$/);
   assert.ok(!/Our bot sends it within seconds/.test(JSON.stringify(HERO)));
   const step4 = HOW.steps.find((s) => s.id === 'exit')?.text ?? '';
   assert.match(step4, /^In our practice runs the bot has sent the exit within a few ledgers of the alarm, and anyone can send it\./);
@@ -36,7 +37,7 @@ test('the hero\'s claim about the bot is about the recording, and the same care 
 
 test('each term is explained where it first appears in the text of the page: the pool and the alarm in the hero, the rule, the collateral, the thin market and the early alarm in the rescue, the ledger under its heading, the passkey, the stacks and the oracle further down', () => {
   assert.match(HERO.sentence, /Blend lending pool, a pot others borrow from/);
-  assert.match(HERO.plain, /smoke alarm for the pool/);
+  assert.match(HERO.plain, /smoke alarm for your savings/);
   const steps = story.steps.map((s) => s.text).join(' ');
   assert.match(steps, /armed the exit rule, which lets anyone move their supply back to their wallet while an alarm is on/);
   assert.match(steps, /PUSDC \(play dollars\)/);
