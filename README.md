@@ -275,7 +275,7 @@ Fees are paid in free test XLM by a temporary fee account the browser keeps; it 
 | Deploy a wallet, fund a wallet | 0.074 XLM each | 0.20 XLM | real transactions |
 | Withdraw, disarm | 0.072 XLM each | 0.20 XLM | simulated |
 | Observation of the dearest reserve | 0.0115 XLM | 0.20 XLM | simulated |
-| A wallet's later exits | about 0.0024 XLM | 0.20 XLM | from the fitted model |
+| A wallet's later exits | about 0.013 XLM | 0.20 XLM | from the fitted model |
 
 Measured on the test network on 17 December 2026, at about 5,741 to 5,810 stroops per kilobyte of rent. The ceilings are `FEE_CEILING` in [`packages/chain/src/chain.ts`](packages/chain/src/chain.ts#L39), and [`costs.test.ts`](packages/chain/test/costs.test.ts) fails if a measured fee comes within 20 percent of its ceiling.
 

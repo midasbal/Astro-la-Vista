@@ -12,6 +12,6 @@ export const NETWORK = {
   },
   /** what opens when the locked item is pressed */
   why: 'Mainnet is locked. Before real money: an outside security review (none has been done yet), a way to deposit into a wallet like this, and a settled fee model.',
-  link: { text: 'What the questions page says about mainnet', href: '/#faq-mainnet' },
+  link: { text: "What comes before mainnet", href: '/docs/whats-next' },
   close: 'Close',
 } as const;

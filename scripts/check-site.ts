@@ -19,6 +19,8 @@ import { STAT_LABELS, STAT_WAIT, STATUS_PAGE } from '../apps/web/src/landing/wal
 import { canonicalUrl } from '@astro/chain/host';
 import { RENAMED } from '../apps/web/src/site/renamed.ts';
 import { NETWORK } from '../apps/web/src/site/network.ts';
+import { buildDocs, searchIndex } from '../apps/web/src/docs/registry.ts';
+import type { DocsPage } from '../apps/web/src/docs/types.ts';
 import { tidy } from '../apps/web/src/lib/numbers.ts';
 import { REPLAY_PAGE, buildCast, buildOutcome, buildTimeline, replayView } from '../apps/web/src/landing/replay-page.ts';
 import { VERIFY_TEXT } from '@astro/chain/replay-check';
@@ -106,7 +108,7 @@ export const REDIRECTS: ReadonlyArray<{ from: string; to: string }> = [
  * Requests, and what each must show: the three pages (the gate twice, to see a fresh nonce), a page that does not exist, and a prefetch
  * request, which once slipped past the proxy. Every one must carry the full set of headers.
  */
-const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; assets?: true; landing?: true; live?: true; page?: 'lookup' | 'status' | 'invalid' | 'replay' }> = [
+const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<string, string>; json?: true; assets?: true; landing?: true; live?: true; page?: 'lookup' | 'status' | 'invalid' | 'replay'; docs?: string }> = [
   // the home page also has its icons and fonts fetched (see assetProblems) and its hero read (see landingProblems)
   { path: '/', status: 200, assets: true, landing: true },
   { path: '/passkey-check', status: 200 },
@@ -128,6 +130,11 @@ const REQUESTS: ReadonlyArray<{ path: string; status: number; headers?: Record<s
   { path: '/check/not-an-address', status: 200, page: 'invalid' },
   // the board's read: a plain GET that answers 200 with JSON (it reads the chain on our side; a failed reading is said inside the answer, not by a status)
   { path: '/api/board', status: 200, json: true },
+  // the docs: every page of the sidebar, its own address (the introduction is /docs), and the static search index
+  ...docsPaths().map((path) => ({ path, status: 200, docs: path })),
+  { path: '/docs/search-index.json', status: 200 },
+  { path: '/docs/introduction', status: 404 },
+  { path: '/docs/no-such-page', status: 404 },
   { path: '/no-such-page', status: 404 },
 ];
 
@@ -522,9 +529,101 @@ export function topProblems(body: string): string[] {
   return problems;
 }
 
+/** The docs of the committed record (built the way the site builds them), or undefined when the record is missing. */
+function docsOfRecord(): DocsPage[] | undefined {
+  const replay = publishedReplay();
+  return replay === undefined ? undefined : buildDocs(replay).pages;
+}
+
+/** The address of every docs page, in the sidebar's order. */
+export function docsPaths(): string[] {
+  const pages = docsOfRecord();
+  return pages === undefined ? ['/docs'] : pages.map((p) => p.path);
+}
+
+const plain = (html: string): string =>
+  html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/**
+ * One docs page as the server sends it: one h1 with the page's heading, the headings in order (h1, then h2 for each section, then the "Keep reading" cards, never a skipped level), every
+ * section with its id, the sidebar naming every page with this one marked as current (and the Developer Docs only named, not linked), the rail linking to every section, the previous
+ * and next links, one main region, the search dialog served closed, and no script and no style attribute in the docs' own markup.
+ */
+export function docsPageProblems(body: string, page: DocsPage, pages: readonly DocsPage[]): string[] {
+  const problems: string[] = [];
+  const main = /<main\b[^>]*id="main"[^>]*>[\s\S]*?<\/main>/.exec(body)?.[0] ?? '';
+  if (main === '') return ['the page has no main region'];
+  const heads = [...main.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/g)].map((m) => ({ level: Number(m[1]), text: plain(m[2] ?? '').replace(/ #$/, '').replace(/ ([.,;:!?])/g, '$1') }));
+  const h1s = heads.filter((h) => h.level === 1);
+  if (h1s.length !== 1) problems.push(`the page has ${h1s.length} h1 headings, expected one`);
+  else if (h1s[0]?.text !== page.heading.text) problems.push(`the h1 is "${h1s[0]?.text}", expected "${page.heading.text}"`);
+  heads.forEach((h, i) => {
+    if (i > 0 && h.level > (heads[i - 1]?.level ?? 1) + 1) problems.push(`the heading "${h.text}" skips a level`);
+  });
+  const h2s = heads.filter((h) => h.level === 2).map((h) => h.text);
+  const expected = page.sections.map((s) => s.title);
+  if (page.related.length > 0) expected.push('Keep reading');
+  if (JSON.stringify(h2s) !== JSON.stringify(expected)) problems.push(`the section headings are ${JSON.stringify(h2s)}, expected ${JSON.stringify(expected)}`);
+  for (const section of page.sections) if (!new RegExp(`<section class="dc-section" id="${section.id}"`).test(main)) problems.push(`the section ${section.id} is missing or has no id`);
+  const side = /<aside class="docs-side"[\s\S]*?<\/aside>/.exec(body)?.[0] ?? '';
+  if (side === '') problems.push('the page has no docs sidebar');
+  for (const p of pages) {
+    const link = new RegExp(`<a href="${p.path}"([^>]*)>${p.nav.replace(/'/g, '(?:\'|&#x27;|&#39;)')}</a>`).exec(side);
+    if (link === null) problems.push(`the sidebar has no link to ${p.path}`);
+    else if (p.slug === page.slug !== /aria-current="page"/.test(link[1] ?? '')) problems.push(`the sidebar marks ${p.path} wrongly as ${p.slug === page.slug ? 'not ' : ''}the current page`);
+  }
+  if (!/Developer Docs/.test(side) || /<a [^>]*>Architecture<\/a>/.test(side)) problems.push('the Developer Docs group should be named in the sidebar and not linked');
+  if (!/<nav aria-label="Docs">/.test(side)) problems.push('the sidebar has no navigation landmark named Docs');
+  const rail = /<nav class="docs-toc"[\s\S]*?<\/nav>/.exec(body)?.[0] ?? '';
+  for (const section of page.sections) if (!rail.includes(`href="#${section.id}"`)) problems.push(`the rail has no link to ${section.id}`);
+  if (!/aria-label="On this page"/.test(rail)) problems.push('the rail is not named "On this page"');
+  const pager = /<nav class="dc-pager"[\s\S]*?<\/nav>/.exec(main)?.[0] ?? '';
+  const at = pages.findIndex((p) => p.slug === page.slug);
+  const prev = pages[at - 1];
+  const next = pages[at + 1];
+  if ((prev !== undefined) !== pager.includes('rel="prev"') || (prev !== undefined && !pager.includes(`href="${prev.path}"`))) problems.push('the previous link is missing or wrong');
+  if ((next !== undefined) !== pager.includes('rel="next"') || (next !== undefined && !pager.includes(`href="${next.path}"`))) problems.push('the next link is missing or wrong');
+  if (!/<div class="docs-search" id="docs-search" data-docs-search="" hidden/.test(body)) problems.push('the search dialog is not served closed');
+  if (!/role="dialog" aria-modal="true" aria-label="Search the docs"/.test(body)) problems.push('the search dialog is not a labelled modal dialog');
+  if (!plain(main).includes(page.lead)) problems.push('the lead is missing');
+  const docsMarkup = /<div class="docs"[\s\S]*<\/div>\s*(?=<(?:button|script|div class="seam"))/.exec(body)?.[0] ?? main;
+  if (/<script\b/.test(docsMarkup)) problems.push('the docs markup holds a script tag');
+  if (/\sstyle=/.test(docsMarkup)) problems.push('the docs markup has a style attribute');
+  if (/[\u2013\u2014]/.test(plain(docsMarkup))) problems.push('the docs have a dash');
+  const text = plain(main);
+  if (/(?<![\w.'/-])(W[23]?|U)(?![\w'.-])/.test(text.replace(/\bW[23]?\b(?= is Armed)/g, ''))) problems.push('a bare wallet key is shown');
+  return problems;
+}
+
+/** The static search index: JSON, one entry for every page and every section, with the same addresses the pages have. */
+export function searchIndexProblems(body: string, pages: readonly DocsPage[], contentType: string | null = 'application/json'): string[] {
+  const kind: string[] = contentType !== null && /^application\/json/i.test(contentType) ? [] : [`the search index has content type ${contentType ?? 'none'}, expected application/json`];
+  let data: unknown;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    return ['the search index is not JSON'];
+  }
+  if (!Array.isArray(data)) return ['the search index is not a list'];
+  const have = new Set((data as { path?: unknown }[]).map((e) => e.path));
+  const problems: string[] = [...kind];
+  for (const entry of searchIndex(pages)) if (!have.has(entry.path)) problems.push(`the search index has no entry for ${entry.path}`);
+  for (const e of data as { path?: unknown; heading?: unknown; text?: unknown; page?: unknown }[]) if (typeof e.path !== 'string' || typeof e.heading !== 'string' || typeof e.text !== 'string' || typeof e.page !== 'string') problems.push('an entry of the search index is not {path, page, heading, text}');
+  return problems;
+}
+
 /** The landing's sections that the footer links to by anchor (the live strip has its own page now: the footer goes to /live). */
 export const CHROME_ANCHORS = ['how', 'trust', 'faq'] as const;
-const CHROME_ROUTES = ['/', '/wallet', '/check', '/rescue', '/live', '/passkey-check'];
+const CHROME_ROUTES = ['/', '/wallet', '/check', '/rescue', '/live', '/passkey-check', ...docsPaths()];
 
 /** Every anchor the footer links to must be the id of a section of the served landing page. */
 export function anchorProblems(body: string): string[] {
@@ -595,6 +694,10 @@ export function chromeProblems(body: string): string[] {
   if (sheet !== undefined && !/role="dialog" aria-modal="true" aria-label="Menu"[^>]*hidden/.test(sheet)) problems.push('the menu sheet is not a hidden modal dialog');
   if ((header.match(/aria-current="page"/g) ?? []).length > 2) problems.push('more than one link is marked as the current page');
   for (const link of HEADER_LINKS) if (!header.includes(`href="${link.href}"`)) problems.push(`the header lacks its link to ${link.href}`);
+  // the one link the header and the menu hold is the network indicator's explanation of the locked mainnet, which goes to the page on what comes next
+  const withoutNetwork = (html: string): string => html.split(`href="${NETWORK.link.href}"`).join('');
+  if (/href="\/docs["/#]/.test(withoutNetwork(header)) || /href="\/docs["/#]/.test(withoutNetwork(sheet ?? ''))) problems.push('the header or the phone menu links to the docs (the footer is the only place)');
+  if (!/href="\/docs"/.test(footer)) problems.push('the footer has no link to the docs');
   if (!header.includes(`href="${HEADER_CTA.href}"`) || !text(header).includes(HEADER_CTA.label)) problems.push('the header lacks its main button');
   if (!/<span class="visually-hidden">Astro la Vista<\/span>/.test(header)) problems.push('the wordmark is not given a name for assistive technology');
   if (!/<svg[^>]*aria-hidden="true"/.test(header)) problems.push('the header drawing is not hidden from assistive technology');
@@ -1055,6 +1158,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
     const body = await response.text();
     if (response.status !== request.status) problems.push(`status ${response.status}, expected ${request.status}`);
     if (request.json === true) problems.push(...jsonProblems(response.headers.get('content-type'), body));
+    if (request.path === '/docs/search-index.json' && response.status === 200) problems.push(...searchIndexProblems(body, docsOfRecord() ?? [], response.headers.get('content-type')));
     const nonce = nonceOf(response.headers.get('content-security-policy') ?? '');
     if (nonce !== undefined) {
       if (nonces.has(nonce)) problems.push('the nonce was used before: it must be fresh for every request');
@@ -1067,7 +1171,7 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
         const title = /<title>([^<]*)<\/title>/.exec(body)?.[1] ?? '';
         const kind = request.path.startsWith('/check/') ? '/check/' : (request.path.split('?')[0] ?? request.path);
         const seen = titles.get(title);
-        if (seen !== undefined && seen !== kind) problems.push(`the title "${title}" is also the title of ${seen}: every page has a title of its own`);
+        if (!notFound && seen !== undefined && seen !== kind) problems.push(`the title "${title}" is also the title of ${seen}: every page has a title of its own`);
         titles.set(title, kind);
       }
       if (request.assets === true && response.status === 200) problems.push(...(await assetProblems(body, base, fetcher)));
@@ -1079,6 +1183,11 @@ export async function checkSite(base: string, development: boolean, fetcher: typ
         }
       }
       if (request.live === true && response.status === 200) problems.push(...livePageProblems(body));
+      if (request.docs !== undefined && response.status === 200) {
+        const pages = docsOfRecord() ?? [];
+        const page = pages.find((p) => p.path === request.docs);
+        problems.push(...(page === undefined ? ['the docs page is not in the registry'] : docsPageProblems(body, page, pages)));
+      }
       if (request.page !== undefined && response.status === 200) {
         const address = /^\/check\/(C[A-Z2-7]{55})/.exec(request.path)?.[1] ?? '';
         const replay = publishedReplay();

@@ -90,7 +90,7 @@ test('the menu: Tab wraps from the last control to the first and Shift+Tab the o
 });
 
 test('the links: header and footer go only to pages and sections that exist; the current page is marked', () => {
-  const pages = ['/', '/wallet', '/check', '/rescue', '/live', '/passkey-check'];
+  const pages = ['/', '/wallet', '/check', '/rescue', '/live', '/passkey-check', '/docs'];
   for (const href of chromeHrefs().filter((h) => !h.startsWith('https://'))) {
     const [path = '', hash = ''] = href.split('#');
     assert.ok(pages.includes(path), `${href} is a page of the site`);
@@ -210,7 +210,7 @@ const sampleBody = (over: { skip?: boolean; main?: boolean; copyright?: boolean;
     `<footer class="site-footer"><p class="foot-statement">${FOOTER.statement}</p>`,
     over.live === false ? '' : `<p class="foot-live" aria-live="polite" data-state="unread"><i class="foot-live-sq" aria-hidden="true"></i><span class="foot-live-ledger">${over.liveText ?? LIVE.waiting}</span></p>`,
     '<nav class="foot-cols" aria-label="Footer">',
-    `<a href="${over.href ?? '/wallet'}">x</a><a href="/#faq">Questions</a><a href="/rescue#verify">v</a>`,
+    `<a href="${over.href ?? '/wallet'}">x</a><a href="/docs">Docs</a><a href="/#faq">Questions</a><a href="/rescue#verify">v</a>`,
     over.repo === false ? '' : `<a href="${REPOSITORY_URL}" rel="noopener noreferrer" target="_blank">Repository on GitHub</a>`,
     '</nav>',
     over.commit === 'none' ? '<p class="foot-build">Test network</p>' : over.commit === 'bad' ? '<p class="foot-build"><a class="foot-commit" href="https://example.org/c/abc" rel="noopener noreferrer" target="_blank">build abcdef1</a></p>' : over.commit === 'unlinked' ? '<p class="foot-build">Test network build abcdef1</p>' : `<p class="foot-build"><a class="foot-commit" href="${REPOSITORY_URL}/commit/abcdef1234567890" rel="noopener noreferrer" target="_blank">build abcdef1</a></p>`,

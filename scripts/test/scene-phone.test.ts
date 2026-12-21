@@ -77,6 +77,7 @@ test('no listener cancels a touch: every touch listener is passive, no pointer o
   // the only preventDefault calls on the site, each with why it is not a touch on a link or button
   const NAMED: Record<string, string> = {
     'site/header-scene.ts': 'keydown only: Escape closes the menu and Tab is kept inside it while it is open',
+    'docs/scene.ts': 'keydown only: Escape closes the menu and the search, the arrows and Enter move through the results, Ctrl or Cmd K opens the search and Tab is kept inside the open sheet; no touch, pointer or click',
     'landing/faq-scene.ts': 'click on a question summary: the item opens and closes by script so that it can animate; no link is inside a summary',
     'app/wallet/shell.tsx': 'click on a link that points at a section of this page: the section opens first and the page moves to it gently; a click on a link, not a touch listener',
     'app/check/StatusLookup.tsx': 'submit of the lookup form: the page goes to /check/<address> itself',

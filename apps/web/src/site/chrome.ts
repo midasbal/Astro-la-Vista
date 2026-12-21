@@ -68,6 +68,7 @@ export const FOOTER = {
         { label: 'What you are trusting', href: '/#trust' },
         { label: 'Questions', href: '/#faq' },
         { label: 'Passkey check', href: '/passkey-check' },
+        { label: 'Docs', href: '/docs' },
       ],
     },
     {

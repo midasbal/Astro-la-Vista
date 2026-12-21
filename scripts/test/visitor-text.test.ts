@@ -25,7 +25,8 @@ const FORBIDDEN: [RegExp, string][] = [
 ];
 
 // the one public command on a page: the replay page's verification block tells a reader how to run the same check from a copy of the public repository
-const ALLOWED = new Set(['packages/chain/src/replay-check.ts']);
+// (the recorded-rescue page of the docs says the same command, the public check, in its section on checking the record yourself)
+const ALLOWED = new Set(['packages/chain/src/replay-check.ts', 'apps/web/src/docs/pages/alarms.ts']);
 // words for the services and for the 15 minute check, never shown on a page: the follower's log line when its trader needs a top-up, and check-live's reasons
 const SERVICE_ONLY = new Set(['packages/chain/src/follower.ts', 'packages/chain/src/flowcost.ts']);
 

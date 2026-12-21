@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PUBLISHED_FIELDS, isPublicReplay } from '../src/replay-record.ts';
 import type { PublicReplay } from '../src/replay-record.ts';
-import { CHECK_WALLET_EXIT, FIELD_PHRASES, GROUPS, apartText, buildReplayView, clockText, dateText, durationText, floatUnitsText, lostText, percentText, stepFacts, txHref, unitsText, viewText } from '../src/replay-text.ts';
+import { CHECK_WALLET_EXIT, alarmsSeen, alarmsSeenText, FIELD_PHRASES, GROUPS, apartText, buildReplayView, clockText, dateText, durationText, floatUnitsText, lostText, percentText, stepFacts, txHref, unitsText, viewText } from '../src/replay-text.ts';
 
 const published = JSON.parse(readFileSync(new URL('../../../apps/web/src/replay/published.json', import.meta.url), 'utf8')) as unknown;
 const data = published as PublicReplay;
@@ -158,4 +158,21 @@ test('the limits say the late alarms still allow the exit, and never that alarms
   const page = readFileSync(new URL('../../../apps/web/src/app/rescue/page.tsx', import.meta.url), 'utf8');
   assert.ok(page.includes('Alarms 2, 6 and 7 come late: the policy still allows the exit, but by then the pool may have no cash left to pay it.'));
   assert.ok(!/detection only/.test(page));
+});
+
+test('the divergence says which alarms the record shows, read from the record, and no longer claims alarms 2 to 6 all showed', () => {
+  assert.deepEqual(alarmsSeen(data), [2, 3, 4, 6]);
+  const text = (buildReplayView(data).divergence ?? []).map((p) => (typeof p === 'string' ? p : p.text)).join('');
+  assert.match(text, /In this recording the exit alarms that came on were 2, 3, 4 and 6\. Alarms 5 and 7 did not show: alarm 5 compares the pool price with an independent feed, which the exit rule of this practice stack is deployed without/);
+  assert.match(text, /alarm 7 is the one the refused deposit was meant to bring on/);
+  assert.ok(!/Alarms 2 to 6 all showed/.test(text));
+  assert.ok(!/[\u2013\u2014]/.test(text));
+});
+
+test('the sentence follows the record: a recording with alarm 5 in it does not say 5 is missing', () => {
+  const withFive: PublicReplay = { ...data, exits: [...data.exits, { ...(data.exits[0] as PublicReplay['exits'][number]), alarm: 5 }] };
+  assert.deepEqual(alarmsSeen(withFive), [2, 3, 4, 5, 6]);
+  const text = alarmsSeenText(withFive);
+  assert.match(text, /were 2, 3, 4, 5 and 6\. Alarm 7 did not show/);
+  assert.ok(!/alarm 5 compares/.test(text));
 });

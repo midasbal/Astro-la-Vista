@@ -103,8 +103,8 @@ test('the network indicator: words, order, and what is served', () => {
   assert.equal(NETWORK.locked.label, 'Mainnet');
   assert.equal(NETWORK.why, 'Mainnet is locked. Before real money: an outside security review (none has been done yet), a way to deposit into a wallet like this, and a settled fee model.');
   assert.ok(!/soon|date|\b20\d\d\b|coming/i.test(NETWORK.why + NETWORK.locked.hidden), 'no date and no soon');
-  assert.equal(NETWORK.link.href, '/#faq-mainnet');
-  assert.ok(/id: 'mainnet'/.test(read('apps/web/src/landing/faq.ts')) && /id=\{`faq-\$\{item\.id\}`\}/.test(read('apps/web/src/components/Faq.tsx')), 'the FAQ answer the link goes to exists');
+  assert.equal(NETWORK.link.href, '/docs/whats-next', 'the explanation of the locked mainnet links to the docs page on what comes next');
+  assert.ok(/slug: 'whats-next'/.test(read('apps/web/src/docs/pages/more.ts')), 'the docs page the link goes to exists');
   assert.equal(networkName('testnet'), 'Test network');
   assert.equal(networkName('mainnet'), 'Mainnet');
   assert.ok(!/[\u2013\u2014]/.test(JSON.stringify(NETWORK)));

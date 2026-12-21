@@ -220,6 +220,41 @@ export function lostText(lost: string): string {
   return unitsText(value, 4);
 }
 
+/**
+ * The exit alarms (2 to 7) that showed in the record, in number order: every nonzero alarm an exit was sent under, every alarm a step read for the wallets
+ * (`alarms`, `w3AlarmsSeen`). Read from the record and nothing else, so the sentence about them cannot outlive a different recording.
+ */
+export function alarmsSeen(data: PublicReplay): number[] {
+  const seen = new Set<number>();
+  const add = (v: unknown): void => {
+    if (typeof v === 'number' && Number.isInteger(v) && v >= 2 && v <= 7) seen.add(v);
+  };
+  for (const exit of data.exits) add(exit.alarm);
+  for (const step of data.steps) {
+    const read = step.numbers['alarms'];
+    if (typeof read === 'object' && read !== null && !Array.isArray(read)) for (const v of Object.values(read)) add(v);
+    const flashes = step.numbers['w3AlarmsSeen'];
+    if (Array.isArray(flashes)) for (const v of flashes) add(v);
+  }
+  return [...seen].sort((a, b) => a - b);
+}
+
+const numberList = (numbers: readonly number[]): string => (numbers.length < 2 ? numbers.join('') : `${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`);
+
+/** What the record shows about which alarms came on, and why the others are missing: 5 needs a reference feed that this stack's rule has none of, and 7 is the alarm the stopped step was for. */
+export function alarmsSeenText(data: PublicReplay): string {
+  const seen = alarmsSeen(data);
+  const missing = [2, 3, 4, 5, 6, 7].filter((n) => !seen.includes(n));
+  const parts = [`In this recording the exit alarms that came on were ${numberList(seen)}.`];
+  if (missing.length > 0) {
+    const reasons: string[] = [];
+    if (missing.includes(5)) reasons.push('alarm 5 compares the pool price with an independent feed, which the exit rule of this practice stack is deployed without, so it cannot show here');
+    if (missing.includes(7)) reasons.push('alarm 7 is the one the refused deposit was meant to bring on');
+    parts.push(` ${missing.length === 1 ? 'Alarm' : 'Alarms'} ${numberList(missing)} did not show${reasons.length > 0 ? `: ${reasons.join(', and ')}` : ''}.`);
+  }
+  return `${parts.join('')} `;
+}
+
 export function buildReplayView(data: PublicReplay): ReplayView {
   const lastStep = data.steps[data.steps.length - 1];
   const finish = lastStep?.time ?? data.finishedAt;
@@ -243,7 +278,7 @@ export function buildReplayView(data: PublicReplay): ReplayView {
     divergence = [
       `This replay stopped where the model and the chain parted, ${where}. `,
       ...(d.step === 'refill'
-        ? ['The model expected the deposit into the backstop to be accepted, so that alarm 7 would show. Blend refused it: a drained backstop holds no tokens while shares are still outstanding, so nothing can be deposited. Alarms 2 to 6 all showed; alarm 7 did not. ']
+        ? ['The model expected the deposit into the backstop to be accepted, so that alarm 7 would show. Blend refused it: a drained backstop holds no tokens while shares are still outstanding, so nothing can be deposited. ', alarmsSeenText(data)]
         : []),
       'The closing steps still ran after it: the filler repaid its debt and every wallet took out what it could.',
     ];
