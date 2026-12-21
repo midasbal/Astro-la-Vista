@@ -213,9 +213,176 @@ function MainnetPath() {
   );
 }
 
+
+/** What is on each side of the architecture: [name, text, ours]. */
+const ARCH_COLUMNS: readonly { title: string; sub: string; nodes: readonly { name: string; text: string; own: boolean }[] }[] = [
+  {
+    title: 'Your device',
+    sub: 'Browser',
+    nodes: [
+      { name: 'Passkey', text: 'kept by your device or password manager', own: false },
+      { name: 'Wallet code', text: 'packages/wallet, served by the site', own: true },
+      { name: 'The site', text: 'apps/web and its /api routes', own: true },
+    ],
+  },
+  {
+    title: 'The test network',
+    sub: 'Soroban contracts',
+    nodes: [
+      { name: 'Smart account', text: "OpenZeppelin's, with its passkey verifier", own: false },
+      { name: 'Exit rule', text: 'decides the one allowed exit', own: true },
+      { name: 'Observer', text: 'records losses and debt', own: true },
+      { name: 'Batch helper', text: 'supply and arm in one signature', own: true },
+      { name: 'Blend pool and backstop', text: 'Stack 1 and Stack 2', own: false },
+      { name: 'Price feeds', text: "the pool's oracle and Reflector (Stack 1)", own: false },
+    ],
+  },
+  {
+    title: 'Services',
+    sub: 'Read the chain, send exits',
+    nodes: [
+      { name: 'Exit bot', text: 'reads every alarm, sends exits', own: true },
+      { name: 'Keeper', text: 'records reserves, keeps entries alive', own: true },
+      { name: 'Live check', text: 'reads the chain on a schedule', own: true },
+      { name: 'Any sender', text: 'the open sender, or you', own: true },
+    ],
+  },
+];
+
+const ARCH_EDGES: readonly [string, string, string][] = [
+  ['Wallet code', 'Batch helper', 'one signature to supply and arm'],
+  ['Batch helper', 'Blend pool', 'supplies for the wallet'],
+  ['Batch helper', 'Smart account', 'adds the exit rule'],
+  ['Smart account', 'Exit rule', 'asks it on every use of the rule'],
+  ['Exit rule', 'Blend pool and backstop', 'reads at arming and at every alarm'],
+  ['Exit rule', 'Observer', 'reads the records'],
+  ['Exit rule', 'Price feeds', 'reads the prices'],
+  ['Observer', 'Blend pool', 'reads it; anyone may call it'],
+  ['Exit bot', 'Exit rule', 'reads the alarm, sends the exit'],
+  ['Keeper', 'Observer', 'records each reserve'],
+  ['Live check', 'the chain', 'reads only'],
+];
+
+function Architecture() {
+  return (
+    <div className="dg dg-arch">
+      <div className="dg-arch-cols">
+        {ARCH_COLUMNS.map((col) => (
+          <div className="dg-arch-col" key={col.title}>
+            <p className="dg-arch-title">{col.title}</p>
+            <p className="dg-arch-sub">{col.sub}</p>
+            <ul>
+              {col.nodes.map((node) => (
+                <li key={node.name} data-own={node.own ? 'ours' : 'theirs'}>
+                  <span className="dg-layer-name">{node.name}</span>
+                  <span className="dg-layer-text">{node.text}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+      <div className="dg-arch-edges">
+        <p className="dg-arch-title">Who talks to whom</p>
+        <ul>
+          {ARCH_EDGES.map(([from, to, what]) => (
+            <li key={`${from}${to}`}>
+              <span className="dg-edge-from">{from}</span>
+              <i className="dg-edge-arrow" aria-hidden="true" />
+              <span className="dg-edge-to">{to}</span>
+              <span className="dg-edge-what">{what}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** The order the alarm reads its inputs in (alarm.rs `evaluate`) and the alarm each reading can raise. */
+const LADDER: readonly { title: string; reads: string; raises: readonly number[]; text: string }[] = [
+  { title: 'The cover', reads: "Backstop: queue and tokens", raises: [2], text: 'The queued share of withdrawals, and the tokens against what they were at arming.' },
+  { title: 'Recorded losses', reads: 'Observer: each guarded reserve', raises: [7], text: 'A fall of a share rate observed at or after the arming, reserve by reserve in the order guarded.' },
+  { title: 'Recorded debt', reads: 'Observer: debt, pool-wide record', raises: [6], text: 'Only after every guarded reserve was read: is the debt material, and would Blend\'s auction for it bring the backstop near the line.' },
+  { title: 'Each watched asset: its price', reads: "Pool oracle; armed record: anchor and band", raises: [3, 4], text: 'No usable price is alarm 3; a price beyond its band is alarm 4.' },
+  { title: 'Each watched asset: its reference', reads: 'Independent feed, if one was listed at arming', raises: [5], text: 'The pool\'s price above the reference raised by the upper width, when the reference is fresh.' },
+];
+
+function AlarmInputs() {
+  return (
+    <div className="dg dg-ladder">
+      <ol>
+        {LADDER.map((step, i) => (
+          <li key={step.title}>
+            <i className="dg-sq" aria-hidden="true">
+              {i + 1}
+            </i>
+            <div className="dg-ladder-body">
+              <p className="dg-ladder-title">{step.title}</p>
+              <p className="dg-ladder-text">{step.text}</p>
+              <p className="dg-ladder-reads">
+                <span>Reads</span> {step.reads}
+              </p>
+            </div>
+            <ul className="dg-ladder-out" aria-label="Alarms this step can raise">
+              {step.raises.map((n) => (
+                <li key={n}>
+                  <i className="dg-sq" aria-hidden="true">
+                    {n}
+                  </i>
+                  <span>{ALARM_NAMES[n]}</span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ol>
+      <p className="dg-ladder-end">
+        <i className="dg-sq" aria-hidden="true">
+          0
+        </i>
+        Nothing fired: quiet. The first alarm found stops the reading.
+      </p>
+    </div>
+  );
+}
+
+const LOOP: readonly { title: string; text: string; kind?: 'alarm' | 'back' }[] = [
+  { title: 'A new ledger', text: 'The latest ledger moves on.' },
+  { title: 'Read the alarms', text: 'Every wallet that is due, a bounded number at once, with retries.' },
+  { title: 'An alarm is on', text: 'Alarm 3 or 4 goes first. Alarm 6 observes the reserves and reads again. Others go as normal.', kind: 'alarm' },
+  { title: 'Size the exit', text: "The position, or what the pool lets out, less a small margin." },
+  { title: 'Simulate, fee, budget', text: 'Simulate the exit, hold the fee to its ceiling, ask the budget.' },
+  { title: 'Send and settle', text: 'Sign with a paying account, journal the hash, wait until it is known.', kind: 'back' },
+];
+
+function SenderLoop() {
+  return (
+    <div className="dg dg-loop">
+      <ol>
+        {LOOP.map((step, i) => (
+          <li key={step.title} data-kind={step.kind ?? 'quiet'}>
+            <i className="dg-sq" aria-hidden="true">
+              {i + 1}
+            </i>
+            <div>
+              <p className="dg-loop-title">{step.title}</p>
+              <p className="dg-loop-text">{step.text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="dg-loop-back">
+        <i className="dg-link-back" aria-hidden="true" />
+        Back to the next ledger. A quiet alarm sends nothing.
+      </p>
+    </div>
+  );
+}
+
 export function Diagram({ id, caption, figures }: { id: DiagramId; caption: string; figures: Figures }) {
   const body =
-    id === 'mechanism' ? <Mechanism /> : id === 'five-steps' ? <FiveSteps /> : id === 'alarm-map' ? <AlarmMap /> : id === 'rescue-ruler' ? <RescueRuler f={figures} /> : id === 'rescue-outcomes' ? <RescueOutcomes f={figures} /> : id === 'fee-bars' ? <FeeBars /> : id === 'stacks' ? <Stacks /> : <MainnetPath />;
+    id === 'mechanism' ? <Mechanism /> : id === 'five-steps' ? <FiveSteps /> : id === 'alarm-map' ? <AlarmMap /> : id === 'rescue-ruler' ? <RescueRuler f={figures} /> : id === 'rescue-outcomes' ? <RescueOutcomes f={figures} /> : id === 'fee-bars' ? <FeeBars /> : id === 'stacks' ? <Stacks /> : id === 'architecture' ? <Architecture /> : id === 'alarm-inputs' ? <AlarmInputs /> : id === 'sender-loop' ? <SenderLoop /> : <MainnetPath />;
   return (
     <figure className="dc-figure" data-diagram={id}>
       {body}

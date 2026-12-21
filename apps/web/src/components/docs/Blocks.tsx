@@ -3,6 +3,7 @@ import type { Block } from '../../docs/types.ts';
 import type { Figures } from '../../docs/figures.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { Inline } from './Inline.tsx';
+import { Source } from './Source.tsx';
 import { Diagram } from './Visuals.tsx';
 
 /** One block of a docs page as elements. A text is data with the small markup of docs/inline.ts: never HTML, so nothing here can carry a script or a style. */
@@ -102,6 +103,8 @@ export function Blocks({ blocks, figures }: { blocks: readonly Block[]; figures:
                 ))}
               </nav>
             );
+          case 'source':
+            return <Source key={i} id={block.id} note={block.note} />;
           case 'diagram':
             return <Diagram key={i} id={block.id} caption={block.caption} figures={figures} />;
           case 'tracks':

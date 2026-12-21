@@ -6,17 +6,21 @@ import type { Figures } from './figures.ts';
 import { alarms, practice, rescue } from './pages/alarms.ts';
 import { fees, passkeys, safety, whatsNext } from './pages/more.ts';
 import { introduction, protection, quickstart } from './pages/start.ts';
+import { architecture, contracts } from './pages/dev-build.ts';
+import { exitRuleInCode, verification } from './pages/dev-rule.ts';
+import { runSender, security } from './pages/dev-run.ts';
 import type { DocsPage, SearchEntry } from './types.ts';
 import { plainText } from './inline.ts';
-
-/** The Developer Docs of the next round: named in the sidebar as coming, not linked. */
-export const COMING_DEVELOPER_DOCS: readonly string[] = ['Architecture', 'Contracts and deployments', 'The exit rule in code', 'Verification', 'Run the bot'];
+import { DEV } from './dev-source.ts';
 
 export const GROUPS = { user: 'User Docs', developer: 'Developer Docs' } as const;
 
 export function buildDocs(record: PublicReplay): { pages: DocsPage[]; figures: Figures } {
   const figures = buildFigures(record);
-  const pages = [introduction(figures), quickstart(), protection(figures), alarms(figures), rescue(figures), practice(), passkeys(), fees(), safety(figures), whatsNext()];
+  const pages = [
+    introduction(figures), quickstart(), protection(figures), alarms(figures), rescue(figures), practice(), passkeys(), fees(), safety(figures), whatsNext(),
+    architecture(), contracts(), exitRuleInCode(), verification(), runSender(), security(),
+  ];
   return { pages, figures };
 }
 
@@ -47,6 +51,8 @@ function blockText(block: DocsPage['sections'][number]['blocks'][number]): strin
       return block.items.map((i) => `${i.title} ${i.tag ?? ''} ${plainText(i.text ?? '')} ${(i.fields ?? []).map((x) => `${x.label} ${plainText(x.value)}`).join(' ')}`).join(' ');
     case 'cards':
       return block.items.map((i) => `${i.title} ${i.text}`).join(' ');
+    case 'source':
+      return `${plainText(block.note ?? '')} ${DEV.excerpts[block.id]?.file ?? ''} ${(DEV.excerpts[block.id]?.lines ?? []).join(' ').replace(/[*\][()]+/g, ' ')}`;
     case 'diagram':
       return block.caption;
     case 'tracks':

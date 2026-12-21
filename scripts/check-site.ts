@@ -555,7 +555,7 @@ const plain = (html: string): string =>
 
 /**
  * One docs page as the server sends it: one h1 with the page's heading, the headings in order (h1, then h2 for each section, then the "Keep reading" cards, never a skipped level), every
- * section with its id, the sidebar naming every page with this one marked as current (and the Developer Docs only named, not linked), the rail linking to every section, the previous
+ * section with its id, the sidebar naming every page with this one marked as current (the Developer Docs group named and every page of it linked), the rail linking to every section, the previous
  * and next links, one main region, the search dialog served closed, and no script and no style attribute in the docs' own markup.
  */
 export function docsPageProblems(body: string, page: DocsPage, pages: readonly DocsPage[]): string[] {
@@ -581,7 +581,7 @@ export function docsPageProblems(body: string, page: DocsPage, pages: readonly D
     if (link === null) problems.push(`the sidebar has no link to ${p.path}`);
     else if (p.slug === page.slug !== /aria-current="page"/.test(link[1] ?? '')) problems.push(`the sidebar marks ${p.path} wrongly as ${p.slug === page.slug ? 'not ' : ''}the current page`);
   }
-  if (!/Developer Docs/.test(side) || /<a [^>]*>Architecture<\/a>/.test(side)) problems.push('the Developer Docs group should be named in the sidebar and not linked');
+  if (!/Developer Docs/.test(side) || !/User Docs/.test(side)) problems.push('the sidebar should name both groups, User Docs and Developer Docs');
   if (!/<nav aria-label="Docs">/.test(side)) problems.push('the sidebar has no navigation landmark named Docs');
   const rail = /<nav class="docs-toc"[\s\S]*?<\/nav>/.exec(body)?.[0] ?? '';
   for (const section of page.sections) if (!rail.includes(`href="#${section.id}"`)) problems.push(`the rail has no link to ${section.id}`);

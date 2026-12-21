@@ -11,7 +11,7 @@ import { FEE_CEILING } from '@astro/chain';
 import { ALARM_NAMES } from '../../apps/web/src/docs/alarm-names.ts';
 import { DEVICES, KANI, POLICY, STORAGE, bandBps, bandExample, buildFigures, feeRows, rescueFigures, xlm, xlmText } from '../../apps/web/src/docs/figures.ts';
 import { parseInline, plainText } from '../../apps/web/src/docs/inline.ts';
-import { COMING_DEVELOPER_DOCS, buildDocs, neighbours, pathOf, searchIndex } from '../../apps/web/src/docs/registry.ts';
+import { buildDocs, neighbours, pathOf, searchIndex } from '../../apps/web/src/docs/registry.ts';
 import { moveIndex, pickActive } from '../../apps/web/src/docs/nav-math.ts';
 import { search, snippet, words } from '../../apps/web/src/docs/search.ts';
 import type { Block, DocsPage } from '../../apps/web/src/docs/types.ts';
@@ -25,6 +25,7 @@ assert.ok(isPublicReplay(raw));
 const record: PublicReplay = raw;
 const { pages, figures } = buildDocs(record);
 const f = figures.rescue;
+const userPages = pages.filter((p) => p.group === 'user');
 
 /** Every string of a page: the heading, the lead, every block's words (markup kept), for the scans. */
 function strings(page: DocsPage): string[] {
@@ -40,6 +41,7 @@ function strings(page: DocsPage): string[] {
       case 'records': b.items.forEach((i) => out.push(i.title, i.tag ?? '', i.text ?? '', ...(i.fields ?? []).flatMap((x) => [x.label, x.value]))); break;
       case 'cards': b.items.forEach((i) => out.push(i.title, i.text, i.href)); break;
       case 'diagram': out.push(b.caption); break;
+      case 'source': out.push(b.note ?? ''); break;
       case 'tracks': b.items.forEach((t) => out.push(t.title, t.lead, ...t.points.flatMap((p) => [p.title, p.text]))); break;
     }
   };
@@ -50,12 +52,12 @@ function strings(page: DocsPage): string[] {
   return out.filter((s) => s !== '');
 }
 
-test('the pages: ten, the introduction at /docs and every other at /docs/<slug>, each reached from the sidebar', () => {
-  assert.deepEqual(pages.map((p) => p.slug), ['introduction', 'quickstart', 'how-protection-works', 'exit-alarms', 'the-recorded-rescue', 'practice-pools', 'passkeys-and-devices', 'fees', 'safety-and-risks', 'whats-next']);
+test('the pages: ten for users and six for developers, the introduction at /docs and every other at /docs/<slug>, each reached from the sidebar', () => {
+  assert.deepEqual(pages.map((p) => p.slug), ['introduction', 'quickstart', 'how-protection-works', 'exit-alarms', 'the-recorded-rescue', 'practice-pools', 'passkeys-and-devices', 'fees', 'safety-and-risks', 'whats-next', 'architecture', 'contracts-and-deployments', 'the-exit-rule-in-code', 'verification', 'run-an-exit-sender', 'security-model']);
   assert.equal(new Set(pages.map((p) => p.path)).size, pages.length, 'every page has its own address');
   for (const page of pages) {
     assert.equal(page.path, pathOf(page.slug));
-    assert.equal(page.group, 'user');
+    assert.equal(page.group, page.slug === 'architecture' || page.slug === 'contracts-and-deployments' || page.slug === 'the-exit-rule-in-code' || page.slug === 'verification' || page.slug === 'run-an-exit-sender' || page.slug === 'security-model' ? 'developer' : 'user');
     assert.ok(page.nav.length > 0 && page.description.length >= 60 && page.description.length <= 200, `${page.slug}: a description of 60 to 200 characters (${page.description.length})`);
     assert.ok(page.lead.length > 30, `${page.slug}: a lead`);
     assert.ok(page.sections.length >= 2, `${page.slug}: several sections, so the rail has something to show`);
@@ -71,8 +73,8 @@ test('the pages: ten, the introduction at /docs and every other at /docs/<slug>,
   for (let n = neighbours(pages, at.slug).next; n !== undefined; n = neighbours(pages, n.slug).next) walked.push(n.slug);
   assert.deepEqual(walked, pages.map((p) => p.slug));
   assert.equal(neighbours(pages, 'introduction').prev, undefined);
-  assert.equal(neighbours(pages, 'whats-next').next, undefined);
-  assert.ok(COMING_DEVELOPER_DOCS.length > 0 && !COMING_DEVELOPER_DOCS.some((n) => pages.some((p) => p.nav === n)));
+  assert.equal(neighbours(pages, 'security-model').next, undefined);
+  assert.equal(neighbours(pages, 'whats-next').next?.slug, 'architecture');
   at = pages[0] as DocsPage;
   assert.ok(at);
 });
@@ -116,7 +118,7 @@ test('the search index: one entry for each page and each section, unique address
 
 test('the served-page check names what is missing (one h1, heading order, the sidebar, the rail, the pager)', () => {
   const page = pages[1] as DocsPage;
-  const ok = (extra = ''): string => `<body><div class="docs" data-docs=""><aside class="docs-side" id="docs-nav"><nav aria-label="Docs"><p>Developer Docs</p>${pages.map((p) => `<a href="${p.path}"${p === page ? ' aria-current="page"' : ''}>${p.nav}</a>`).join('')}</nav></aside><main id="main" class="docs-main"><h1>${page.heading.text}</h1><p>${page.lead}</p>${page.sections.map((s) => `<section class="dc-section" id="${s.id}"><h2>${s.title}</h2></section>`).join('')}<section><h2>Keep reading</h2></section>${extra}<nav class="dc-pager"><a href="${pages[0]!.path}" rel="prev">a</a><a href="${pages[2]!.path}" rel="next">b</a></nav></main><nav class="docs-toc" aria-label="On this page">${page.sections.map((s) => `<a href="#${s.id}">x</a>`).join('')}</nav><div class="docs-search" id="docs-search" data-docs-search="" hidden><div role="dialog" aria-modal="true" aria-label="Search the docs"></div></div></div></body>`;
+  const ok = (extra = ''): string => `<body><div class="docs" data-docs=""><aside class="docs-side" id="docs-nav"><nav aria-label="Docs"><p>User Docs</p><p>Developer Docs</p>${pages.map((p) => `<a href="${p.path}"${p === page ? ' aria-current="page"' : ''}>${p.nav}</a>`).join('')}</nav></aside><main id="main" class="docs-main"><h1>${page.heading.text}</h1><p>${page.lead}</p>${page.sections.map((s) => `<section class="dc-section" id="${s.id}"><h2>${s.title}</h2></section>`).join('')}<section><h2>Keep reading</h2></section>${extra}<nav class="dc-pager"><a href="${pages[0]!.path}" rel="prev">a</a><a href="${pages[2]!.path}" rel="next">b</a></nav></main><nav class="docs-toc" aria-label="On this page">${page.sections.map((s) => `<a href="#${s.id}">x</a>`).join('')}</nav><div class="docs-search" id="docs-search" data-docs-search="" hidden><div role="dialog" aria-modal="true" aria-label="Search the docs"></div></div></div></body>`;
   assert.deepEqual(docsPageProblems(ok(), page, pages), []);
   assert.ok(docsPageProblems(ok('<h1>Second</h1>'), page, pages).some((p) => /h1/.test(p)));
   assert.ok(docsPageProblems(ok('<h4>Skipped</h4>'), page, pages).some((p) => /skips a level/.test(p)));
@@ -151,7 +153,7 @@ test('every number the docs say is read from the record or the configuration: th
   assert.equal(buildFigures(record).rescue.run, record.run);
 });
 
-test('the docs say no number that is not one of the figures: every number in every page is in the allowed set', () => {
+test('the user docs say no number that is not one of the figures: every number in every user page is in the allowed set (the developer pages have their own test)', () => {
   const q = feeRows();
   const allowed = new Set<string>();
   const add = (...values: (string | number)[]): void => values.forEach((v) => allowed.add(String(v)));
@@ -167,11 +169,11 @@ test('the docs say no number that is not one of the figures: every number in eve
   add('2.1'); // Blend v2.1 is a product name
   add(30, 100, 1000, 300, 40, 150, 60, 25, 50, 17280, 24, 12, 2, 5, 7, 4, 3, 1, '1,000', '17,280', '2,520', '1,000'); // practice facts below are checked against the configuration next
   const unknown = new Set<string>();
-  for (const page of pages) for (const text of strings(page)) for (const m of plainText(text).matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
+  for (const page of userPages) for (const text of strings(page)) for (const m of plainText(text).matchAll(/\d[\d,]*(?:\.\d+)?/g)) {
     const n = (m[0] as string).replace(/,$/, '');
     if (!allowed.has(n) && !allowed.has(n.replace(/,/g, ''))) unknown.add(`${page.slug}: ${n}`);
   }
-  assert.deepEqual([...unknown], [], 'a number in the docs that is not read from a figure');
+  assert.deepEqual([...unknown], [], 'a number in the user docs that is not read from a figure');
 });
 
 test('the policy facts agree with the Rust source, the measured fees with the cost tests, the devices with the README, the proofs with the harnesses', () => {

@@ -124,12 +124,6 @@ html[data-docs-lock] {
   height: 0.45rem;
   background: var(--accent);
 }
-.docs-soon {
-  margin-left: auto;
-  padding: 0.05em 0.45em;
-  letter-spacing: 0.08em;
-  border: 1px dashed var(--muted);
-}
 .docs-side ul {
   margin: 0;
   padding: 0;
@@ -159,12 +153,6 @@ html[data-docs-lock] {
   font-weight: 700;
   border-left-color: var(--accent);
   background: var(--oxblood);
-}
-.docs-coming li {
-  padding: 0.5em 0.75em;
-  font-size: var(--step--1);
-  color: var(--muted);
-  border-left: 2px dashed var(--hairline);
 }
 
 /* narrow windows with the script: the sidebar is a sheet */
@@ -1410,4 +1398,376 @@ code {
   padding: var(--space-3) var(--space-4);
   font-size: var(--step--1);
   color: var(--muted);
+}
+
+/* ---- the Developer Docs: code excerpts and three more drawings ---- */
+
+/* a code excerpt: file and lines in the bar, the lines with their own numbers, a link to the same lines in the repository */
+.dc-source {
+  margin: 0;
+  max-width: 46rem;
+  min-width: 0;
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+  border-top: 3px solid var(--oxblood-line);
+}
+.dc-source figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--oxblood-line);
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.dc-source-file {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dc-source figcaption a {
+  color: var(--read);
+}
+.dc-source pre {
+  margin: 0;
+  padding: 0.9rem 1rem 1rem 0;
+  background: none;
+  border: 0;
+  overflow-x: auto;
+  font-size: 0.75rem;
+  line-height: 1.65;
+  tab-size: 4;
+  color: var(--text);
+}
+.dc-source code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding: 0;
+  background: none;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-size: inherit;
+}
+.dc-sl::before {
+  content: attr(data-n);
+  display: inline-block;
+  width: 3rem;
+  padding-right: 1rem;
+  text-align: right;
+  color: var(--muted);
+  user-select: none;
+}
+.dc-source-note {
+  margin: 0;
+  padding: 0.6rem 1rem 0.8rem;
+  max-width: none;
+  border-top: 1px solid var(--oxblood-line);
+  font-size: var(--step--1);
+  color: var(--read);
+}
+.rc-keyword {
+  color: var(--accent);
+}
+.rc-type {
+  color: var(--sage);
+}
+.rc-comment {
+  color: var(--muted);
+}
+.rc-string,
+.rc-number {
+  color: var(--read);
+}
+.dc-section > .dc-source {
+  max-width: 46rem;
+}
+.dc-records code {
+  overflow-wrap: anywhere;
+}
+
+/* the architecture */
+.dg-arch {
+  display: grid;
+  gap: var(--space-5);
+}
+.dg-arch-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+@media (min-width: 56rem) {
+  .dg-arch-cols {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.dg-arch-col {
+  padding: var(--space-4);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+}
+.dg-arch-title {
+  margin: 0;
+  max-width: none;
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-stretch: var(--display-stretch);
+  font-size: var(--step-0);
+}
+.dg-arch-sub {
+  margin: 0.15rem 0 var(--space-3);
+  max-width: none;
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.dg-arch-col ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: none;
+}
+.dg-arch-col li {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding: var(--space-3);
+  background: var(--ground);
+  border: 1px solid var(--state-quiet);
+}
+.dg-arch-col li + li {
+  margin: 0;
+}
+.dg-arch-col li[data-own='theirs'] {
+  border-style: dashed;
+  border-color: var(--muted);
+}
+.dg-arch-edges {
+  padding: var(--space-4);
+  border: 1px solid var(--hairline);
+}
+.dg-arch-edges ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  max-width: none;
+}
+.dg-arch-edges li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.1rem;
+  margin: 0;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--hairline);
+  font-size: var(--step--1);
+}
+.dg-arch-edges li + li {
+  margin: 0;
+}
+@media (min-width: 48rem) {
+  .dg-arch-edges li {
+    grid-template-columns: minmax(7rem, 1fr) 1.5rem minmax(7rem, 1.2fr) minmax(0, 2fr);
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+}
+.dg-edge-from,
+.dg-edge-to {
+  font-weight: 700;
+}
+.dg-edge-arrow {
+  display: none;
+  height: 1px;
+  background: var(--muted);
+}
+@media (min-width: 48rem) {
+  .dg-edge-arrow {
+    display: block;
+    align-self: center;
+  }
+}
+.dg-edge-what {
+  color: var(--read);
+}
+
+/* the order the alarm reads its inputs in */
+.dg-ladder ol {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: none;
+}
+.dg-ladder ol > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+}
+.dg-ladder ol > li + li {
+  margin: 0;
+}
+@media (min-width: 48rem) {
+  .dg-ladder ol > li {
+    grid-template-columns: auto minmax(0, 1fr) minmax(11rem, auto);
+  }
+}
+.dg-ladder-title {
+  margin: 0;
+  max-width: none;
+  font-weight: 700;
+}
+.dg-ladder-text {
+  margin: 0.15rem 0 0;
+  max-width: none;
+  font-size: var(--step--1);
+  color: var(--read);
+}
+.dg-ladder-reads {
+  margin: var(--space-2) 0 0;
+  max-width: none;
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+.dg-ladder-reads span {
+  font-family: var(--font-mono);
+  font-size: var(--step--2);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.dg-ladder-out {
+  grid-column: 2;
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: none;
+}
+@media (min-width: 48rem) {
+  .dg-ladder-out {
+    grid-column: auto;
+  }
+}
+.dg-ladder-out li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  font-size: var(--step--1);
+}
+.dg-ladder-out li + li {
+  margin: 0;
+}
+.dg-ladder-out .dg-sq {
+  border-color: var(--accent);
+}
+.dg-ladder-end {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin: var(--space-3) 0 0;
+  max-width: none;
+  font-size: var(--step--1);
+  color: var(--read);
+}
+.dg-ladder-end .dg-sq {
+  border-color: var(--state-back);
+}
+
+/* one pass of the sender */
+.dg-loop ol {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: none;
+  counter-reset: none;
+}
+@media (min-width: 48rem) {
+  .dg-loop ol {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.dg-loop ol > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--oxblood);
+  border: 1px solid var(--oxblood-line);
+}
+.dg-loop ol > li + li {
+  margin: 0;
+}
+.dg-loop ol > li[data-kind='alarm'] .dg-sq {
+  border-color: var(--accent);
+}
+.dg-loop ol > li[data-kind='back'] .dg-sq {
+  border-color: var(--state-back);
+}
+.dg-loop-title {
+  margin: 0;
+  max-width: none;
+  font-weight: 700;
+}
+.dg-loop-text {
+  margin: 0.15rem 0 0;
+  max-width: none;
+  font-size: var(--step--1);
+  color: var(--read);
+}
+.dg-loop-back {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin: var(--space-3) 0 0;
+  max-width: none;
+  font-size: var(--step--1);
+  color: var(--read);
+}
+.dg-link-back {
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+  border-left: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+}
+
+/* the facts of a record read as rows (label, then a value as long as it needs), not as narrow columns */
+.dc-records .ap-entry .ap-facts {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.dc-records .ap-entry .ap-fact {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--hairline);
+}
+.dc-records .ap-entry .ap-fact dd {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 40rem) {
+  .dc-records .ap-entry .ap-fact {
+    grid-template-columns: 7rem minmax(0, 1fr);
+    gap: var(--space-4);
+  }
 }

@@ -1,6 +1,6 @@
 import { BackToTop } from '../BackToTop.tsx';
 import { Marked } from '../Trust.tsx';
-import { COMING_DEVELOPER_DOCS, GROUPS, neighbours } from '../../docs/registry.ts';
+import { GROUPS, neighbours } from '../../docs/registry.ts';
 import type { Figures } from '../../docs/figures.ts';
 import type { DocsPage as Page } from '../../docs/types.ts';
 import '../../app/app.css';
@@ -38,26 +38,24 @@ export function DocsPage({ page, pages, figures }: { page: Page; pages: readonly
             <kbd aria-hidden="true">Ctrl K</kbd>
           </button>
           <nav aria-label="Docs">
-            <p className="docs-group" id="docs-group-user">
-              {GROUPS.user}
-            </p>
-            <ul aria-labelledby="docs-group-user">
-              {pages.map((p) => (
-                <li key={p.slug}>
-                  <a href={p.path} {...(p.slug === page.slug ? { 'aria-current': 'page' as const } : {})}>
-                    {p.nav}
-                  </a>
-                </li>
-              ))}
-            </ul>
-            <p className="docs-group" id="docs-group-dev">
-              {GROUPS.developer} <span className="docs-soon">Coming</span>
-            </p>
-            <ul aria-labelledby="docs-group-dev" className="docs-coming">
-              {COMING_DEVELOPER_DOCS.map((name) => (
-                <li key={name}>{name}</li>
-              ))}
-            </ul>
+            {(['user', 'developer'] as const).map((group) => (
+              <div key={group}>
+                <p className="docs-group" id={`docs-group-${group}`}>
+                  {GROUPS[group]}
+                </p>
+                <ul aria-labelledby={`docs-group-${group}`}>
+                  {pages
+                    .filter((p) => p.group === group)
+                    .map((p) => (
+                      <li key={p.slug}>
+                        <a href={p.path} {...(p.slug === page.slug ? { 'aria-current': 'page' as const } : {})}>
+                          {p.nav}
+                        </a>
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            ))}
           </nav>
         </aside>
         <main id="main" className="docs-main">

@@ -26,7 +26,7 @@ export interface RecordItem {
   readonly fields?: readonly { readonly label: string; readonly value: string }[];
 }
 
-export type DiagramId = 'mechanism' | 'alarm-map' | 'rescue-ruler' | 'rescue-outcomes' | 'fee-bars' | 'stacks' | 'mainnet-path' | 'five-steps';
+export type DiagramId = 'mechanism' | 'alarm-map' | 'rescue-ruler' | 'rescue-outcomes' | 'fee-bars' | 'stacks' | 'mainnet-path' | 'five-steps' | 'architecture' | 'alarm-inputs' | 'sender-loop';
 
 export type Block =
   | { readonly kind: 'p'; readonly text: string }
@@ -37,6 +37,7 @@ export type Block =
   | { readonly kind: 'code'; readonly label: string; readonly code: string }
   | { readonly kind: 'records'; readonly items: readonly RecordItem[] }
   | { readonly kind: 'cards'; readonly items: readonly Card[] }
+  | { readonly kind: 'source'; readonly id: string; readonly note?: string }
   | { readonly kind: 'diagram'; readonly id: DiagramId; readonly caption: string }
   | { readonly kind: 'tracks'; readonly items: readonly { readonly title: string; readonly lead: string; readonly points: readonly { readonly title: string; readonly text: string }[] }[] };
 
